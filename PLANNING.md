@@ -528,7 +528,15 @@ games themselves are not a target, see *Target audience*):
   (`recoverIdentity`, `restoreIdentity`, the device-group extensions) were written after the agent-ported units, and only
   those units had vector tests. **Lesson: every public SDK entry point needs at least one test through a fake or real
   socket.** `RecoverIdentityTests` now drives it end to end (found / wrong password / relay unreachable) and was
-  verified to fail on the old code. **Found while porting:** the TS `disconnect()` with the default
+  verified to fail on the old code. **Second bug, found the first time the example ran on an emulator (fixed in 0.4.3):**
+  `AndroidKeystoreFileCipher` encrypted with a caller-supplied nonce, but the Android Keystore refuses that for
+  randomized-encryption keys ("Caller-provided IV not permitted"), so storing a session with it always threw; the
+  JVM-testable `AesGcmFileCipher` cannot show this. Fix: let the Keystore choose the IV (`cipher.init(ENCRYPT_MODE, key)`,
+  then `cipher.iv`), same `nonce || ciphertext || tag` layout so `decrypt` is unchanged. `AndroidKeystoreFileCipherTest`
+  (6 instrumented tests: round trip, fresh nonce each time, tamper/truncation, another alias, a new instance like an app
+  restart, `FileChannelKeyStore`) fails 6/6 on the old code and passes 6/6 on the new one
+  (`gradlew :vesta-client:connectedDebugAndroidTest`, needs an emulator, not in CI). **Lesson: anything that touches the
+  Keystore or the platform needs a device test; JVM green says nothing there.** **Found while porting:** the TS `disconnect()` with the default
   `autoReconnect` schedules a reconnect when the socket's `close` event arrives (a fake-socket repro opens a second
   socket 10 ms later), contradicting its doc comment; C#/Python not checked. Kotlin retires the attempt, so it does not.
   Also: `docs/protocol.md` said the discriminator is `$type`; the code (`ProtocolMessage.cs`) and all SDKs use `type`
@@ -560,7 +568,7 @@ non-game example such as the tool-library "librarian" from `docs/patterns.md`).
   `clients/vesta-client-ts/package.json`, `clients/vesta-client-py/vesta_client/__init__.py`
   (`pyproject.toml` reads it dynamically), `clients/vesta-client-android/gradle.properties` (`VERSION_NAME`).
   Also bump the `implementation("…:vesta-client:X.Y.Z")` snippets in the root `README.md` and the Android README.
-  Current: **0.4.2** (0.4.1 was the first release with the Android SDK; **0.4.2 fixes Android `recoverIdentity`, which always threw in 0.4.1**; C#/TS/Python code is unchanged since **0.4.0**, which had encrypted channels, `REVOKE_ACCESS`,
+  Current: **0.4.3** (0.4.1 was the first release with the Android SDK; 0.4.2 fixed Android `recoverIdentity`, which always threw in 0.4.1; **0.4.3 fixes `AndroidKeystoreFileCipher`, which always threw "Caller-provided IV not permitted" on a real Keystore in 0.4.1/0.4.2**; C#/TS/Python code is unchanged since **0.4.0**, which had encrypted channels, `REVOKE_ACCESS`,
   `WELCOME.features`; relay image `server-v0.4.0` carries the same feature set and the `AddEncryptedChannels` migration).
 - Bump all four → `powershell -File .github/scripts/check-version.ps1 -Tag vX.Y.Z` →
   `git tag vX.Y.Z && git push origin vX.Y.Z`. `release.yml` verifies, publishes NuGet
@@ -623,8 +631,21 @@ change (table in `.github/copilot-instructions.md`). Stop and ask on environment
   lacks `cryptography`). Run `python -m unittest discover -s tests` **from `clients/vesta-client-py`**
   (from the repo root the package is not importable). TS: `npm test` in `clients/vesta-client-ts`.
 - Expected test totals (all green): C# 247 Core + 149 Client + 245 Server (incl. Testcontainers Postgres
-  tests) + 9 AccountServer; TS 163; Py 180; Android 281 (3 relay-interop tests skipped without `VESTA_RELAY_URL`). Docker **is** available in this dev environment, so run the full server suite
+  tests) + 9 AccountServer; TS 163; Py 180; Android 281 JVM (3 relay-interop tests skipped without `VESTA_RELAY_URL`) + 6 instrumented (`connectedDebugAndroidTest`, needs an emulator; not in CI). Docker **is** available in this dev environment, so run the full server suite
   (about 3–4 min); don't skip the Postgres tests. `build.yml` lists test projects explicitly: add new ones there.
+- **Android emulator (Windows, AMD/Intel with virtualization on and a hypervisor present):** `sdkmanager emulator
+  "system-images;android-36;google_apis;x86_64"`, then `avdmanager create avd -n vesta_pixel -k "system-images;android-36;google_apis;x86_64"`.
+  **Quirks:** (1) `avdmanager -d pixel_7` fails with "Could not load devices from …devices.xml" because the image has none;
+  create without `-d` and the AVD comes out as a 320×640 / 160 dpi / GPU-off template, so edit
+  `~/.android/avd/<name>.avd/config.ini` (`hw.lcd.width=1080`, `hw.lcd.height=2400`, `hw.lcd.density=420`,
+  `hw.gpu.enabled=yes`, `hw.ramSize=3072`). (2) A stale AVD from an older Android Studio may point at a system image that
+  is not installed; ignore or delete it. (3) Start it detached: `emulator.exe -avd vesta_pixel -no-snapshot -no-audio
+  -no-boot-anim -gpu auto` (about 75 s to boot; poll `adb shell getprop sys.boot_completed`). (4) The host is `10.0.2.2` from
+  the emulator, so a relay on `0.0.0.0:5150` is `ws://10.0.2.2:5150/ws`. (5) Drive and look at the UI without a window:
+  `adb exec-out screencap -p`, `adb shell uiautomator dump` (parse `bounds` of nodes by text; an extended FAB is not exposed,
+  tap it by coordinate) and `adb shell input tap|text|keyevent`; `keyevent 279` pastes the clipboard into the focused field,
+  which is how to read an invite code out of the app. `adb shell pm clear <pkg>` resets the app. (6) The Keystore and Compose
+  rendering only exist on a device: JVM tests passed while the first real sign-up crashed.
 - **Android toolchain (Windows dev box):** JDK 17 (`winget install Microsoft.OpenJDK.17`; the default `java` on PATH was
   11, so set `$env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-17…'` per shell), Android SDK in
   `%LOCALAPPDATA%\Android\Sdk` (`cmdline-tools` + `platforms;android-36` + `build-tools`; `$env:ANDROID_HOME` or a
