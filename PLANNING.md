@@ -43,7 +43,7 @@ and unpriced; its blurb no longer leads with games.
    never interprets payloads (business logic is client-side).
 2. **Server is a relay, not an authority.** It assigns per-channel sequence numbers and enforces
    operator policy (ACL, quotas) — nothing else.
-3. **Protocol over platform.** Three reference SDKs (C#, TS, Python) are peers; wire format is the
+3. **Protocol over platform.** Four reference SDKs (C#, TS, Python, Kotlin/Android) are peers; wire format is the
    contract.
 4. **Offline-first.** Local cache + outbox; reconnect catch-up by sequence.
 5. **Explicit conflict resolution.** SDK provides LWW/append-only primitives; apps choose.
@@ -67,7 +67,7 @@ and unpriced; its blurb no longer leads with games.
 src/VestaCore     shared types, protocol messages, signing, projections, relay manifests
 src/VestaServer   ASP.NET Core relay: WS /ws, /admin/*, /federation/*, /health*; Postgres
 src/VestaClient   C# SDK (SQLite cache + outbox, relay directory, recovery picker)
-clients/vesta-client-ts | vesta-client-py   peer SDKs (same behaviour, same tests)
+clients/vesta-client-ts | vesta-client-py | vesta-client-android   peer SDKs (same behaviour, same tests)
 examples/*        real apps proving the SDK (durable identity, local cache, offline, projection)
 tests/*           xUnit; server integration tests use Testcontainers Postgres
 ```
@@ -167,7 +167,7 @@ tests/*           xUnit; server integration tests use Testcontainers Postgres
 **Done:** TTL/metadata, projections (+ snapshots), ACL, signature verification, app registration
 + quotas, outbox/idempotency audit, channel delete + pruner, `/admin/*` HTTP API + GUI (challenge
 → Ed25519 sign → bearer; `Admin:BootstrapPublicKeys`), device groups Phase 1, relay
-independence, federation, relay recovery, SDK publishing, relay container image, CI, **admin v2**
+independence, federation, relay recovery, SDK publishing, **Android SDK (Kotlin, #34, unreleased)**, relay container image, CI, **admin v2**
 (per-app dashboard, app soft-delete/restore/purge, JSON Lines export, quota alerts, audit log,
 rate-limited `/admin/auth/*`, self-contained GUI with no CDN dependency).
 
@@ -494,6 +494,40 @@ games themselves are not a target, see *Target audience*):
   count on `GET /admin/apps/{id}`; the quota PATCH is replace-all, so Atrium's `RelayAppQuotas` must learn
   the field in the same release. Until shipped, docs tell developers not to put secrets in events.
 
+- **#34 Android SDK (Kotlin).** ✅ **First milestone built, 2026-12-01; unreleased (ships with the next `vX.Y.Z`
+  tag as `io.github.jesperandersson89:vesta-client`).** `clients/vesta-client-android`: a Gradle project with one AAR
+  module `:vesta-client`, package `io.github.jesperandersson89.vesta` (one import, like the other SDKs). **Full parity
+  with 0.4.0**: foundation (JCS, Ed25519 signing, identity, HELLO proof), `VestaConnection` (failover, outbox,
+  limits, manifests, `adoptRelay`, namespace remapping, `fetchAll`), projections + snapshots, device groups, identity
+  backup/recovery phrase/relay backup/`recoverIdentity`, relay directory + federation + headless
+  `RelayRecoverySession`, channel crypto + `EncryptedChannel`, stores (`SqliteClientEventStore`, file stores,
+  `AndroidKeystoreFileCipher`). **Decisions:** (1) *native Kotlin port, not a wrapper of the TS SDK* (rejected: RN /
+  Capacitor needs a JS runtime and a non-`localStorage` store, and the three SDKs are peers by principle);
+  (2) *single AAR from the start*, with the logic in plain Kotlin so unit tests run on the JVM; SQLite is covered
+  through Robolectric; (3) *observation = `Flow`s*, each built on a `callbackFlow` over an internal listener set
+  with an unlimited buffer (a `SharedFlow` would drop or suspend the socket thread), so a flow only sees what
+  happens after collection starts; (4) crypto = BouncyCastle **lightweight** API (Ed25519, X25519, HKDF,
+  Argon2id) + `javax.crypto` AES-GCM, never the `BC` JCE provider (Android ships a stripped one; the platform's own
+  copy is repackaged so there is no class clash); JDK/Android `Ed25519` is API 33+, X25519 API 31+, and neither has
+  Argon2; (5) JSON = `kotlinx.serialization.json` `JsonElement` by hand, no compiler plugin; (6) transport = OkHttp
+  behind a tiny `VestaSocketFactory` seam (also the test double seam); (7) **no built-in relay picker view**: the
+  headless session ships, a Compose/View picker is the app's (or a later add-on's) job; (8) `minSdk` 26 (java.time,
+  java.nio.file, java.util.Base64 without desugaring), `compileSdk` 36, Java 17 bytecode; (9) **consumers' Kotlin
+  floor**: built with `languageVersion/apiVersion` 2.2 and `coreLibrariesVersion` 2.2.21 and
+  kotlinx.serialization 1.9 / coroutines 1.10 so apps on Kotlin 2.1+ can compile against it (2.4-built libraries
+  need a 2.3+ compiler). Tests: 278 (3 skipped without a relay). `RelayInteropTests` runs against a real relay when
+  `VESTA_RELAY_URL` is set and passed against a local strict relay (`UseInMemoryStore=true`,
+  `Protocol__RequireSignedEvents=true`, `Protocol__RequireHelloProof=true`): signed publish across two clients, a
+  strict-mode rejection, and an encrypted-channel create/grant/join/read round trip. **Still open:** an example Android
+  app (examples pin published packages, so it waits for the first release); a Compose relay picker; Room-based store;
+  `VestaTestClient`-style test helper; the Keystore cipher is thin glue verified only by its JVM-testable core
+  (`AesGcmFileCipher`), needs an instrumented test on a device/emulator; the interop tests are not in CI yet (start
+  the relay container and set `VESTA_RELAY_URL`). **Found while porting:** the TS `disconnect()` with the default
+  `autoReconnect` schedules a reconnect when the socket's `close` event arrives (a fake-socket repro opens a second
+  socket 10 ms later), contradicting its doc comment; C#/Python not checked. Kotlin retires the attempt, so it does not.
+  Also: `docs/protocol.md` said the discriminator is `$type`; the code (`ProtocolMessage.cs`) and all SDKs use `type`
+  (doc fixed).
+
 - **Mobile & TLS (clarified 2026-10-29).** iOS (App Transport Security) and Android (cleartext traffic
   blocked since API 28) refuse plain `ws://` to public hosts, so a mobile app needs a **`wss://`** relay —
   which every real relay already is: the relay image does not terminate TLS by design, the operator's
@@ -502,27 +536,46 @@ games themselves are not a target, see *Target audience*):
   mobile; `docker-compose.yml`'s `ws://localhost` is dev-only. The **actual mobile gap is SDK platform
   coverage**: C# under .NET MAUI (NSec native + SQLite, unvalidated — same bucket as the deferred Unity/
   Godot item), TS under React Native / Capacitor (the browser code path; needs a non-`localStorage` store
-  and a secure key store for #33), and no Swift/Kotlin SDK. Tracked under *Deferred*.
+  and a secure key store for #33), and no Swift/Kotlin SDK. Tracked under *Deferred*. **Update (#34):** a native
+  Kotlin/Android SDK now exists (`clients/vesta-client-android`, Keystore-wrapped key store included); Swift/iOS
+  and the RN/Capacitor/MAUI validations stay under *Deferred*.
 
 **Deferred:** device-group phases 2–6; relay Layer C (re-seed empty relay from client logs);
 admin scoped keys (read-only vs full), client-side importer for the export format; **mobile SDK
 coverage** — validate `VestaProtocol.Client` (NSec native + SQLite) under .NET MAUI, Unity IL2CPP/Mono
 and Godot C#, validate the TS SDK under React Native / Capacitor (needs a non-`localStorage` store),
-and decide whether a Swift/Kotlin SDK is ever in scope; point the README
+and decide whether a Swift SDK is ever in scope (Kotlin/Android shipped, #34); point the README
 Atrium link at the live portal URL; optional `examples/TrustedWriter` demo of the #26 pattern (a
 non-game example such as the tool-library "librarian" from `docs/patterns.md`).
 
 ## Releasing
 
-- **Shared version lives in 3 manifests**: `Directory.Build.props` (`VersionPrefix`),
+- **Shared version lives in 4 manifests**: `Directory.Build.props` (`VersionPrefix`),
   `clients/vesta-client-ts/package.json`, `clients/vesta-client-py/vesta_client/__init__.py`
-  (`pyproject.toml` reads it dynamically). Current: **0.4.0** (encrypted channels, `REVOKE_ACCESS`,
+  (`pyproject.toml` reads it dynamically), `clients/vesta-client-android/gradle.properties` (`VERSION_NAME`).
+  Also bump the `implementation("…:vesta-client:X.Y.Z")` snippets in the root `README.md` and the Android README.
+  Current: **0.4.1** (first release that includes the Android SDK; SDK code for C#/TS/Python is unchanged from **0.4.0**, which had encrypted channels, `REVOKE_ACCESS`,
   `WELCOME.features`; relay image `server-v0.4.0` carries the same feature set and the `AddEncryptedChannels` migration).
-- Bump all three → `powershell -File .github/scripts/check-version.ps1 -Tag vX.Y.Z` →
+- Bump all four → `powershell -File .github/scripts/check-version.ps1 -Tag vX.Y.Z` →
   `git tag vX.Y.Z && git push origin vX.Y.Z`. `release.yml` verifies, publishes NuGet
   (`VestaProtocol.Core`, `VestaProtocol.Client`), npm + PyPI (`vesta-client`) via OIDC trusted
-  publishing (environment `release`, repo var `NUGET_USER`), then a GitHub Release. Idempotent —
-  safe to re-run. npm publishes directly via the trusted publisher — no manual approval on npmjs.com.
+  publishing (environment `release`, repo var `NUGET_USER`), the Android AAR to Maven Central (below), then a GitHub
+  Release (the AAR is attached). Idempotent — safe to re-run. npm publishes directly via the trusted publisher — no
+  manual approval on npmjs.com.
+- **Android → Maven Central** (`maven` job, `./gradlew :vesta-client:publishAndReleaseToMavenCentral`, plugin
+  `com.vanniktech.maven.publish`; coordinates `io.github.jesperandersson89:vesta-client`). **Unlike NuGet/npm/PyPI there
+  is no OIDC trusted publishing on Central**, so it needs long-lived secrets. **One-time setup (not done yet):**
+  (1) sign in at https://central.sonatype.com with the GitHub account and the namespace
+  `io.github.jesperandersson89` verifies automatically (a custom domain would need a DNS TXT record instead);
+  (2) *Account → Generate User Token*; (3) create a GPG key (`gpg --full-generate-key`), publish the public key
+  (`gpg --keyserver keyserver.ubuntu.com --send-keys <id>`), export the private one
+  (`gpg --export-secret-keys --armor <id>`); (4) add to the GitHub `release` environment the secrets
+  `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD` (the token pair), `MAVEN_SIGNING_KEY` (the armored key) and
+  `MAVEN_SIGNING_KEY_PASSWORD`. Without them the job fails at publish; everything else (build, tests, AAR on the
+  GitHub release) is unaffected. The job skips a version already on `repo1.maven.org`. A release is irrevocable and
+  Central indexing (search, `repo1`) can lag by minutes to hours. `publishToMavenLocal` needs no credentials and is
+  the dry run (check the AAR, sources, javadoc, `.module` and POM in `~/.m2`). Rejected: JitPack (builds from source on
+  first request, no signing, weaker trust); GitHub Packages (needs auth even to read).
 - **Relay image** is a separate tag line: `server-vX.Y.Z` → `release-server.yml` →
   `ghcr.io/jesperandersson89/vesta-server:X.Y.Z` (+`:latest`); `main` pushes get `:sha-<short>`.
 - Only `VestaCore`/`VestaClient` pack (`IsPackable=false` default). Examples pin the published
@@ -542,7 +595,7 @@ non-game example such as the tool-library "librarian" from `docs/patterns.md`).
 net10.0, nullable, implicit usings, **no `var`**, file-scoped namespaces (one public namespace,
 `Vesta`, for both SDK assemblies), no `#region`, records
 for immutable data, switch expressions, `Async` suffix, tests `Method_Scenario_Expected`.
-Port client-visible behaviour to **all three SDKs** (say so explicitly if C#-only). Sweep
+Port client-visible behaviour to **all four SDKs** (C#, TS, Python, Kotlin/Android; say so explicitly if C#-only). Sweep
 examples when `VestaCore`/`VestaClient` surfaces change. Never hand-write EF migrations
 (`dotnet ef migrations add` → both `.cs` + `.Designer.cs`). Update `docs/*.md` in the same
 change (table in `.github/copilot-instructions.md`). Stop and ask on environment problems.
@@ -555,8 +608,27 @@ change (table in `.github/copilot-instructions.md`). Stop and ask on environment
   lacks `cryptography`). Run `python -m unittest discover -s tests` **from `clients/vesta-client-py`**
   (from the repo root the package is not importable). TS: `npm test` in `clients/vesta-client-ts`.
 - Expected test totals (all green): C# 247 Core + 149 Client + 245 Server (incl. Testcontainers Postgres
-  tests) + 9 AccountServer; TS 163; Py 180. Docker **is** available in this dev environment, so run the full server suite
+  tests) + 9 AccountServer; TS 163; Py 180; Android 278 (3 relay-interop tests skipped without `VESTA_RELAY_URL`). Docker **is** available in this dev environment, so run the full server suite
   (about 3–4 min); don't skip the Postgres tests. `build.yml` lists test projects explicitly: add new ones there.
+- **Android toolchain (Windows dev box):** JDK 17 (`winget install Microsoft.OpenJDK.17`; the default `java` on PATH was
+  11, so set `$env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-17…'` per shell), Android SDK in
+  `%LOCALAPPDATA%\Android\Sdk` (`cmdline-tools` + `platforms;android-36` + `build-tools`; `$env:ANDROID_HOME` or a
+  git-ignored `local.properties` with an escaped `sdk.dir=C\:\\Users\\…`, which lint flags if unescaped). Build with
+  the wrapper from `clients/vesta-client-android`: `.\gradlew.bat :vesta-client:testDebugUnitTest`
+  (reports in `vesta-client\build\test-results\testDebugUnitTest\*.xml`; PowerShell hides Gradle's test summary
+  when you filter output, so read the XML). Real-relay check: start the relay detached with
+  `UseInMemoryStore=true` and `ASPNETCORE_URLS=http://127.0.0.1:5199` (redirect its output to a file: piping it
+  through `Select-Object -First N` closes the pipe and kills it), then `$env:VESTA_RELAY_URL = "ws://127.0.0.1:5199/ws"`.
+- **Android build gotchas:** AGP 9 has built-in Kotlin (do not apply `kotlin-android`) but its default compiler is
+  older than what current libraries ship; declaring `org.jetbrains.kotlin.android` with `apply false` in the root
+  puts the newer KGP on the classpath. OkHttp 5.4+ has `minCompileSdk` 36 and 5.5+ 37, which forces **every consuming
+  app** to raise its `compileSdk`, so it is pinned to 5.3.2 (check `aar-metadata.properties` before bumping any
+  AndroidX/OkHttp dependency). `explicitApi()` is on. **Kotlin block comments nest**: a KDoc containing `/*` (for
+  example `/federation/*`) swallows the rest of the file. Tests that collect a flow with `async` must let the
+  collector register (a short `delay`) before triggering the event, or a fast loopback relay races the listener;
+  a test that points at a just-closed MockWebServer port is flaky (another test can grab the port), use
+  `ws://127.0.0.1:1/ws`. Kotlin `async { }` written as `kotlinx.coroutines.async(...)` resolves to a deprecated
+  top-level function: import and call it inside the scope.
 - PowerShell wraps a native command's stderr as `NativeCommandError` and shows `Exit code: 1` even when
   the run passed (Python `unittest` writes its result to stderr): read the `OK` / `FAILED` line, not the
   exit code, and don't pipe through `Select-String` patterns containing unescaped quotes.

@@ -107,8 +107,17 @@ npm install vesta-client
 pip install vesta-client
 ```
 
+For Android (Kotlin), add the library from Maven Central:
+
+```kotlin
+dependencies {
+    implementation("io.github.jesperandersson89:vesta-client:0.4.1")
+}
+```
+
 `VestaProtocol.Client` depends on `VestaProtocol.Core` (protocol types); npm and PyPI ship a single
-`vesta-client` package per language. See the `## Releasing` runbook in
+`vesta-client` package per language; the Android AAR is `vesta-client` on Maven Central
+([clients/vesta-client-android](clients/vesta-client-android/README.md)). See the `## Releasing` runbook in
 [PLANNING.md](PLANNING.md) for how these are published.
 
 ### Get a relay to connect to

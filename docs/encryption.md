@@ -4,7 +4,7 @@ An **encrypted channel** is a private channel whose payloads the relay cannot re
 
 Use it for: a household's shared notes, a club committee's minutes, a support group's chat, anything you would not want a relay operator (including a managed one) to be able to read. Do **not** use it for presence or a public noticeboard: encryption costs a key handshake per member and makes payloads opaque to every tool, and the operator may [count and price](server-configuration.md#app-quotas--rate-limits) encrypted channels.
 
-> **Status.** Relay, crypto primitives and the SDK glue described here are built in all three SDKs (C#, TypeScript, Python). Byte-compatible across languages. Not yet released: ships with `server-v0.4.0` / SDK `0.4.0`. Not in this version: forward secrecy (a removed member keeps what it already received), multi-admin key management, and an example app.
+> **Status.** Relay, crypto primitives and the SDK glue described here are built in all four SDKs (C#, TypeScript, Python, Kotlin/Android). Byte-compatible across languages. Not yet released: ships with `server-v0.4.0` / SDK `0.4.0`. Not in this version: forward secrecy (a removed member keeps what it already received), multi-admin key management, and an example app.
 
 ## The model in one paragraph
 
@@ -49,6 +49,8 @@ TypeScript and Python mirror this:
 | Rotate (admin)       | `RotateKeyAsync()`                              | `rotateKey()`                                         | `rotate_key()`                                               |
 | Remove member (admin)| `RemoveMemberAsync(clientId)`                   | `removeMember(clientId)`                              | `remove_member(client_id)`                                   |
 | Key stores           | `InMemoryChannelKeyStore`, `SqliteChannelKeyStore` | `InMemoryChannelKeyStore`, `LocalStorageChannelKeyStore`, `FileChannelKeyStore` (`vesta-client/node`) | `InMemoryChannelKeyStore`, `FileChannelKeyStore`, `SqliteChannelKeyStore` |
+
+Kotlin (Android, [clients/vesta-client-android](../clients/vesta-client-android/README.md)) uses extension functions on `VestaConnection`: `createEncryptedChannel(id, EncryptedChannelOptions(members = …))`, `openEncryptedChannel(id, options)`, and on the `EncryptedChannel`: `waitForKey(ms)`, `publish(type, payload)`, the `events: Flow<DecryptedEvent>`, `rotateKey()`, `removeMember(clientId)`. Key stores: `InMemoryChannelKeyStore` and `FileChannelKeyStore(directory, cipher)`, where `AndroidKeystoreFileCipher.create(alias)` wraps the file with a key held in the Android Keystore.
 
 A `DecryptedEvent` carries the event with its **plaintext payload** (`Event` / `event`) and the **original ciphertext event** (`Sealed` / `sealed`). Feed the plaintext one to your projections; keep the sealed one if you need to re-verify the signature (the signature covers the ciphertext, not the plaintext).
 

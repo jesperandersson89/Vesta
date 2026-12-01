@@ -1,6 +1,6 @@
 # Protocol reference
 
-Vesta is a JSON-over-WebSocket protocol. Every message is a JSON object whose **discriminator** lives at the top-level `$type` field (System.Text.Json polymorphic format). The full discriminator map is the source of truth at [src/VestaCore/Protocol/ProtocolMessage.cs](../src/VestaCore/Protocol/ProtocolMessage.cs).
+Vesta is a JSON-over-WebSocket protocol. Every message is a JSON object whose **discriminator** lives at the top-level `type` field (System.Text.Json polymorphic format). The full discriminator map is the source of truth at [src/VestaCore/Protocol/ProtocolMessage.cs](../src/VestaCore/Protocol/ProtocolMessage.cs).
 
 ## Connection lifecycle
 
@@ -32,7 +32,7 @@ Catch-up (after `HELLO` or `SUBSCRIBE { fromSequence }`) arrives as one or more 
 
 ## Client → Server messages
 
-| `$type`          | Record                 | Purpose                                                                                                                                                                                                                                                                                                                                      |
+| `type`          | Record                 | Purpose                                                                                                                                                                                                                                                                                                                                      |
 | ---------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `HELLO`          | `HelloMessage`         | Handshake. Declares `clientId`, channels to resume, last-seen sequence per channel, optional Ed25519 public key.                                                                                                                                                                                                                             |
 | `PUBLISH`        | `PublishMessage`       | Append an event to a channel. Server validates, assigns sequence, broadcasts. Idempotent on `event.id`: re-publishing an event the server has already stored returns the original `ACK` (same `sequence`) and does **not** allocate a new slot — clients can safely retry after a dropped `ACK`.                                             |
@@ -48,7 +48,7 @@ Catch-up (after `HELLO` or `SUBSCRIBE { fromSequence }`) arrives as one or more 
 
 ## Server → Client messages
 
-| `$type`        | Record               | Purpose                                                                                                                                                                                                                                                        |
+| `type`        | Record               | Purpose                                                                                                                                                                                                                                                        |
 | -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHALLENGE`    | `ChallengeMessage`   | Sent instead of `WELCOME` when a `HELLO` set `proofSupported` and carried a `publicKey`: `(nonce)`. The client must reply `PROVE` before the handshake completes. |
 | `WELCOME`      | `WelcomeMessage`     | Response to `HELLO`. Confirms connection and lists accessible channels. `features` lists optional relay capabilities (see [Relay features](#relay-features)); absent on older relays.                                                                                                                                                        |
@@ -80,11 +80,11 @@ Clients read it as `connection.Features` / `connection.features` and `SupportsFe
 
 ## Wire format
 
-All messages use System.Text.Json polymorphic serialization with `$type` as the discriminator. The canonical example:
+All messages use System.Text.Json polymorphic serialization with `type` as the discriminator. The canonical example:
 
 ```json
 {
-    "$type": "HELLO",
+    "type": "HELLO",
     "clientId": "Xk9mQ2pLvN3wR8tY5uA7bC",
     "channels": ["myapp/chat"],
     "lastSequences": { "myapp/chat": 0 },
