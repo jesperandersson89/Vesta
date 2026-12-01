@@ -176,6 +176,32 @@ sessions / shared rate-limit + token store); after the 0.4.0 release lands: an e
 the Dependabot example bumps. (#13 client READMEs: ✅ done — both have getting-started, API, limits,
 persistence, snapshots, relay independence, federation and encrypted-channel sections.)
 
+**Open: Android SDK and `examples/todo-android` (#34)**, as of 0.4.3 (2026-12-02):
+
+- **Compose relay picker.** The SDK ships the headless `RelayRecoverySession` (a `StateFlow` snapshot plus
+  `retry` / `discover` / `adopt` / `useManual` / `clearOverride`) but no view; an app must build its own dialog.
+  A reference Compose dialog would complete the relay-recovery story on Android. (The todo example uses a single
+  compiled-in relay and no `VestaAppConfig`, so it never shows one.)
+- **Member removal in the example.** `REVOKE_ACCESS` exists in the SDK (`revokeAccess`) but the todo app cannot remove
+  a member. Needs a "remove" action in the People dialog, an owner-published `member-removed` event so the list view
+  drops the member, and a decision about the removed member's local copy (they keep what they already read).
+- **Instrumented tests are not in CI.** The 6 `AndroidKeystoreFileCipherTest` cases need an emulator
+  (`gradlew :vesta-client:connectedDebugAndroidTest`). Options: `reactivecircus/android-emulator-runner` on a Linux
+  runner (slow, needs KVM), or run them locally before each Android release. Until then, run them by hand whenever
+  `AndroidKeystoreFileCipher` or anything else platform-bound changes.
+- **Real-relay tests are not in CI.** `RelayInteropTests` (library) and `TwoUserFlowTests` (example) are skipped
+  unless `VESTA_RELAY_URL` is set. CI could start the relay image as a service container
+  (`UseInMemoryStore=true`) and set it, which would also exercise the SDK against the released relay image.
+- **Room-based event store.** `SqliteClientEventStore` uses the platform SQLite directly; apps that already use Room
+  have to implement `ClientEventStore` themselves.
+- **`VestaTestClient`-style test helper for Kotlin**, so app developers can test against a fake relay without
+  Robolectric or a real one (the library's own tests use a private `FakeSocketFactory`).
+- **Todo example, smaller:** list renaming, deleting a list for everyone, end-to-end encrypted lists
+  (`createEncryptedChannel` exists; lists are currently private to members but readable by the relay operator), and
+  UI polish (dark theme check, tablet layout). Only the phone layout on one emulator has been seen.
+- **TS `disconnect()` with the default `autoReconnect`** schedules a reconnect when the socket's `close` event arrives
+  (reproduced with a fake socket); contradicts its doc comment. C# and Python not yet checked. Kotlin is unaffected.
+
 **Hardening** (originally surfaced by a multiplayer-game-with-store evaluation, kept because every
 item is general: signature verification, ACL, or operator-configurable limits, never payload logic;
 games themselves are not a target, see *Target audience*):
@@ -556,8 +582,8 @@ games themselves are not a target, see *Target audience*):
   on disk): negated for the example, and a fresh `git worktree` checkout is how to catch this class of bug; (3) the UI
   switched to the lists screen as soon as the runtime started, before sign-up was confirmed, then snapped back with the
   error: the runtime now publishes state to the UI only after sign-up/sign-in succeeds; (4) the login screen and the
-  item input needed `safeDrawingPadding` / `navigationBarsPadding` with edge-to-edge. **Still open:** a Compose relay picker; Room-based store;
-  `VestaTestClient`-style test helper; the interop tests are not in CI yet (start
+  item input needed `safeDrawingPadding` / `navigationBarsPadding` with edge-to-edge. **Still open:** see the **Open:
+  Android SDK** list in *Status* above; the interop tests are not in CI yet (start
   the relay container and set `VESTA_RELAY_URL`). **Bug in 0.4.1, fixed in 0.4.2 (found by the example app):**
   `recoverIdentity` completed its connect-wait with `null` for success and then `?: "Timed out…"` turned that success
   into a failure, so every recovery/sign-in threw. The suite had no test of it: the connection-level helpers
