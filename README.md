@@ -111,7 +111,7 @@ For Android (Kotlin), add the library from Maven Central:
 
 ```kotlin
 dependencies {
-    implementation("io.github.jesperandersson89:vesta-client:0.4.1")
+    implementation("io.github.jesperandersson89:vesta-client:0.4.2")
 }
 ```
 

@@ -515,14 +515,20 @@ games themselves are not a target, see *Target audience*):
   java.nio.file, java.util.Base64 without desugaring), `compileSdk` 36, Java 17 bytecode; (9) **consumers' Kotlin
   floor**: built with `languageVersion/apiVersion` 2.2 and `coreLibrariesVersion` 2.2.21 and
   kotlinx.serialization 1.9 / coroutines 1.10 so apps on Kotlin 2.1+ can compile against it (2.4-built libraries
-  need a 2.3+ compiler). Tests: 278 (3 skipped without a relay). `RelayInteropTests` runs against a real relay when
+  need a 2.3+ compiler). Tests: 281 (3 skipped without a relay). `RelayInteropTests` runs against a real relay when
   `VESTA_RELAY_URL` is set and passed against a local strict relay (`UseInMemoryStore=true`,
   `Protocol__RequireSignedEvents=true`, `Protocol__RequireHelloProof=true`): signed publish across two clients, a
   strict-mode rejection, and an encrypted-channel create/grant/join/read round trip. **Still open:** an example Android
   app (examples pin published packages, so it waits for the first release); a Compose relay picker; Room-based store;
   `VestaTestClient`-style test helper; the Keystore cipher is thin glue verified only by its JVM-testable core
   (`AesGcmFileCipher`), needs an instrumented test on a device/emulator; the interop tests are not in CI yet (start
-  the relay container and set `VESTA_RELAY_URL`). **Found while porting:** the TS `disconnect()` with the default
+  the relay container and set `VESTA_RELAY_URL`). **Bug in 0.4.1, fixed in 0.4.2 (found by the example app):**
+  `recoverIdentity` completed its connect-wait with `null` for success and then `?: "Timed out…"` turned that success
+  into a failure, so every recovery/sign-in threw. The suite had no test of it: the connection-level helpers
+  (`recoverIdentity`, `restoreIdentity`, the device-group extensions) were written after the agent-ported units, and only
+  those units had vector tests. **Lesson: every public SDK entry point needs at least one test through a fake or real
+  socket.** `RecoverIdentityTests` now drives it end to end (found / wrong password / relay unreachable) and was
+  verified to fail on the old code. **Found while porting:** the TS `disconnect()` with the default
   `autoReconnect` schedules a reconnect when the socket's `close` event arrives (a fake-socket repro opens a second
   socket 10 ms later), contradicting its doc comment; C#/Python not checked. Kotlin retires the attempt, so it does not.
   Also: `docs/protocol.md` said the discriminator is `$type`; the code (`ProtocolMessage.cs`) and all SDKs use `type`
@@ -554,7 +560,7 @@ non-game example such as the tool-library "librarian" from `docs/patterns.md`).
   `clients/vesta-client-ts/package.json`, `clients/vesta-client-py/vesta_client/__init__.py`
   (`pyproject.toml` reads it dynamically), `clients/vesta-client-android/gradle.properties` (`VERSION_NAME`).
   Also bump the `implementation("…:vesta-client:X.Y.Z")` snippets in the root `README.md` and the Android README.
-  Current: **0.4.1** (first release that includes the Android SDK; SDK code for C#/TS/Python is unchanged from **0.4.0**, which had encrypted channels, `REVOKE_ACCESS`,
+  Current: **0.4.2** (0.4.1 was the first release with the Android SDK; **0.4.2 fixes Android `recoverIdentity`, which always threw in 0.4.1**; C#/TS/Python code is unchanged since **0.4.0**, which had encrypted channels, `REVOKE_ACCESS`,
   `WELCOME.features`; relay image `server-v0.4.0` carries the same feature set and the `AddEncryptedChannels` migration).
 - Bump all four → `powershell -File .github/scripts/check-version.ps1 -Tag vX.Y.Z` →
   `git tag vX.Y.Z && git push origin vX.Y.Z`. `release.yml` verifies, publishes NuGet
@@ -589,6 +595,15 @@ non-game example such as the tool-library "librarian" from `docs/patterns.md`).
   `https://api.nuget.org/v3-flatcontainer/vestaprotocol.core/index.json` until it lists the version, then
   `gh workflow run examples.yml -f sdk_version=X.Y.Z`.
 - Atrium pins `VestaProtocol.Core` separately — bump it there after each release.
+- **0.4.1 (2026-12-01) was the first release with the Android SDK** (C#/TS/Py code identical to 0.4.0). What happened:
+  `verify` failed once on `VestaClient.Tests.EndToEndRoundTripTests.Client_ReceivesCatchUpEvents_OnConnect`
+  (`Condition not met within 5000ms`; passes locally and in `build.yml`, so a timing flake on a shared runner) and
+  `gh run rerun <id> --failed` went green with nothing published in between (publish jobs `need` verify). Maven job:
+  signing + upload to the Central Portal worked first time (`Uploaded bundle … as AUTOMATIC, deployment id …`); Central
+  then validates and releases **asynchronously**, so the job finishing green does not mean the artifact exists: check
+  https://central.sonatype.com/publishing/deployments (status VALIDATING → PUBLISHING → PUBLISHED) and
+  `https://repo1.maven.org/maven2/io/github/jesperandersson89/vesta-client/<v>/`. npm and NuGet took about 10 minutes
+  to serve 0.4.1 as documented above. **Still open:** make the flaky catch-up test deterministic.
 
 ## Conventions
 
@@ -608,7 +623,7 @@ change (table in `.github/copilot-instructions.md`). Stop and ask on environment
   lacks `cryptography`). Run `python -m unittest discover -s tests` **from `clients/vesta-client-py`**
   (from the repo root the package is not importable). TS: `npm test` in `clients/vesta-client-ts`.
 - Expected test totals (all green): C# 247 Core + 149 Client + 245 Server (incl. Testcontainers Postgres
-  tests) + 9 AccountServer; TS 163; Py 180; Android 278 (3 relay-interop tests skipped without `VESTA_RELAY_URL`). Docker **is** available in this dev environment, so run the full server suite
+  tests) + 9 AccountServer; TS 163; Py 180; Android 281 (3 relay-interop tests skipped without `VESTA_RELAY_URL`). Docker **is** available in this dev environment, so run the full server suite
   (about 3–4 min); don't skip the Postgres tests. `build.yml` lists test projects explicitly: add new ones there.
 - **Android toolchain (Windows dev box):** JDK 17 (`winget install Microsoft.OpenJDK.17`; the default `java` on PATH was
   11, so set `$env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-17…'` per shell), Android SDK in
