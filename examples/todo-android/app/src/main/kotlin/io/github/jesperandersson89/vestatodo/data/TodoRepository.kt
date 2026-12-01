@@ -84,7 +84,7 @@ class TodoRepository(
     /** Resumes the saved session, if any. Works offline: the UI shows cached lists straight away. */
     suspend fun restoreSession(): Boolean = lifecycle.withLock {
         val saved: StoredSession = vault.load() ?: return false
-        start(Session(saved.relayUrl, saved.username, saved.identity.clientId), saved.identity)
+        start(Session(saved.relayUrl, saved.username, saved.identity.clientId), saved.identity).show()
         true
     }
 
@@ -111,6 +111,7 @@ class TodoRepository(
                 if (existing != null) throw TodoException("An account with this username and password already exists. Sign in instead.")
                 rt.publishConfirmed(backup.createEvent(identity))
                 vault.save(StoredSession(url, name, identity))
+                rt.show()
             } catch (e: Throwable) {
                 stop(discard = true)
                 throw e
@@ -138,7 +139,7 @@ class TodoRepository(
                 throw TodoException("The relay did not answer in time.")
             } ?: throw TodoException("No account matches that username and password.")
             vault.save(StoredSession(url, name, identity))
-            start(Session(url, name, identity.clientId), identity)
+            start(Session(url, name, identity.clientId), identity).show()
         }
     }
 
@@ -329,8 +330,17 @@ class TodoRepository(
         @Volatile
         private var bootstrapped: Boolean = false
 
+        /** The UI only learns about this account once sign-up or sign-in has succeeded, not while it is still in doubt. */
+        @Volatile
+        private var visible: Boolean = false
+
         @Volatile
         private var lastFailure: String? = null
+
+        fun show() {
+            visible = true
+            publishState()
+        }
 
         fun begin() {
             jobs += scope.launch { conn.events.collect { onSequenced(SequencedEvent(it.event, it.sequence, it.receivedAt)) } }
@@ -559,6 +569,7 @@ class TodoRepository(
         }
 
         fun publishState() {
+            if (!visible) return
             val entries: Collection<ListEntry> = home.state.values
             val visible: List<ListEntry> = entries.filter { it.status != ListStatus.DISMISSED }.sortedBy { it.title.lowercase() }
             val requests: Collection<JoinRequest> = inbox.state

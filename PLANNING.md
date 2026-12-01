@@ -538,10 +538,18 @@ games themselves are not a target, see *Target audience*):
   device against a real relay, `VESTA_RELAY_URL`; broken-assertion check confirmed it is not vacuous). CI:
   `examples.yml` `android` job waits for the version to appear on Maven Central (a new release took about 9 minutes
   to sync), then edits `gradle/libs.versions.toml` on the runner; Dependabot `gradle` entry keeps the pin current.
-  **Not run on an emulator or device** (none available here): the UI compiles and the logic is tested, the screens
-  are unseen. **Still open:** a Compose relay picker; Room-based store;
-  `VestaTestClient`-style test helper; the Keystore cipher is thin glue verified only by its JVM-testable core
-  (`AesGcmFileCipher`), needs an instrumented test on a device/emulator; the interop tests are not in CI yet (start
+  **Run on an emulator (Pixel-sized, Android 36) against a local relay**: sign-up, list creation, items, tick/untick,
+  the People dialog, a second account (driven from a scratch JVM test through the same repository) joining with the
+  copied code, the owner approving in the UI, the guest's item appearing live, and a process restart restoring the
+  session from the Keystore vault. It found, and the example now fixes or documents: (1) the SDK's
+  `AndroidKeystoreFileCipher` bug (0.4.3); (2) **`.gitignore`'s `[Dd]ebug/` rule (written for .NET output) silently
+  excluded `app/src/debug/AndroidManifest.xml`**, so the committed example had no cleartext permission and failed with
+  "CLEARTEXT communication … not permitted" for anyone who cloned it (it only worked locally because the ignored file was
+  on disk): negated for the example, and a fresh `git worktree` checkout is how to catch this class of bug; (3) the UI
+  switched to the lists screen as soon as the runtime started, before sign-up was confirmed, then snapped back with the
+  error: the runtime now publishes state to the UI only after sign-up/sign-in succeeds; (4) the login screen and the
+  item input needed `safeDrawingPadding` / `navigationBarsPadding` with edge-to-edge. **Still open:** a Compose relay picker; Room-based store;
+  `VestaTestClient`-style test helper; the interop tests are not in CI yet (start
   the relay container and set `VESTA_RELAY_URL`). **Bug in 0.4.1, fixed in 0.4.2 (found by the example app):**
   `recoverIdentity` completed its connect-wait with `null` for success and then `?: "Timed out…"` turned that success
   into a failure, so every recovery/sign-in threw. The suite had no test of it: the connection-level helpers
