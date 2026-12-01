@@ -206,7 +206,6 @@ private fun AccountDialog(session: Session, onDismiss: () -> Unit, onSignOut: ()
                     style = MaterialTheme.typography.bodySmall,
                 )
                 TextButton(onClick = { context.copyToClipboard("Member id", session.clientId) }) { Text("Copy member id") }
-                Text("Relay: ${session.relayUrl}", style = MaterialTheme.typography.bodySmall)
                 Text(
                     "Signing out removes this device's copy of your lists. Sign in again with your username and password to get them back.",
                     style = MaterialTheme.typography.bodySmall,

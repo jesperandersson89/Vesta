@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.jesperandersson89.vestatodo.BuildConfig
 import io.github.jesperandersson89.vestatodo.TodoApplication
 import io.github.jesperandersson89.vestatodo.data.Invitation
 import io.github.jesperandersson89.vestatodo.data.JoinRequest
@@ -55,9 +56,9 @@ class TodoViewModel(private val repository: TodoRepository) : ViewModel() {
         openListFlow.value = listId
     }
 
-    fun signIn(relay: String, user: String, password: String) = auth { repository.signIn(relay, user, password) }
+    fun signIn(user: String, password: String) = auth { repository.signIn(BuildConfig.RELAY_URL, user, password) }
 
-    fun signUp(relay: String, user: String, password: String) = auth { repository.signUp(relay, user, password) }
+    fun signUp(user: String, password: String) = auth { repository.signUp(BuildConfig.RELAY_URL, user, password) }
 
     private fun auth(block: suspend () -> Unit) {
         viewModelScope.launch {

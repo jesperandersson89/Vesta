@@ -113,7 +113,7 @@ fun ListScreen(detail: ListDetail, snackbar: SnackbarHostState, actions: ListAct
         if (detail.accessDenied) {
             Column(Modifier.fillMaxSize().padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("No access yet", style = MaterialTheme.typography.titleLarge)
-                Text("The relay has not let you into this list. The owner has to approve your request first.")
+                Text("You do not have access to this list yet. The owner has to approve your request first.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = actions.onRetry) { Text("Check again") }
                     TextButton(onClick = actions.onLeave) { Text("Remove from my lists") }

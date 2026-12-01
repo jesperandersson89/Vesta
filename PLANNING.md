@@ -531,7 +531,15 @@ games themselves are not a target, see *Target audience*):
   enforce*: the requester is the event author, never a payload field; list members are believed only from the owner;
   an approval activates only a pending join whose owner is the one asked; the public inbox can be spammed (requests
   only show for lists you own; invitations carry no access). (5) Offline-first through the SDK outbox plus optimistic
-  `applyLocal`. **Gotchas found building it:** newest Compose BOM/AndroidX need `compileSdk` 37 (BOM 2026.06.01, lifecycle
+  `applyLocal`. (6) **The relay is a developer decision, not a user one (user feedback, 2026-12-02):** the first cut had a
+  "Relay" field on the login screen and the relay URL in the account dialog; both are removed. The relay is compiled in
+  (`-PvestaRelay=wss://…` → `BuildConfig.RELAY_URL`; debug defaults to the emulator's `10.0.2.2:5150`; a release build
+  **fails** without the property so a placeholder cannot ship) and user-facing text says "server", not "relay". The
+  README opens with a "Choose your relay" section instead. Rejected: a hidden/advanced field (still a user-facing
+  choice that invites support questions) and a default public relay (this repo operates nothing). Consequence worth
+  stating to developers: all of an app's users, and everyone they invite, share one relay, because a list and an account
+  backup live on one relay; moving later needs the SDK's relay-independence config (`VestaAppConfig` + owner-signed
+  manifests), which the example deliberately does not use. **Gotchas found building it:** newest Compose BOM/AndroidX need `compileSdk` 37 (BOM 2026.06.01, lifecycle
   2.10, core 1.18 are the newest that compile against 36); `material-icons-core` is a separate dependency; a
   `public suspend fun f() = lock.withLock { ...private type... }` leaks its private return type, so use block bodies;
   the example caught the `recoverIdentity` bug above. Tests: 9 JVM + `TwoUserFlowTests` (two accounts and a second

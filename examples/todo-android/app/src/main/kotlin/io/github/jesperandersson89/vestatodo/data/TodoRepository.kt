@@ -106,7 +106,7 @@ class TodoRepository(
                 val existing: VestaIdentity? = try {
                     rt.conn.restoreIdentity(backup)
                 } catch (e: TimeoutCancellationException) {
-                    throw TodoException("The relay did not answer in time.")
+                    throw TodoException("The server did not answer in time. Try again.")
                 }
                 if (existing != null) throw TodoException("An account with this username and password already exists. Sign in instead.")
                 rt.publishConfirmed(backup.createEvent(identity))
@@ -134,9 +134,9 @@ class TodoRepository(
                     backupOptions = backupOptions,
                 )
             } catch (e: VestaException) {
-                throw TodoException(e.message ?: "Could not reach the relay.")
+                throw TodoException("Could not connect. Check your internet connection and try again.")
             } catch (e: TimeoutCancellationException) {
-                throw TodoException("The relay did not answer in time.")
+                throw TodoException("The server did not answer in time. Try again.")
             } ?: throw TodoException("No account matches that username and password.")
             vault.save(StoredSession(url, name, identity))
             start(Session(url, name, identity.clientId), identity).show()
@@ -278,7 +278,7 @@ class TodoRepository(
 
     private fun validRelay(url: String): String {
         val trimmed: String = url.trim()
-        if (!trimmed.startsWith("ws://") && !trimmed.startsWith("wss://")) throw TodoException("The relay address must start with wss:// (or ws:// for a local dev relay).")
+        if (!trimmed.startsWith("ws://") && !trimmed.startsWith("wss://")) throw TodoException("This build has no valid relay address. Developers: pass -PvestaRelay=wss://your-relay/ws.")
         return trimmed
     }
 
@@ -352,7 +352,7 @@ class TodoRepository(
                     onError(it)
                 }
             }
-            jobs += scope.launch { conn.limits.collect { messageFlow.tryEmit("The relay is limiting this app (${it.code}): ${it.message}") } }
+            jobs += scope.launch { conn.limits.collect { messageFlow.tryEmit("The server is limiting this app right now (${it.code}).") } }
             jobs += scope.launch { conn.relayAttemptFailed.collect { lastFailure = it.reason } }
             jobs += scope.launch { conn.state.collect { publishState() } }
             jobs += scope.launch { conn.connected.collect { launchBootstrap() } }
@@ -370,7 +370,7 @@ class TodoRepository(
             try {
                 withTimeout(CONNECT_TIMEOUT_MS) { conn.state.first { it == ConnectionState.CONNECTED } }
             } catch (e: TimeoutCancellationException) {
-                throw TodoException("Could not reach the relay at ${session.relayUrl}" + (lastFailure?.let { ": $it" } ?: "."))
+                throw TodoException("Could not connect. Check your internet connection and try again." + (lastFailure?.let { " ($it)" } ?: ""))
             }
         }
 
@@ -557,14 +557,14 @@ class TodoRepository(
                 send()
                 return withTimeout(REQUEST_TIMEOUT_MS) { result.await() }
             } catch (e: TimeoutCancellationException) {
-                throw TodoException("The relay did not answer in time.")
+                throw TodoException("The server did not answer in time. Try again.")
             } finally {
                 listener.cancel()
             }
         }
 
         private fun friendly(error: ErrorMessage): String = when (error.code) {
-            "ACCESS_DENIED" -> "The relay refused: you do not have access."
+            "ACCESS_DENIED" -> "You do not have access to that."
             else -> "${error.code}: ${error.message}"
         }
 

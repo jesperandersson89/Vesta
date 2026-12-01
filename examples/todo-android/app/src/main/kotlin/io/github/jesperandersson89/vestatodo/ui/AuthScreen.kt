@@ -29,18 +29,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import io.github.jesperandersson89.vestatodo.BuildConfig
 
 @Composable
 fun AuthScreen(
     busy: Boolean,
     error: String?,
-    onSignIn: (relay: String, user: String, password: String) -> Unit,
-    onSignUp: (relay: String, user: String, password: String) -> Unit,
+    onSignIn: (user: String, password: String) -> Unit,
+    onSignUp: (user: String, password: String) -> Unit,
     onEdit: () -> Unit,
 ) {
     var creating: Boolean by rememberSaveable { mutableStateOf(false) }
-    var relay: String by rememberSaveable { mutableStateOf(BuildConfig.DEFAULT_RELAY) }
     var user: String by rememberSaveable { mutableStateOf("") }
     var password: String by rememberSaveable { mutableStateOf("") }
 
@@ -83,16 +81,6 @@ fun AuthScreen(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = relay,
-            onValueChange = { relay = it; onEdit() },
-            label = { Text("Relay") },
-            supportingText = { Text("Use wss:// for a real relay. Every device must use the same one.") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth(),
-        )
 
         if (error != null) {
             Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
@@ -100,7 +88,7 @@ fun AuthScreen(
         Spacer(Modifier.height(16.dp))
         Button(
             enabled = !busy && user.isNotBlank() && password.isNotEmpty(),
-            onClick = { if (creating) onSignUp(relay, user, password) else onSignIn(relay, user, password) },
+            onClick = { if (creating) onSignUp(user, password) else onSignIn(user, password) },
             modifier = Modifier.fillMaxWidth(),
         ) {
             if (busy) {
@@ -113,8 +101,8 @@ fun AuthScreen(
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
             Text(
-                if (creating) "Your key is encrypted with your password and stored on the relay; the relay never sees either."
-                else "Signing in recovers your key from the relay with your password.",
+                if (creating) "Your login protects your account key. Only you can unlock it: not even the server can read it."
+                else "Signing in unlocks your account on this device with your password.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

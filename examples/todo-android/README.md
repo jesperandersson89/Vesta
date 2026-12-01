@@ -8,6 +8,44 @@ sharing is Vesta's private-channel access control on any relay.
 The app consumes the SDK exactly as an outside project would: `io.github.jesperandersson89:vesta-client` from
 Maven Central (see [`gradle/libs.versions.toml`](gradle/libs.versions.toml)).
 
+## Choose your relay (this is your decision as the developer)
+
+**The app has no relay setting, on purpose.** Which relay an app talks to is something *you* decide when you build
+it, like the URL of a backend. Your users never see it and are never asked: every install of your build talks to the
+relay you compiled in, and they just log in. (Vesta is built so you can change that decision later without an app
+update; see [Moving to another relay](#moving-to-another-relay).)
+
+A relay is the server the app connects to: it stores and forwards events and enforces who may read which channel, but
+it never sees a password or an account key, and it is not an authority over your users' data. You can:
+
+- **use a managed relay** (for example one from [Atrium](../../PLANNING.md#boundaries)), or
+- **run your own**: see [docs/operating-a-relay.md](../../docs/operating-a-relay.md). A relay must be `wss://`
+  (TLS) for a real app, because Android blocks cleartext `ws://` to public hosts.
+
+You give the build its relay as a Gradle property:
+
+```powershell
+.\gradlew.bat :app:assembleRelease -PvestaRelay=wss://relay.example.com/ws
+```
+
+or put `vestaRelay=wss://relay.example.com/ws` in `~/.gradle/gradle.properties`. It ends up in
+`BuildConfig.RELAY_URL` and nowhere in the UI. Defaults, so the example runs without ceremony:
+
+| Build | `-PvestaRelay` not given |
+| --- | --- |
+| debug | `ws://10.0.2.2:5150/ws`: the emulator's address for a relay on your own machine (cleartext is allowed in debug builds only, see [`app/src/debug/AndroidManifest.xml`](app/src/debug/AndroidManifest.xml)) |
+| release | **the build fails**, so a placeholder can never ship by accident |
+
+Two practical consequences: all your users (and therefore the people they invite) must be on the same relay, because
+a list lives on one relay; and the account and its lists are tied to it, so a user's login only works against the
+relay the account was created on.
+
+### Moving to another relay
+
+The point of Vesta is that this choice is not a trap. An app that wants to be able to move relays after release
+configures relay independence in the SDK (`VestaAppConfig` with owner-signed relay manifests, see
+[docs/relay-recovery.md](../../docs/relay-recovery.md)); this example keeps it simple and compiles in one relay.
+
 ## Run it
 
 You need a relay. For development, from the repository root:
@@ -16,13 +54,10 @@ You need a relay. For development, from the repository root:
 docker compose up --build        # ws://localhost:5150/ws, open mode, dev only
 ```
 
-Then open this folder in Android Studio (JDK 17, Android SDK 36) and run the `app` configuration on an emulator.
-Debug builds default to `ws://10.0.2.2:5150/ws`, which is the emulator's address for the host machine, and allow
-cleartext traffic. **Release builds need a `wss://` relay** (Android blocks cleartext to public hosts): change
-`DEFAULT_RELAY` in [`app/build.gradle.kts`](app/build.gradle.kts) or type the address on the login screen.
-
-From a shell: `.\gradlew.bat :app:assembleDebug` (needs `JAVA_HOME` = JDK 17 and `ANDROID_HOME`).
-Two emulators (or an emulator and a phone) pointed at the same relay are enough to try the sharing flow.
+Then open this folder in Android Studio (JDK 17, Android SDK 36) and run the `app` configuration on an emulator; the
+debug default above points it at that relay. From a shell: `.\gradlew.bat :app:assembleDebug` (needs `JAVA_HOME` =
+JDK 17 and `ANDROID_HOME`). To try a different relay in a debug build, pass `-PvestaRelay=...`. Two emulators (or an
+emulator and a phone) on the same relay are enough to try the sharing flow.
 
 ## How "login" works (and what it is not)
 
