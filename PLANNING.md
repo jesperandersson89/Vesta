@@ -172,9 +172,15 @@ independence, federation, relay recovery, SDK publishing, **Android SDK (Kotlin,
 rate-limited `/admin/auth/*`, self-contained GUI with no CDN dependency).
 
 **Open:** #14 observability (metrics, structured logging), #15 multi-server (scale-out sticky
-sessions / shared rate-limit + token store); after the 0.4.0 release lands: an encrypted example app and
-the Dependabot example bumps. (#13 client READMEs: ✅ done — both have getting-started, API, limits,
-persistence, snapshots, relay independence, federation and encrypted-channel sections.)
+sessions / shared rate-limit + token store); **the examples still pin the 0.2.0 SDK packages** (last checked
+2026-12-02), so the Dependabot example bumps are real pending work, not waiting on a release: PRs #10 (C#
+`ChatRoom.CLI`), #4 (npm, `chess-web` + `clipboard-ts`) and #3 (pip, `colorwheel-py` + `collab-edit-py`) are open,
+and #3/#4 are a month old and probably target an older version than the current 0.4.3, so close and let Dependabot
+reopen against the latest rather than merging them blindly. Merge each only after `examples.yml` is green for it. An
+encrypted example app (an encrypted-channel demo, e.g. `examples/PrivateNotes` or an encrypted mode for
+`ChatRoom.CLI`) is **unblocked** (encrypted channels have been published since 0.4.0) but needs those bumps first,
+because an example must pin a published version that contains the feature. (#13 client READMEs: ✅ done — both have
+getting-started, API, limits, persistence, snapshots, relay independence, federation and encrypted-channel sections.)
 
 **Open: Android SDK and `examples/todo-android` (#34)**, as of 0.4.3 (2026-12-02):
 
@@ -623,6 +629,126 @@ and Godot C#, validate the TS SDK under React Native / Capacitor (needs a non-`l
 and decide whether a Swift SDK is ever in scope (Kotlin/Android shipped, #34); point the README
 Atrium link at the live portal URL; optional `examples/TrustedWriter` demo of the #26 pattern (a
 non-game example such as the tool-library "librarian" from `docs/patterns.md`).
+
+## Brainstorm: an impressive Android demo (2026-12-02, nothing decided)
+
+A no-limits brainstorm session. `examples/todo-android` shows that the SDK works; this asks which app would
+make someone *want* Vesta. Ideas are listed as they came up. A **Feature** marker means the idea needs something the
+SDK or relay does not have yet. Those are listed separately at the end because they may be worth building anyway.
+
+**What a demo should prove (the test for every idea):** (1) *pull the plug*: the relay dies, the app keeps working,
+and it comes back on another relay with nothing lost; (2) *my data, my keys*: the operator sees only ciphertext and
+the identity is a key on the phone, not an account in a database; (3) *the maker can leave*: the app keeps running
+after its developer stops paying; (4) *it is just a protocol*: an Android phone, a browser and a Python script
+share one channel. A demo that shows only (1) is "Firebase with extra steps"; a good one shows at least three.
+
+### Ideas
+
+1. **Basecamp: a group-trip field kit** *(front-runner)*. Hiking, sailing or festival groups: a shared map with
+   waypoints, a packing list, an encrypted group chat and live positions. Live position = `volatile` (relayed, never
+   stored); "share my location for 2 h" = `ttlSeconds` (it really disappears from catch-up); waypoints = `LwwMap`.
+   It is offline-first by nature: no signal in the valley, everything is queued in the outbox and syncs at the hut.
+   Joining by **NFC tap / QR** at the trailhead. Shows (1), (2) and (4) together, has no game vocabulary, and is
+   something people want without Google/Apple location sharing. Needs **Feature A** (offline invite) and
+   **Feature D** (photos); much better with **Feature B** (phone-to-phone sync in the valley).
+2. **Sneakernet / mesh mode.** Two phones with no internet exchange signed events over Bluetooth / Wi-Fi Direct /
+   Nearby Connections. Later, *either* phone uploads *both* users' events to the relay, and the signatures prove that
+   neither phone forged anything. This is the most "only Vesta can do this" demo there is, because a central-database
+   app cannot accept data that went past its server. Needs **Feature B**.
+3. **Lifeboat: the developer-vanishes scenario on stage.** Run any demo app, then `docker rm -f` the relay *and
+   delete its database*. One phone taps "Rescue this app" and re-seeds a new, empty relay (on a laptop or Atrium)
+   from its local SQLite log; the other phones adopt it through the owner-signed manifest / recovery picker; history,
+   signatures and sequence order survive. This turns the deferred **relay Layer C** into a visible feature and is the
+   strongest demonstration of the *Stop Killing Games* idea for general apps. Needs **Feature C** (+ B for other
+   authors' events).
+4. **Drawer phone → sensor station** (DIY audience, low effort). An old Android phone in a drawer becomes a sensor:
+   light, sound level, motion (accelerometer), battery temperature, a camera snapshot every N minutes, published to a
+   `broadcast` channel as a trusted writer (#26). A second phone, the browser and a Python script show a live
+   dashboard; `replace` keeps the latest reading cheap; TTL thins history. "IFTTT without an IFTTT account."
+   It can be done with today's SDK, apart from snapshots (**Feature D**).
+5. **Cross-SDK chess**: an Android client for the existing `examples/chess-web` game protocol, so a phone plays a
+   browser in real time. It is cheap, proves principle 3 visually, and turn-based play stays in the fit table. Good as a
+   *second* demo, not the flagship.
+6. **Live poll / audience wall for talks.** The presenter's Android app is the trusted writer; the audience joins by QR
+   from browsers or phones; votes or doodles stream onto a projected screen. Mid-talk, the presenter kills the relay;
+   phones keep voting into their outbox, the manifest moves everyone to relay B, and the counts catch up. It is the
+   most convincing way to do the "pull the plug" demo in front of an audience, and it gives the conference talk its demo.
+7. **Time-machine whiteboard (tablet + stylus).** A shared drawing where a slider replays the canvas stroke by
+   stroke, because state is only a projection over an immutable log. It is very visual on a tablet, explains event
+   sourcing without words, and can mark strokes "signed by Alice". Needs **Feature E** (replay-to-sequence helper).
+8. **Signed IOUs / shared household ledger.** A Splitwise-style app where an expense counts only when both parties'
+   signatures are on it; a "verify" screen re-checks every signature and shows "this relay cannot alter your
+   history". Export the channel to a file and import it on another relay. It is idealist-friendly but less visual.
+   Needs **Feature F** (verify report) and the deferred client-side importer.
+9. **Phone + watch as one person.** A Wear OS companion linked through device groups Phase 1: tick a todo or send "on
+   my way" from the watch. Shows identity without accounts. Low wow per effort; a possible add-on to idea 1.
+10. **Vesta Explorer (developer tool).** A "block explorer" for relays: connect to any relay, browse the channels you
+    may read, inspect events, signature status, author and TTL, and see encrypted envelopes stay opaque. Not a
+    consumer wow, but a very practical demo for developers, and a debugging tool for every other idea.
+11. **Home screen presence.** A Glance widget and a Quick Settings tile showing "who's home" or the next shopping
+    item, updated in the background. It exposes the real Android gap: **no push without FCM** (**Feature G**) and no
+    background-sync helper (**Feature H**). Not a demo on its own, but whatever flagship we pick will hit it.
+12. **Sunset ceremony.** In the demo the developer presses "Retire this app": a final owner-signed manifest names
+    community relays and hands the owner role to a community key, and the app keeps running unchanged. This is the
+    "maker can leave" property as a button. Needs **Feature I**.
+13. *(Wilder, parked)* push-to-talk voice notes (volatile audio chunks: fast real-time, not a target, so voice
+    *notes* only); a "digital legacy" vault released to family through the recovery phrase; an on-device AI agent
+    that acts as a trusted writer summarising a channel. Listed so they are not suggested again without context.
+
+### Features the brainstorm surfaced
+
+- **A. Offline invite with a pre-sealed key** (`ChannelInvite`). #33 designed it (an invite carries `channelId +
+  adminPublicKey`, the admin pre-seals for a known X25519 key) but only `initialMembers` exists; today the first join
+  needs an admin online. NFC/QR exchange of both public keys at the trailhead would remove that. All four SDKs
+  (the invite format is a cross-SDK contract).
+- **B. Forwarding other authors' signed events.** The relay rejects a PUBLISH whose `clientId` is not the
+  connection's. Allow it when `RequireSignedEvents` is on, the signature verifies, and the *author* has write access
+  (idempotent on event id, so double delivery is harmless). This gives mesh sync (2), lifeboat re-seeding (3) and
+  store-and-forward helpers. Needs a threat review: replaying a revoked member's old events, quota attribution
+  (count against the author or the forwarder?), and `receivedAt` meaning "received by this relay", not "written".
+  Paired with a pluggable **local transport** on Android (the `VestaSocketFactory` seam is the natural hook;
+  Nearby Connections needs Play Services, Wi-Fi Direct does not).
+- **C. Relay re-seed from client logs (Layer C, deferred).** An owner-authorised bulk import into an empty relay that
+  keeps the original event ids and *relative* order. Open question: the new relay assigns fresh sequence numbers, so
+  clients need a mapping or a "relay epoch" to avoid double-applying. Probably also an admin `/admin/import` for the
+  JSON Lines export.
+- **D. Blobs / attachments.** Photos and snapshots do not belong in JSON events. Options: chunked `vesta.blob`
+  events (simple, but costly for quotas), or a content-addressed side store on the relay (`PUT/GET /blobs/{sha256}`,
+  quota-counted, encrypted client-side for encrypted channels, referenced by hash from a normal event). Leaning toward
+  the side store; it is a relay surface change (Atrium pricing impact).
+- **E. Replay helper.** `reducer.replayTo(sequence)` / a projection at a given sequence, on top of the local store.
+  Small, and useful for debugging every app.
+- **F. Verify report.** `verifyChannel()` → signature validity per event, unknown or revoked authors, sequence
+  gaps. Wilder extension: per-author hash chains (each event names the author's previous event id) so a client can
+  detect a relay *silently dropping* events, the one dishonesty the relay can still get away with today.
+- **G. Push without Google.** An optional, payload-free "poke" from the relay to a **UnifiedPush** endpoint (open
+  standard, self-hostable, FCM bridge available) when a channel gets an event, so the app wakes up and syncs. The relay
+  still never sees plaintext; it sends only "channel X changed". This is the biggest real-world gap for mobile
+  Vesta apps. It is a relay feature, opt-in per app, with registration through a new protocol message.
+- **H. Android helpers.** A `vesta-android-ktx` / `vesta-compose` add-on: WorkManager periodic sync, a
+  connection-state / outbox-badge composable, a QR + NFC invite sheet, and the already-open Compose relay picker.
+  Keeps the core AAR UI-free (decision 7 of #34).
+- **I. Owner-key handover / sunset manifest.** A manifest field that delegates (or adds) owner keys, so ownership
+  can be handed over and an app keeps working after its developer leaves. It touches the trust root of relay
+  independence (#20); needs a careful design.
+
+### Shortlist (opinion, to discuss)
+
+| Idea | Wow | Effort | New features | Proves |
+| --- | --- | --- | --- | --- |
+| 1 Basecamp | high | high | A, D (+B, G, H) | 1, 2, 4 |
+| 3 Lifeboat (as part of 1 or 6) | very high | medium | C (+B) | 1, 3 |
+| 6 Live poll | high on stage | low–medium | none (manifest failover exists) | 1, 4 |
+| 4 Sensor station | medium, DIY-perfect | low | (D for snapshots) | 4 |
+| 5 Cross-SDK chess | medium | low | none | 4 |
+| 2 Sneakernet | very high | high | B + local transport | 1, 2 |
+
+Suggested path: **6 first** (cheap, needs no new protocol features, and is a talk demo with the plug-pull), then
+**Basecamp** as the flagship, building Features A → D → B in that order. Each feature is useful outside the demo,
+and **Lifeboat** ends the flagship demo. **Open questions:** does the flagship stay in `examples/` (pins published
+packages, must stay self-contained) or get its own repo and a Play Store listing? Who runs relay B on stage (a second
+local container vs. Atrium, without this repo referencing Atrium)? Does the Basecamp map need tiles that work
+offline without Google Maps (osmdroid / MapLibre + OSM)?
 
 ## Releasing
 
