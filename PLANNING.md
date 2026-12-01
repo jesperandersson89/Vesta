@@ -554,7 +554,7 @@ non-game example such as the tool-library "librarian" from `docs/patterns.md`).
   `clients/vesta-client-ts/package.json`, `clients/vesta-client-py/vesta_client/__init__.py`
   (`pyproject.toml` reads it dynamically), `clients/vesta-client-android/gradle.properties` (`VERSION_NAME`).
   Also bump the `implementation("…:vesta-client:X.Y.Z")` snippets in the root `README.md` and the Android README.
-  Current: **0.4.0** (encrypted channels, `REVOKE_ACCESS`,
+  Current: **0.4.1** (first release that includes the Android SDK; SDK code for C#/TS/Python is unchanged from **0.4.0**, which had encrypted channels, `REVOKE_ACCESS`,
   `WELCOME.features`; relay image `server-v0.4.0` carries the same feature set and the `AddEncryptedChannels` migration).
 - Bump all four → `powershell -File .github/scripts/check-version.ps1 -Tag vX.Y.Z` →
   `git tag vX.Y.Z && git push origin vX.Y.Z`. `release.yml` verifies, publishes NuGet
