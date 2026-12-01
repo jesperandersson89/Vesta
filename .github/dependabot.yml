@@ -28,6 +28,17 @@ updates:
       vesta-sdk:
         patterns: ['vesta-client']
 
+  - package-ecosystem: gradle
+    directories:
+      - /examples/todo-android
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: io.github.jesperandersson89:vesta-client
+    groups:
+      vesta-sdk:
+        patterns: ['io.github.jesperandersson89:vesta-client']
+
   - package-ecosystem: pip
     directories:
       - /examples/colorwheel-py

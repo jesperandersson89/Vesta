@@ -132,3 +132,45 @@ jobs:
 
       - name: Byte-compile
         run: python -m compileall -q examples/${{ matrix.example }}
+
+  android:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        example: [todo-android]
+    defaults:
+      run:
+        working-directory: examples/${{ matrix.example }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      # The version lives in gradle/libs.versions.toml; the override only edits the runner's copy. Maven Central
+      # syncs a new release after the publish job ends, so wait for the POM instead of failing on the lag.
+      - name: Override SDK version
+        if: ${{ env.SDK_VERSION != '' }}
+        run: |
+          SDK_VERSION="${SDK_VERSION#v}"
+          BASE=https://repo1.maven.org/maven2/io/github/jesperandersson89/vesta-client
+          if [ "$SDK_VERSION" = "latest" ]; then
+            SDK_VERSION=$(curl -fsS "$BASE/maven-metadata.xml" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
+          fi
+          for i in $(seq 1 40); do
+            curl -fsS -o /dev/null "$BASE/$SDK_VERSION/vesta-client-$SDK_VERSION.pom" && break
+            [ "$i" = 40 ] && { echo "vesta-client $SDK_VERSION never appeared on Maven Central"; exit 1; }
+            sleep 30
+          done
+          sed -i "s/^vesta = .*/vesta = \"$SDK_VERSION\"/" gradle/libs.versions.toml
+
+      - name: Build and test
+        run: sh ./gradlew :app:assembleDebug :app:testDebugUnitTest

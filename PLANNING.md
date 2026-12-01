@@ -518,8 +518,28 @@ games themselves are not a target, see *Target audience*):
   need a 2.3+ compiler). Tests: 281 (3 skipped without a relay). `RelayInteropTests` runs against a real relay when
   `VESTA_RELAY_URL` is set and passed against a local strict relay (`UseInMemoryStore=true`,
   `Protocol__RequireSignedEvents=true`, `Protocol__RequireHelloProof=true`): signed publish across two clients, a
-  strict-mode rejection, and an encrypted-channel create/grant/join/read round trip. **Still open:** an example Android
-  app (examples pin published packages, so it waits for the first release); a Compose relay picker; Room-based store;
+  strict-mode rejection, and an encrypted-channel create/grant/join/read round trip. ✅ **Example app done:**
+  `examples/todo-android` (Compose; sign-up/sign-in, shared lists, invite + approve). Design decisions: (1) *"login" =
+  `RelayBackup`* (username + password → Argon2id → the identity blob stored on the relay), so the same login opens the
+  same identity on a tablet; rejected: a local-only identity (no multi-device) and device-group pairing (more
+  ceremony for a todo list). Sign-up first tries to restore, so an existing pair is refused ("sign in instead"). (2)
+  *Per-user private `home` channel lists the lists I belong to* (a new device finds them by replaying it) and a public
+  `inbox` channel carries `join-request` / `join-approved`; channel ids are digests of the client id because slugs
+  are lower-case and a client id is mixed-case base64url. (3) *Invite = code, then automatic ID return*: the owner
+  shares a code (list id, title, owner id; not a secret), the invitee's app sends their member id back as a join
+  request, the owner approves (`GRANT_ACCESS`), paste-an-id remains as a fallback. (4) *Trust rules the relay cannot
+  enforce*: the requester is the event author, never a payload field; list members are believed only from the owner;
+  an approval activates only a pending join whose owner is the one asked; the public inbox can be spammed (requests
+  only show for lists you own; invitations carry no access). (5) Offline-first through the SDK outbox plus optimistic
+  `applyLocal`. **Gotchas found building it:** newest Compose BOM/AndroidX need `compileSdk` 37 (BOM 2026.06.01, lifecycle
+  2.10, core 1.18 are the newest that compile against 36); `material-icons-core` is a separate dependency; a
+  `public suspend fun f() = lock.withLock { ...private type... }` leaks its private return type, so use block bodies;
+  the example caught the `recoverIdentity` bug above. Tests: 9 JVM + `TwoUserFlowTests` (two accounts and a second
+  device against a real relay, `VESTA_RELAY_URL`; broken-assertion check confirmed it is not vacuous). CI:
+  `examples.yml` `android` job waits for the version to appear on Maven Central (a new release took about 9 minutes
+  to sync), then edits `gradle/libs.versions.toml` on the runner; Dependabot `gradle` entry keeps the pin current.
+  **Not run on an emulator or device** (none available here): the UI compiles and the logic is tested, the screens
+  are unseen. **Still open:** a Compose relay picker; Room-based store;
   `VestaTestClient`-style test helper; the Keystore cipher is thin glue verified only by its JVM-testable core
   (`AesGcmFileCipher`), needs an instrumented test on a device/emulator; the interop tests are not in CI yet (start
   the relay container and set `VESTA_RELAY_URL`). **Bug in 0.4.1, fixed in 0.4.2 (found by the example app):**
