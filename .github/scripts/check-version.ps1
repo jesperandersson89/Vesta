@@ -42,13 +42,21 @@ if (-not $pyMatch) {
 }
 $pyVersion = $pyMatch.Matches[0].Groups[1].Value
 
+$androidPropsPath = Join-Path $repoRoot 'clients/vesta-client-android/gradle.properties'
+$androidMatch = Select-String -Path $androidPropsPath -Pattern '^VERSION_NAME\s*=\s*(\S+)' | Select-Object -First 1
+if (-not $androidMatch) {
+    throw "Could not find VERSION_NAME in $androidPropsPath"
+}
+$androidVersion = $androidMatch.Matches[0].Groups[1].Value
+
 Write-Host "Directory.Build.props (NuGet): $dotnetVersion"
 Write-Host "vesta-client-ts (npm):         $tsVersion"
 Write-Host "vesta-client-py (PyPI):        $pyVersion"
+Write-Host "vesta-client-android (Maven):  $androidVersion"
 
-$versions = @(@($dotnetVersion, $tsVersion, $pyVersion) | Select-Object -Unique)
+$versions = @(@($dotnetVersion, $tsVersion, $pyVersion, $androidVersion) | Select-Object -Unique)
 if ($versions.Count -ne 1) {
-    throw "Version mismatch across manifests: NuGet=$dotnetVersion npm=$tsVersion PyPI=$pyVersion"
+    throw "Version mismatch across manifests: NuGet=$dotnetVersion npm=$tsVersion PyPI=$pyVersion Maven=$androidVersion"
 }
 
 if ($Tag) {

@@ -1,0 +1,291 @@
+package io.github.jesperandersson89.vesta
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+
+/** Visibility of a channel created with [CreateChannelMessage]. */
+public enum class ChannelVisibility(public val wire: String) {
+    PUBLIC("public"),
+    PRIVATE("private"),
+    BROADCAST("broadcast"),
+}
+
+/** Role granted with [GrantAccessMessage]. */
+public enum class ChannelRole(public val wire: String) {
+    MEMBER("member"),
+    ADMIN("admin"),
+    READER("reader"),
+}
+
+/** Client → relay messages. The wire discriminator is the top-level `type` field. */
+public sealed interface ClientMessage {
+    public val type: String
+
+    /** The JSON object sent over the socket. */
+    public fun toJson(): JsonObject
+}
+
+/** Server → client messages. */
+public sealed interface ServerMessage
+
+private fun obj(type: String, vararg fields: Pair<String, JsonElement?>): JsonObject {
+    val map = LinkedHashMap<String, JsonElement>()
+    map["type"] = JsonPrimitive(type)
+    for ((key: String, value: JsonElement?) in fields) if (value != null) map[key] = value
+    return JsonObject(map)
+}
+
+private fun strings(values: List<String>): JsonArray = JsonArray(values.map { JsonPrimitive(it) })
+
+public data class HelloMessage(
+    val clientId: String,
+    val channels: List<String>,
+    val lastSequences: Map<String, Long>,
+    val publicKey: String? = null,
+    /** Advertises that this client can answer a `CHALLENGE`; relays only challenge clients that set it. */
+    val proofSupported: Boolean = false,
+) : ClientMessage {
+    override val type: String get() = "HELLO"
+    override fun toJson(): JsonObject = obj(
+        type,
+        "clientId" to JsonPrimitive(clientId),
+        "channels" to strings(channels),
+        "lastSequences" to JsonObject(lastSequences.mapValues { JsonPrimitive(it.value) }),
+        "publicKey" to (publicKey?.let { JsonPrimitive(it) } ?: JsonNull),
+        "proofSupported" to if (proofSupported) JsonPrimitive(true) else null,
+    )
+}
+
+public data class ProveMessage(val signature: String) : ClientMessage {
+    override val type: String get() = "PROVE"
+    override fun toJson(): JsonObject = obj(type, "signature" to JsonPrimitive(signature))
+}
+
+public data class PublishMessage(val channelId: String, val event: VestaEvent) : ClientMessage {
+    override val type: String get() = "PUBLISH"
+    override fun toJson(): JsonObject = obj(type, "channelId" to JsonPrimitive(channelId), "event" to Protocol.eventToJson(event))
+}
+
+public data class SubscribeMessage(val channelId: String, val fromSequence: Long? = null) : ClientMessage {
+    override val type: String get() = "SUBSCRIBE"
+    override fun toJson(): JsonObject = obj(
+        type,
+        "channelId" to JsonPrimitive(channelId),
+        "fromSequence" to (fromSequence?.let { JsonPrimitive(it) } ?: JsonNull),
+    )
+}
+
+public data class UnsubscribeMessage(val channelId: String) : ClientMessage {
+    override val type: String get() = "UNSUBSCRIBE"
+    override fun toJson(): JsonObject = obj(type, "channelId" to JsonPrimitive(channelId))
+}
+
+public data class FetchMessage(
+    val channelId: String,
+    val fromSequence: Long,
+    val toSequence: Long? = null,
+    val limit: Int? = null,
+) : ClientMessage {
+    override val type: String get() = "FETCH"
+    override fun toJson(): JsonObject = obj(
+        type,
+        "channelId" to JsonPrimitive(channelId),
+        "fromSequence" to JsonPrimitive(fromSequence),
+        "toSequence" to (toSequence?.let { JsonPrimitive(it) } ?: JsonNull),
+        "limit" to (limit?.let { JsonPrimitive(it) } ?: JsonNull),
+    )
+}
+
+/**
+ * Creates a channel with explicit visibility. [encrypted] (private only) makes the relay require the
+ * encrypted envelope on every app event; only send it to a relay that advertises
+ * [RelayFeatures.ENCRYPTED_CHANNELS].
+ */
+public data class CreateChannelMessage(
+    val channelId: String,
+    val visibility: ChannelVisibility = ChannelVisibility.PRIVATE,
+    val initialMembers: List<String> = emptyList(),
+    val encrypted: Boolean = false,
+) : ClientMessage {
+    override val type: String get() = "CREATE_CHANNEL"
+    override fun toJson(): JsonObject = obj(
+        type,
+        "channelId" to JsonPrimitive(channelId),
+        "visibility" to JsonPrimitive(visibility.wire),
+        "initialMembers" to strings(initialMembers),
+        "encrypted" to if (encrypted) JsonPrimitive(true) else null,
+    )
+}
+
+public data class GrantAccessMessage(val channelId: String, val clientId: String, val role: ChannelRole = ChannelRole.MEMBER) : ClientMessage {
+    override val type: String get() = "GRANT_ACCESS"
+    override fun toJson(): JsonObject = obj(
+        type,
+        "channelId" to JsonPrimitive(channelId),
+        "clientId" to JsonPrimitive(clientId),
+        "role" to JsonPrimitive(role.wire),
+    )
+}
+
+public data class RevokeAccessMessage(val channelId: String, val clientId: String) : ClientMessage {
+    override val type: String get() = "REVOKE_ACCESS"
+    override fun toJson(): JsonObject = obj(type, "channelId" to JsonPrimitive(channelId), "clientId" to JsonPrimitive(clientId))
+}
+
+public data class RegisterAppMessage(val appId: String) : ClientMessage {
+    override val type: String get() = "REGISTER_APP"
+    override fun toJson(): JsonObject = obj(type, "appId" to JsonPrimitive(appId))
+}
+
+public data class DeleteChannelMessage(val channelId: String) : ClientMessage {
+    override val type: String get() = "DELETE_CHANNEL"
+    override fun toJson(): JsonObject = obj(type, "channelId" to JsonPrimitive(channelId))
+}
+
+public data class ChallengeMessage(val nonce: String) : ServerMessage
+
+public data class WelcomeMessage(
+    val serverId: String,
+    val channels: List<String>,
+    /** Optional relay capabilities (see [RelayFeatures]); empty on relays that predate the field. */
+    val features: List<String> = emptyList(),
+) : ServerMessage
+
+public data class EventMessage(
+    val channelId: String,
+    val event: VestaEvent,
+    val sequence: Long,
+    val receivedAt: String,
+) : ServerMessage
+
+public data class EventsBatchMessage(val channelId: String, val events: List<SequencedEvent>) : ServerMessage
+
+/** A publish was stored; with [NIL_EVENT_ID] a control request (register, create, grant, delete) succeeded. */
+public data class AckMessage(val channelId: String, val eventId: String, val sequence: Long) : ServerMessage {
+    public val isControl: Boolean get() = eventId == NIL_EVENT_ID
+
+    public companion object {
+        public const val NIL_EVENT_ID: String = "00000000-0000-0000-0000-000000000000"
+    }
+}
+
+public data class ErrorMessage(
+    val code: String,
+    val message: String,
+    val eventId: String? = null,
+    val channelId: String? = null,
+) : ServerMessage
+
+/** The JSON wire format: encodes [ClientMessage]s and decodes [ServerMessage]s. */
+public object Protocol {
+    private val json = Json
+
+    public fun encode(message: ClientMessage): String = message.toJson().toString()
+
+    /** Decodes a frame; returns null for malformed JSON or a message type this SDK does not know. */
+    public fun decode(text: String): ServerMessage? {
+        val root: JsonObject = try {
+            json.parseToJsonElement(text).jsonObject
+        } catch (_: Exception) {
+            return null
+        }
+        return try {
+            decode(root)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    internal fun decode(root: JsonObject): ServerMessage? = when (root.str("type")) {
+        "CHALLENGE" -> ChallengeMessage(root.req("nonce"))
+        "WELCOME" -> WelcomeMessage(
+            serverId = root.req("serverId"),
+            channels = root.stringList("channels"),
+            features = root.stringList("features"),
+        )
+        "EVENT" -> EventMessage(
+            channelId = root.req("channelId"),
+            event = eventFromJson(root.getValue("event").jsonObject),
+            sequence = root.getValue("sequence").jsonPrimitive.long,
+            receivedAt = root.str("receivedAt").orEmpty(),
+        )
+        "EVENTS_BATCH" -> EventsBatchMessage(
+            channelId = root.req("channelId"),
+            events = root.getValue("events").jsonArray.map { sequencedFromJson(it.jsonObject) },
+        )
+        "ACK" -> AckMessage(
+            channelId = root.str("channelId").orEmpty(),
+            eventId = root.req("eventId"),
+            sequence = root["sequence"]?.jsonPrimitive?.long ?: 0L,
+        )
+        "ERROR" -> ErrorMessage(
+            code = root.req("code"),
+            message = root.str("message").orEmpty(),
+            eventId = root.str("eventId"),
+            channelId = root.str("channelId"),
+        )
+        else -> null
+    }
+
+    public fun eventToJson(event: VestaEvent): JsonObject {
+        val map = LinkedHashMap<String, JsonElement>()
+        map["id"] = JsonPrimitive(event.id)
+        map["channelId"] = JsonPrimitive(event.channelId)
+        map["timestamp"] = JsonPrimitive(event.timestamp)
+        map["clientId"] = JsonPrimitive(event.clientId)
+        map["eventType"] = JsonPrimitive(event.eventType)
+        map["payload"] = event.payload
+        event.parentId?.let { map["parentId"] = JsonPrimitive(it) }
+        event.signature?.let { map["signature"] = JsonPrimitive(it) }
+        event.volatile?.let { map["volatile"] = JsonPrimitive(it) }
+        if (event.replace) map["replace"] = JsonPrimitive(true)
+        event.metadata?.let { map["metadata"] = it }
+        return JsonObject(map)
+    }
+
+    public fun eventFromJson(root: JsonObject): VestaEvent = VestaEvent(
+        id = root.req("id"),
+        channelId = root.req("channelId"),
+        timestamp = root.req("timestamp"),
+        clientId = root.req("clientId"),
+        eventType = root.req("eventType"),
+        payload = root["payload"] ?: JsonNull,
+        parentId = root.str("parentId"),
+        signature = root.str("signature"),
+        volatile = root["volatile"]?.jsonPrimitive?.booleanOrNull,
+        replace = root["replace"]?.jsonPrimitive?.booleanOrNull ?: false,
+        metadata = (root["metadata"] as? JsonObject),
+    )
+
+    public fun sequencedFromJson(root: JsonObject): SequencedEvent = SequencedEvent(
+        event = eventFromJson(root.getValue("event").jsonObject),
+        sequence = root.getValue("sequence").jsonPrimitive.long,
+        receivedAt = root.str("receivedAt").orEmpty(),
+    )
+
+    public fun sequencedToJson(event: SequencedEvent): JsonObject = JsonObject(
+        mapOf(
+            "event" to eventToJson(event.event),
+            "sequence" to JsonPrimitive(event.sequence),
+            "receivedAt" to JsonPrimitive(event.receivedAt),
+        ),
+    )
+
+    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+
+    private fun JsonObject.req(key: String): String = str(key) ?: throw IllegalArgumentException("Missing '$key'")
+
+    private fun JsonObject.stringList(key: String): List<String> =
+        (this[key] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList()
+}

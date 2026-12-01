@@ -1,9 +1,9 @@
 name: Release SDK packages
 
-# Publishes VestaProtocol.Core + VestaProtocol.Client (NuGet), vesta-client (npm), and vesta-client (PyPI)
-# from a single shared version, tagged as vX.Y.Z. All three registries authenticate via
-# OIDC trusted publishing — see the "Releasing" section in PLANNING.md for one-time
-# registry setup (nuget.org policy, npm trusted publisher, PyPI pending publisher).
+# Publishes VestaProtocol.Core + VestaProtocol.Client (NuGet), vesta-client (npm), vesta-client (PyPI) and
+# io.github.jesperandersson89:vesta-client (Maven Central, Android) from a single shared version, tagged as vX.Y.Z.
+# NuGet, npm and PyPI authenticate via OIDC trusted publishing; Maven Central uses a Portal token + GPG key from the
+# `release` environment secrets — see the "Releasing" section in PLANNING.md for the one-time registry setup.
 
 on:
   push:
@@ -57,6 +57,19 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .
           python -m unittest discover -s tests
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Test Android client
+        working-directory: clients/vesta-client-android
+        run: sh ./gradlew :vesta-client:testDebugUnitTest
 
   nuget:
     needs: verify
@@ -185,8 +198,59 @@ jobs:
           path: clients/vesta-client-py/dist/*
           if-no-files-found: error
 
+  maven:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: clients/vesta-client-android
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      # Maven Central has no OIDC trusted publishing: a Central Portal user token and the GPG signing key
+      # live in the `release` environment secrets (see "Releasing" in PLANNING.md).
+      - name: Publish to Maven Central (skip if this version is already there)
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.MAVEN_SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_SIGNING_KEY_PASSWORD }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if curl -fsS -o /dev/null "https://repo1.maven.org/maven2/io/github/jesperandersson89/vesta-client/$VERSION/vesta-client-$VERSION.pom"; then
+            echo "vesta-client $VERSION already on Maven Central, skipping."
+          else
+            sh ./gradlew :vesta-client:publishAndReleaseToMavenCentral --no-configuration-cache
+          fi
+
+      - name: Build AAR (for GitHub release assets)
+        run: sh ./gradlew :vesta-client:assembleRelease
+
+      - name: Collect AAR
+        run: |
+          mkdir -p ../../artifacts/android
+          cp vesta-client/build/outputs/aar/vesta-client-release.aar "../../artifacts/android/vesta-client-${GITHUB_REF_NAME#v}.aar"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-aar
+          path: artifacts/android/*.aar
+          if-no-files-found: error
+
   github-release:
-    needs: [nuget, npm, pypi]
+    needs: [nuget, npm, pypi, maven]
     runs-on: ubuntu-latest
     permissions:
       contents: write # required for gh release create

@@ -5,7 +5,7 @@ What an app should do when every relay it knows has stopped answering. Relay rec
 browser, and (later) native iOS and Android UIs.
 
 - **App developers:** wire a view to `RelayRecoverySession` (a few lines; see below).
-- **SDK implementers (Swift / Kotlin ports):** port the session, not a UI. The rules in
+- **SDK implementers (Swift port):** port the session, not a UI. The rules in
   [Trust rules](#trust-rules) are part of the contract.
 
 For how the candidate list itself is built (config, owner-signed manifest, user override) see
@@ -152,6 +152,7 @@ managed relays unless the user also opts into a fresh namespace + registration.
 
 ## Adding a platform
 
-Native UIs implement the session contract (snapshot + six inputs) and one view. A Swift or
-Kotlin port should ship the session and a reference view (SwiftUI sheet / Compose dialog), driven
-by the same phases and the same confirmation rule. No server changes are needed.
+Native UIs implement the session contract (snapshot + six inputs) and one view. The Kotlin/Android SDK
+ships the session (`RelayRecoverySession`, a `StateFlow` snapshot) but no view yet: render it in a Compose
+dialog or `DialogFragment`. A Swift port should ship the session and a reference view (SwiftUI sheet),
+driven by the same phases and the same confirmation rule. No server changes are needed.

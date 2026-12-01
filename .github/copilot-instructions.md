@@ -8,7 +8,7 @@ Read `PLANNING.md` at the repo root for full architecture decisions.
 
 ## Tech Stack
 
-- **Language**: C# (.NET 10), with TypeScript/JS and Python clients
+- **Language**: C# (.NET 10), with TypeScript/JS, Python and Kotlin (Android) clients
 - **Server**: ASP.NET Core minimal API + WebSocket
 - **Server DB**: PostgreSQL 18 (via raw Npgsql for events, EF Core for metadata)
 - **Client DB**: SQLite (via Microsoft.Data.Sqlite)
@@ -29,7 +29,8 @@ Vesta/
 │   └── VestaClient/            # C# client library
 ├── clients/                    # Client libraries in other languages
 │   ├── vesta-client-ts/        # TypeScript client (npm)
-│   └── vesta-client-py/        # Python client (pip)
+│   ├── vesta-client-py/        # Python client (pip)
+│   └── vesta-client-android/   # Kotlin/Android client (AAR, Maven Central)
 ├── examples/                   # Demo apps consuming the client libraries
 │   ├── ChatRoom.CLI/           # C# chat demo
 │   ├── TodoList.CLI/           # C# todo demo
@@ -123,6 +124,7 @@ When you change anything in `src/VestaCore/` (protocol messages, `VestaEvent` sh
 
 - **TypeScript client** — `clients/vesta-client-ts/src/` — port the behavior; run `npm test`.
 - **Python client** — `clients/vesta-client-py/vesta_client/` — port the behavior; run the unittest suite.
+- **Android client (Kotlin)** — `clients/vesta-client-android/vesta-client/src/main/kotlin/` — port the behavior; run `.\gradlew.bat :vesta-client:testDebugUnitTest` from `clients/vesta-client-android` (needs JDK 17 + Android SDK, see `PLANNING.md` quirks).
 - **C# examples** — every `examples/*.CLI/` project that uses the changed surface. Build each affected project.
 - **TS/JS examples** — `examples/chess-web/`, `examples/clipboard-ts/`.
 - **Python examples** — `examples/colorwheel-py/`, `examples/collab-edit-py/`.
@@ -140,9 +142,10 @@ Rules of thumb:
 published packages under one shared version (see TODO #22 and the `## Releasing` runbook in
 `PLANNING.md`). Practical implications:
 
-- **Version is committed, not derived.** It lives in three places that must agree:
+- **Version is committed, not derived.** It lives in four places that must agree:
   `Directory.Build.props` (`VersionPrefix`), `clients/vesta-client-ts/package.json` (`version`),
-  `clients/vesta-client-py/vesta_client/__init__.py` (`__version__`). Run
+  `clients/vesta-client-py/vesta_client/__init__.py` (`__version__`),
+  `clients/vesta-client-android/gradle.properties` (`VERSION_NAME`, published to Maven Central). Run
   `pwsh .github/scripts/check-version.ps1` after bumping any of them.
 - **Only `VestaCore`/`VestaClient` pack.** `Directory.Build.props` defaults `IsPackable=false`;
   don't flip it on for `VestaServer` or the test/example projects.

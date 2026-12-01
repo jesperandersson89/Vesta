@@ -38,6 +38,12 @@ secrets.json
 
 ## Test results
 TestResults/
+
+## Gradle / Android
+.gradle/
+local.properties
+*.iml
+.kotlin/
 coverage/
 *.coverage
 *.coveragexml

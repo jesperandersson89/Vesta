@@ -32,6 +32,27 @@ jobs:
           dotnet test tests/VestaServer.Tests/VestaServer.Tests.csproj --configuration Release
           dotnet test tests/AccountServer.Tests/AccountServer.Tests.csproj --configuration Release
 
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/vesta-client-android
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      # Unit tests run on the JVM (SQLite via Robolectric); no emulator needed.
+      - name: Test and assemble
+        run: sh ./gradlew :vesta-client:testDebugUnitTest :vesta-client:assembleRelease :vesta-client:lintRelease
+
   image:
     needs: build
     runs-on: ubuntu-latest
