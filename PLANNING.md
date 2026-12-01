@@ -611,7 +611,12 @@ non-game example such as the tool-library "librarian" from `docs/patterns.md`).
   then validates and releases **asynchronously**, so the job finishing green does not mean the artifact exists: check
   https://central.sonatype.com/publishing/deployments (status VALIDATING → PUBLISHING → PUBLISHED) and
   `https://repo1.maven.org/maven2/io/github/jesperandersson89/vesta-client/<v>/`. npm and NuGet took about 10 minutes
-  to serve 0.4.1 as documented above. **Still open:** make the flaky catch-up test deterministic.
+  to serve 0.4.1 as documented above. **Flaky test fixed (it also failed `verify` for 0.4.3):** the test attached its
+  `OnEventsBatch` handler after `CreateClientAsync` returned, but the relay sends catch-up right after `WELCOME` and the
+  receive loop starts then, so on a fast or slow-scheduled runner the batch arrived before anyone listened and the test
+  waited 5 s for nothing. `CreateClientAsync` now takes a `beforeHandshake` hook and the test subscribes there. **Rule for
+  tests that observe catch-up: subscribe before the handshake, never after.** (A `release.yml` `verify` failure with
+  nothing published is safe to `gh run rerun <id> --failed`.)
 
 ## Conventions
 
