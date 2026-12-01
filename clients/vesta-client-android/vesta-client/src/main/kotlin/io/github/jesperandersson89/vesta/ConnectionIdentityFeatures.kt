@@ -72,7 +72,11 @@ public suspend fun recoverIdentity(
         val removeDisconnected: () -> Unit = throwaway.onDisconnected { reason: String -> outcome.complete(reason) }
         try {
             throwaway.connect()
-            val failure: String? = kotlinx.coroutines.withTimeoutOrNull(connectTimeoutMs) { outcome.await() } ?: "Timed out connecting to the relay."
+            val failure: String? = try {
+                kotlinx.coroutines.withTimeout(connectTimeoutMs) { outcome.await() }
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                "Timed out connecting to the relay."
+            }
             if (failure != null) throw VestaException("Could not connect to the relay: $failure")
         } finally {
             removeConnected()

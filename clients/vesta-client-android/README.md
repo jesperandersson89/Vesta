@@ -15,7 +15,7 @@ format, same behaviour, same cross-language test vectors.
 ```kotlin
 // build.gradle.kts (app)
 dependencies {
-    implementation("io.github.jesperandersson89:vesta-client:0.4.1")
+    implementation("io.github.jesperandersson89:vesta-client:0.4.2")
 }
 ```
 
