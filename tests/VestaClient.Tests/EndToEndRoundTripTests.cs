@@ -98,14 +98,14 @@ public class EndToEndRoundTripTests : IClassFixture<WebApplicationFactory<Progra
         await publisher.PublishAsync(CreateEvent("chat/catchup2", "msg.3", clientId: "publisher"));
         await WaitForConditionAsync(() => acks.Count >= 3);
 
-        // Second client connects with lastSequences = { channel: 1 } (has seen seq 1)
+        // Second client connects with lastSequences = { channel: 1 } (has seen seq 1). It must be listening before the
+        // handshake: the catch-up batch can arrive the instant the receive loop starts.
+        ConcurrentQueue<EventsBatchMessage> batches = new();
         await using VestaTestClient latecomer = await CreateClientAsync(
             "latecomer",
             ["chat/catchup2"],
-            new Dictionary<string, long> { ["chat/catchup2"] = 1 });
-
-        ConcurrentQueue<EventsBatchMessage> batches = new();
-        latecomer.OnEventsBatch += batch => batches.Enqueue(batch);
+            new Dictionary<string, long> { ["chat/catchup2"] = 1 },
+            beforeHandshake: c => c.OnEventsBatch += batch => batches.Enqueue(batch));
 
         // Wait for the catch-up batch
         await WaitForConditionAsync(() => !batches.IsEmpty);
@@ -221,7 +221,8 @@ public class EndToEndRoundTripTests : IClassFixture<WebApplicationFactory<Progra
     private async Task<VestaTestClient> CreateClientAsync(
         string clientId,
         IReadOnlyList<string> channels,
-        IReadOnlyDictionary<string, long>? lastSequences = null)
+        IReadOnlyDictionary<string, long>? lastSequences = null,
+        Action<VestaTestClient>? beforeHandshake = null)
     {
         Microsoft.AspNetCore.TestHost.WebSocketClient wsClient = _factory.Server.CreateWebSocketClient();
         WebSocket socket = await wsClient.ConnectAsync(
@@ -229,6 +230,9 @@ public class EndToEndRoundTripTests : IClassFixture<WebApplicationFactory<Progra
             CancellationToken.None);
 
         VestaTestClient client = new(socket, clientId);
+        // The relay sends catch-up right after WELCOME and the receive loop starts then, so a handler attached after
+        // this method returns can miss it. Anything that must see catch-up subscribes here, before the handshake.
+        beforeHandshake?.Invoke(client);
         await client.HandshakeAsync(channels, lastSequences);
         return client;
     }
