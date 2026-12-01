@@ -3,6 +3,9 @@
 [Oo]bj/
 [Dd]ebug/
 [Rr]elease/
+# ...but Android's debug/release source sets are source, not build output.
+!examples/todo-android/app/src/debug/
+!examples/todo-android/app/src/release/
 x64/
 x86/
 build/

@@ -89,7 +89,8 @@ examples/
 ├── colorwheel-py/      # Python tkinter color picker (real-time sync)
 ├── collab-edit-py/     # Python collaborative text editor
 ├── clipboard-ts/       # TypeScript shared clipboard (Node.js)
-└── chess-web/          # TypeScript browser chess (turn-based multiplayer)
+├── chess-web/          # TypeScript browser chess (turn-based multiplayer)
+└── todo-android/       # Android (Compose): login, shared lists, invite other people
 
 tests/
 ├── VestaCore.Tests/

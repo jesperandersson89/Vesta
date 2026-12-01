@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug builds only: lets the emulator talk to a local dev relay on ws://10.0.2.2:5150. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>
