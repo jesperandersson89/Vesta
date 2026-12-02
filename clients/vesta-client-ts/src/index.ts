@@ -33,6 +33,9 @@ export {
     sealKey,
 } from "./channel-crypto.js";
 export type { ChannelKey, EncryptedEnvelope, SealedChannelKey } from "./channel-crypto.js";
+export { openSealed, seal } from "./sealing.js";
+export type { SealedBox } from "./sealing.js";
+export { combineShares, SHAMIR_MAX_SHARES, ShamirShare, splitSecret } from "./shamir.js";
 export {
     buildKeyGrant,
     buildKeyRequest,

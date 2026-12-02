@@ -139,7 +139,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        example: [todo-android]
+        example: [todo-android, timecapsule-android]
     defaults:
       run:
         working-directory: examples/${{ matrix.example }}

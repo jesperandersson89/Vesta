@@ -90,7 +90,8 @@ examples/
 ├── collab-edit-py/     # Python collaborative text editor
 ├── clipboard-ts/       # TypeScript shared clipboard (Node.js)
 ├── chess-web/          # TypeScript browser chess (turn-based multiplayer)
-└── todo-android/       # Android (Compose): login, shared lists, invite other people
+├── todo-android/       # Android (Compose): login, shared lists, invite other people
+└── timecapsule-android/ # Android (Compose): letters nobody can open before their date (Shamir k-of-n)
 
 tests/
 ├── VestaCore.Tests/
@@ -112,7 +113,7 @@ For Android (Kotlin), add the library from Maven Central:
 
 ```kotlin
 dependencies {
-    implementation("io.github.jesperandersson89:vesta-client:0.4.3")
+    implementation("io.github.jesperandersson89:vesta-client:0.5.0")
 }
 ```
 

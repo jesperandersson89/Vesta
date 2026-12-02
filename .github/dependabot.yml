@@ -31,6 +31,7 @@ updates:
   - package-ecosystem: gradle
     directories:
       - /examples/todo-android
+      - /examples/timecapsule-android
     schedule:
       interval: daily
     allow:

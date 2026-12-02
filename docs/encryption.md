@@ -94,4 +94,29 @@ Key material lives on the device in the key store you choose (SQLite file by def
 
 For the exact byte formats (X25519 derivation from the Ed25519 seed, AES-256-GCM with the channel id, event id and type as associated data, ECIES-style sealing) see `PLANNING.md` #33, phase B. The primitives are exposed as `ChannelCrypto` / `channel-crypto.ts` / `channel_crypto.py`, with shared test vectors, for apps that need to build something the glue does not cover.
 
+## Building blocks for your own schemes
+
+Two lower-level primitives, in all four SDKs with shared test vectors, for apps that encrypt to *people* rather than to a
+channel (a letter only its recipients can open, a backup split among friends). Neither touches the relay or the
+protocol; they are pure functions.
+
+| | C# / Kotlin | TypeScript | Python |
+| --- | --- | --- | --- |
+| Sealed box | `Sealing.Seal` / `Sealing.Open` (`seal` / `open`), `SealedBox` | `seal`, `openSealed`, `SealedBox` | `seal`, `open_sealed`, `SealedBox` |
+| Shamir *k*-of-*n* | `Shamir.Split` / `Shamir.Combine` (`split` / `combine`), `ShamirShare` | `splitSecret`, `combineShares`, `ShamirShare` | `split_secret`, `combine_shares`, `ShamirShare` |
+
+- **Sealed box**: encrypts any bytes to one X25519 public key (`ChannelKeyPair.publicKey`, derived from an identity or
+  from any 32-byte seed). Same construction as channel-key sealing (ephemeral X25519, HKDF-SHA256 with salt
+  `epk ‖ recipientPub`, AES-256-GCM) but with HKDF info `vesta-seal-v1` and **your** associated data. The AAD is not
+  stored in the box: put everything that identifies the context in it (what it is, which object, which recipient), so a
+  box cannot be cut out and replayed elsewhere. JSON form `{ "epk", "n", "ct" }`, all base64url.
+- **Shamir over GF(256)** (AES field, polynomial 0x11B): split a secret into *n* ≤ 255 shares, any *k* of which rebuild
+  it; *k* − 1 shares reveal nothing about it. A share's byte form is `index ‖ value` (one index byte 1..255, then one byte
+  per secret byte), so it fits straight into a sealed box. `combine` **cannot detect too few or wrong shares**: it returns
+  a wrong secret, not an error. Split a random key rather than the data itself, and encrypt the data with an
+  authenticated cipher under that key, so a bad combination fails loudly.
+
+The [Time Capsule example](../examples/timecapsule-android/README.md) uses both: a letter encrypted under a random key,
+the key split among the recipients, each share sealed to one recipient.
+
 See also: [events.md](events.md#payloads-on-encrypted-channels), [protocol.md](protocol.md#encrypted-channels), [patterns.md](patterns.md#one-trusted-writer-everyone-reads), [server-configuration.md](server-configuration.md#app-quotas--rate-limits).

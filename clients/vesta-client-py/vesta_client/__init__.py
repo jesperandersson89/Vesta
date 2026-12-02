@@ -1,6 +1,6 @@
 """Vesta protocol client library for Python."""
 
-__version__ = "0.4.3"
+__version__ = "0.5.0"
 
 from vesta_client.connection import (
     NotSupportedError,
@@ -37,6 +37,8 @@ from vesta_client.channel_key_store import (
     SqliteChannelKeyStore,
 )
 from vesta_client.encrypted_channel import DecryptedEvent, EncryptedChannel, EncryptedChannelOptions
+from vesta_client.sealing import SealedBox, open_sealed, seal
+from vesta_client.shamir import ShamirShare, combine_shares, split_secret
 from vesta_client.events import create_event
 from vesta_client.federation import (
     DiscoverableApp,
@@ -181,8 +183,14 @@ __all__ = [
     "InMemoryChannelKeyStore",
     "KEY_GRANT_EVENT_TYPE",
     "KEY_REQUEST_EVENT_TYPE",
+    "SealedBox",
     "SealedChannelKey",
+    "ShamirShare",
     "SqliteChannelKeyStore",
+    "combine_shares",
+    "open_sealed",
+    "seal",
+    "split_secret",
     "build_key_grant",
     "build_key_request",
     "decrypt_payload",

@@ -161,6 +161,9 @@ tests/*           xUnit; server integration tests use Testcontainers Postgres
 - Recovery (#24): `RelayRecoverySession` (headless state machine) after `RelayExhaustionPasses`
   (3) failed passes; console/web/loopback pickers in all SDKs; **never auto-adopts**.
   [docs/relay-recovery.md](docs/relay-recovery.md).
+- Building blocks for encrypting to people (#35, 0.5.0): `Shamir` *k*-of-*n* over GF(256) and `Sealing` (a generic
+  sealed box with caller AAD, HKDF info `vesta-seal-v1`), in all four SDKs with shared vectors. Pure functions, no
+  protocol change. [docs/encryption.md](docs/encryption.md#building-blocks-for-your-own-schemes).
 
 ## Status
 
@@ -609,8 +612,153 @@ games themselves are not a target, see *Target audience*):
   socket 10 ms later), contradicting its doc comment; C#/Python not checked. Kotlin retires the attempt, so it does not.
   Also: `docs/protocol.md` said the discriminator is `$type`; the code (`ProtocolMessage.cs`) and all SDKs use `type`
   (doc fixed).
+
+- **#35 Time Capsule example app (Android).** ✅ **Core built 2026-12-02** (designed the same day; chosen from the brainstorm
+  below, idea 14; see *Built* at the end of this entry for what changed from the design). `examples/timecapsule-android`: write a letter to friends "to be opened on 2036-12-24". The app's
+  promise *is* the project's promise: it has to work in ten years, after its developer, its relay and maybe the app
+  store listing are gone. Decisions made with the user: **plan only for now; opening is enforced by Shamir *k*-of-*n*
+  among the recipients; identity = device pairing + a 24-word recovery phrase; it lives in `examples/`** (pins the
+  published SDK, self-contained, like `todo-android`).
 
-- **Mobile & TLS (clarified 2026-10-29).** iOS (App Transport Security) and Android (cleartext traffic
+  **Design (each bullet is a proposal to review before building):**
+  1. **Threat model = honest friends.** Nobody can open a capsule *alone* before the date: not the author, not the
+     relay operator, not one curious recipient. *k* recipients who collude with a modified app can open it early;
+     this is stated in the app ("your friends promise not to peek"). Rejected: drand timelock (`tlock`), which really
+     enforces the date but depends on the drand network still existing at the opening date, an external dependency for
+     a ten-year promise; author-held release (nothing opens if the author's phones are gone, the exact failure the
+     app exists to avoid); time-lock puzzles (sequential squaring cannot be calibrated across a decade of hardware).
+     Clocks are the device's own; a recipient who sets the phone's date forward only releases *their* share early,
+     which the threat model already allows.
+  2. **A person is a device group, not a key.** `createDeviceGroup` on the first phone; more phones join through
+     `PairingPayload` (QR on the existing phone, scanned by the new one → `joinDeviceGroup` → the existing phone
+     shows "Pixel 8 wants to join", with a short code derived from both public keys to read aloud against hijacking
+     → `linkDevice`). Lost phones are removed with `unlinkDevice`. Device private keys never move (Phase 1 rule).
+     Matches the user's request; `todo-android` uses `RelayBackup` login, so the two examples teach the two identity
+     stories.
+  3. **Recovery phrase = a "paper device".** On first launch the app generates a *second* identity, links it into the
+     group, shows its seed as the 24-word phrase (`RecoveryPhrase.fromSeed`), asks the user to confirm three words, and
+     then **deletes it from the phone**. Restoring: type the phrase on a new phone → the paper identity comes back
+     (same seed, same `clientId`, still a trusted member) → it links the new phone and is deleted again. This keeps
+     the Phase 1 trust model (peer equality, every member may link) and needs no relay change; it is effectively a
+     prototype of the deferred device-group **Phase 5 (recovery)**. Rejected: the phrase of the *first phone's* key
+     (restoring it on a second phone makes two live devices share one key, and the phrase stops matching after that
+     phone is unlinked).
+  4. **One inbox key per person, derived from the paper seed.** Shares are sealed to a person, not to a phone, because
+     the phone that receives a share in 2026 is not the phone that opens it in 2036. Inbox X25519 key =
+     `HKDF(paperSeed, info = "vesta-timecapsule-inbox-v1")`; when a phone is linked, an existing member (a sibling
+     phone or the restored paper device) seals the inbox private key to the new phone's derived X25519 key (the #33
+     sealing scheme, end to end, as with channel keys; the relay sees only ciphertext). The phrase alone can always
+     recreate it. This is an *app content key* moving between a person's own devices, not a device identity key, so it
+     does not contradict "private keys never move". **Accepted cost:** an unlinked (lost) phone keeps the inbox key;
+     rotating it would require every author to re-seal shares, so it is out of scope (no forward secrecy, same stance
+     as #33).
+  5. **Capsule format** (versioned, documented so a script can open it without the app in 2036): random 32-byte
+     content key `CK`; body (text in v1; photos wait for Feature D) encrypted with AES-256-GCM, AAD binding capsule id
+     and format version; `CK` split with **Shamir over GF(256)** into *n* shares, threshold *k*; each share sealed to a
+     recipient's inbox key with AAD `capsuleId + recipient groupId`. `openAt`, title and author name are inside
+     the per-recipient sealed envelope, so the relay sees neither the date nor the subject. The author is a recipient
+     by default (a capsule to yourself is the simplest one) but holds at most one share and *k* ≥ 2 whenever *n* ≥ 2.
+     Default *k* = ⌈*n*/2⌉, with a UI that says "opens even if *n*−*k* of you lose everything".
+  6. **Channels, and why confidentiality comes from crypto, not the ACL.** Relay ACLs are per `clientId` (a phone),
+     and a capsule must stay readable for phones that do not exist yet and after the author (the channel admin) is
+     gone, so nobody could grant them access. Therefore: capsule `timecapsule/c/{capsuleId}` = **`broadcast`**
+     (anyone reads ciphertext, only the author writes); person `timecapsule/p/{groupId}` = `broadcast`, written by the
+     person's devices (inbox public key, display name, sealed inbox-key grants to their own new phones); releases
+     `timecapsule/r/{capsuleId}` and mailboxes `timecapsule/m/{groupId}` = **open** (anyone may write, so recipients
+     and authors need no grants); every event there is checked in the reducer against the author's device group
+     (the trusted-writer pattern, #26: signer must be a member of the expected group). Spam on open channels is
+     bounded by relay quotas and ignored by the reducers. **Metadata the relay still sees:** which phones write to
+     which mailbox and when (the social graph), and sizes; documented, not hidden.
+  7. **Contacts.** A contact card is a QR/link: `groupId + inbox public key + display name`, signed by one of the
+     person's devices (verified against their device group). Adding a recipient = scanning their card. No directory,
+     no usernames.
+  8. **Sending.** The author publishes the sealed capsule on its channel, then a `capsule-addressed` notice
+     (capsule id, sealed to the recipient's inbox key) into each recipient's mailbox. Every recipient phone stores
+     the capsule and its own sealed share **locally** (SQLite event store), so the relay is not the only copy.
+  9. **Opening.** No push is needed because the date is known in advance: when a capsule arrives, the app schedules a
+     WorkManager job / notification for `openAt` ("A capsule from Anna opens today"). On or after `openAt`, opening the
+     app publishes its share on the release channel, **re-sealed to every other recipient's inbox key** (never in
+     the clear, so the relay cannot collect *k* shares). Once a phone holds *k* shares it rebuilds `CK` and shows the
+     letter, with the author's signature verified ("written by Anna on 2026-12-02", the timestamp from the relay's
+     `receivedAt`, which the author could not backdate). **No relay at all?** A released share can also be shown as a QR
+     code, so *k* friends in one room can open a capsule with phones in airplane mode.
+  10. **Lasting ten years (the point of the example).** (a) Unlike `todo-android`, it uses **`VestaAppConfig` + an
+      owner-signed relay manifest** so the relay can move without an app update (the relay-independence showcase
+      `todo-android` deliberately skipped); (b) **retention is the real enemy:** `AppQuotaPrunerService` deletes events
+      older than the app's `retention_days` by `received_at`, and Atrium's tiers set 30 / 90 / 365 days, so a capsule
+      on those tiers is gone long before it opens. The README must say "use a relay with no retention for this app",
+      and it is the strongest argument yet for **Feature C** (re-seed a relay from clients' local logs) and for a
+      per-channel retention exemption (an operator-visible "archive" flag, priced by Atrium); (c) an **"Export
+      capsule"** file (`.vcapsule`: the sealed capsule plus this person's sealed share; useless without *k*−1 more shares)
+      that can live in email or cloud storage; (d) the format document from bullet 5 plus a ~100-line reference
+      opener script (Python, using the published `vesta-client`) so the capsule outlives the Android app itself.
+  11. **Retracting.** Events are immutable; the author can publish `capsule-retracted`, and honest recipient apps then
+      refuse to release their shares. Honest-friends model again; stated in the UI.
+
+  **SDK work it needs (to decide: in the app first, or in all four SDKs):**
+  - **Feature K, Shamir *k*-of-*n*** over GF(256). Recommended **in all four SDKs** with shared vectors, because it
+    also gives **social recovery** of an identity (friends hold shares of your phrase, a natural #30 follow-up) and
+    because the Python opener script needs it. Pure functions, no protocol change.
+  - **A generic seal** `seal(bytes, recipientX25519, aad)` / `open`: the #33 `sealKey` is fixed to a 32-byte key and a
+    channel-key AAD. A generic variant (same ECIES construction, a new HKDF `info` label so the two cannot be confused)
+    serves inbox-key grants, shares and notices. All four SDKs, new vectors.
+  - **Optional SDK helpers**, only if they are clearly reusable: the paper-device recovery (`createRecoveryKey` /
+    `recoverWithPhrase` on top of device groups) and a pairing verification code. Otherwise they stay in the app.
+  - **No relay change** for v1. Retention (bullet 10b) is documentation now and a possible relay feature later.
+
+  **Test plan:** JVM tests for the capsule format round trip, Shamir with any *k* of *n* (and *k*−1 fails), refusal
+  before `openAt` with an injected clock, release re-sealing, contact-card and grant verification against a device
+  group (forged signer rejected); a `TwoUserFlowTests`-style run against a real relay: author + 3 recipients, *k* = 2,
+  one recipient's phone replaced by phrase recovery before the date, then opening; the QR offline-open path; an
+  emulator run of pairing and the Keystore-backed stores (JVM green says nothing about the Keystore, see #34).
+  **Open questions:** maximum and minimum `openAt` (a 1-minute capsule is useful for testing; a 50-year one invites
+  questions about whether the crypto will last: keep a `version` field and accept the risk); whether the author may
+  see who has already released; photo support timing (Feature D); whether the Play Store is in scope (a sideloadable
+  APK attached to the GitHub release may be enough).
+
+  **Built (core scope, 2026-12-02).** Decided with the user before building: **SDK first** (Shamir + generic seal in
+  all four SDKs with shared vectors, then the app pins the release that has them: **0.5.0**, bumped in the four
+  manifests but **not tagged yet**); **core scope** (one phone per person + recovery phrase, cards, write/send,
+  scheduled reminder, *k*-of-*n* release, tests); `openAt` minimum **1 minute in every build** and no maximum (the
+  `v` field carries the risk); **releases are visible** to recipients ("✓ added their piece"). SDK: `Shamir.split` /
+  `combine` (`splitSecret` / `combineShares`, `split_secret` / `combine_shares`) over GF(256) 0x11B, share bytes
+  `index ‖ value`, deterministic overload takes the coefficient bytes; `Sealing.seal` / `open` (`seal` / `openSealed`,
+  `seal` / `open_sealed`), HKDF info `vesta-seal-v1`, caller AAD not carried in the box. Vectors were generated with
+  the Python reference and reproduced unchanged by C# (NSec / .NET), TS (`@noble` + WebCrypto) and Kotlin
+  (BouncyCastle + JCA); GF(256) is also checked against the FIPS-197 products. Documented in
+  `docs/encryption.md#building-blocks-for-your-own-schemes`. **Changes from the design, each for a reason:**
+  (1) the **group id and inbox key are derived from the recovery seed** (HKDF labels in
+  `examples/timecapsule-android/FORMAT.md`) and the **recovery identity founds the group** (not the phone), so the
+  phrase alone finds everything: no stored group id, no inbox-key grants needed while there is one phone per person;
+  restore links the new phone and **unlinks every other phone**. (2) **No person channel** (`timecapsule/p/`): the
+  contact card carries the inbox key and is signed by the recovery key, and my own contacts are sealed notes in my own
+  mailbox (so the phrase restores them); a contact is "Verified" once its group's founder matches the card's key.
+  (3) **Envelopes and release boxes are unlabelled** (recipients trial-decrypt; `n` is small) and a release's `from`
+  is inside the sealed box, so the capsule channel does not list group ids in the clear. (4) **Group membership is
+  verified on the phone** (`GroupVerifier`): `DeviceGroupProjection` leaves signatures to the caller and an announce
+  carries no public key, so the trust anchor is the founder key from a card or envelope, and only events signed by an
+  already-trusted key are fed to the projection. (5) Opening/releasing happens when the app runs (foreground +
+  15 s tick), the WorkManager job only notifies. **Code review fixes (same day):** (a) group membership is checked **as
+  of the event's `receivedAt`** (`GroupVerifier` keeps former members with their unlink time): with "members as of
+  now", a restore silently dropped every capsule the author had sent and every contact they had saved, because the old
+  phone signed them; (b) an author's **name** is believed only from my own or a contact's card (`authorKnown`), since
+  anyone with my card can sign a capsule from their own group as "Mom"; unverifiable capsules are shown only when they
+  claim a known author; (c) a capsule for **one other person** without me is refused (one share = the key);
+  (d) mailbox (at setup/restore) and release channel (at send) are **created as public** up front: an implicit
+  channel can be claimed as private/broadcast by anyone who knows its id and then locks everyone out. **Tests:** 13 JVM (`CapsuleBookTests`: card, derivation, before/after
+  the date, 1 vs 2 shares, forged capsule, forged release, stranger's contact note, forged link / other founder,
+  restored phone replaces the old one, earlier signatures survive a restore, stranger claiming a name, capsule to
+  self) + `TimeCapsuleFlowTests` against a real strict relay (three people, 2-of-3, Bo and Anna (the author) restore
+  from their phrases before the date, all three open, Anna sees three releases), injected
+  clock; both were checked to fail when the release-signer check or an expectation is broken. **On an emulator:** setup
+  (phrase, `FLAG_SECURE` verified: the screenshot is blank, the 3-word check), Keystore vault save, online state, QR card,
+  adding a JVM-side "Bo" by pasting his card ("Verified"). **Stopped there** because the emulator was shared: another
+  session brought `todo-android` to the front mid-run. **Still open:** an emulator run of send → date → open and a
+  process restart restoring from the Keystore vault; QR *scanning* with the camera (zxing-android-embedded, never run);
+  the design's later bullets (pairing a second phone + inbox-key grants, `VestaAppConfig` + manifest, `.vcapsule`
+  export, a Python opener script, offline QR open, retraction, photos); `examples.yml` builds the app only once 0.5.0
+  is on Maven Central (it pins 0.5.0), so a PR touching `examples/timecapsule-android` is red until the release.
+
   blocked since API 28) refuse plain `ws://` to public hosts, so a mobile app needs a **`wss://`** relay —
   which every real relay already is: the relay image does not terminate TLS by design, the operator's
   proxy/platform holds the certificate (Atrium's App Service URL is `wss://` with a platform cert; a
@@ -630,19 +778,20 @@ and decide whether a Swift SDK is ever in scope (Kotlin/Android shipped, #34); p
 Atrium link at the live portal URL; optional `examples/TrustedWriter` demo of the #26 pattern (a
 non-game example such as the tool-library "librarian" from `docs/patterns.md`).
 
-## Brainstorm: an impressive Android demo (2026-12-02, nothing decided)
+## Brainstorm: a second Android example app (2026-12-02, nothing decided)
 
-A no-limits brainstorm session. `examples/todo-android` shows that the SDK works; this asks which app would
-make someone *want* Vesta. Ideas are listed as they came up. A **Feature** marker means the idea needs something the
-SDK or relay does not have yet. Those are listed separately at the end because they may be worth building anyway.
+A no-limits brainstorm session. **Scope (clarified by the user the same day): an installable example app in the
+mould of `examples/todo-android`, more original and quirky, not a live or stage demo.** `todo-android` shows that the
+SDK works; this asks which app would make someone *want* Vesta. A **Feature** marker means the idea needs something
+the SDK or relay does not have yet. Those are listed separately at the end because they may be worth building anyway.
 
-**What a demo should prove (the test for every idea):** (1) *pull the plug*: the relay dies, the app keeps working,
-and it comes back on another relay with nothing lost; (2) *my data, my keys*: the operator sees only ciphertext and
-the identity is a key on the phone, not an account in a database; (3) *the maker can leave*: the app keeps running
-after its developer stops paying; (4) *it is just a protocol*: an Android phone, a browser and a Python script
-share one channel. A demo that shows only (1) is "Firebase with extra steps"; a good one shows at least three.
+**What the app should make visible (the test for every idea):** (1) *offline is normal*: it keeps working without
+a connection and syncs later; (2) *my data, my keys*: the operator sees only ciphertext and the identity is a key on
+the phone, not an account in a database; (3) *the maker can leave*: the app keeps running after its developer stops
+paying; (4) *it is just a protocol*: the same channel can be read by a browser or a script. A good idea makes at
+least one of these the *point* of the app rather than a footnote.
 
-### Ideas
+### Round 1 (first pass; ideas 3, 6 and 12 assumed a stage demo and are kept only for their features)
 
 1. **Basecamp: a group-trip field kit** *(front-runner)*. Hiking, sailing or festival groups: a shared map with
    waypoints, a packing list, an encrypted group chat and live positions. Live position = `volatile` (relayed, never
@@ -695,6 +844,67 @@ share one channel. A demo that shows only (1) is "Firebase with extra steps"; a 
     *notes* only); a "digital legacy" vault released to family through the recovery phrase; an on-device AI agent
     that acts as a trusted writer summarising a channel. Listed so they are not suggested again without context.
 
+### Round 2: quirky everyday apps (the `todo-android` shape)
+
+Each idea is small enough for one example app, and its quirk is something only a signed, offline-first,
+operator-blind log does well.
+
+14. **Time Capsule** *(most on-message; ✅ **chosen 2026-12-02, designed as #35**, which supersedes the sketch
+    below)*. Write a letter, photo or prediction to friends "to be opened on
+    2036-12-24". The app's whole selling point is that it **must still work in ten years**, which is exactly the
+    property Vesta has and a hosted app cannot promise. The content is encrypted; the key is **split among the
+    recipients** (Shamir, *k* of *n*), and each recipient's app releases its share on the open date, so nobody (not
+    the author, the relay or one impatient friend) can open it early alone. Shows (2) and (3) as the product itself.
+    Needs **Feature K**; photos need **D**.
+15. **The Chore Wheel / "who does the dishes"**. A household spinner for chores, picking a restaurant or deciding who
+    pays the next round, that is **provably fair without a server**: everyone's phone commits a hidden random value,
+    then reveals it, and the result is derived from all of them, so nobody, the relay included, can rig the spin
+    (commit–reveal over the event log). A points ledger tracks who did what, and signatures settle "I did it
+    yesterday!" arguments. It's funny on the surface but has real crypto underneath. Needs **Feature J** (or the
+    app does it by hand as a reference implementation).
+16. **Secret Santa that nobody knows** *(seasonal, it is December)*. Every Secret Santa app has an organiser or a
+    server that sees the whole pairing. Here, nobody does: the draw is a small anonymous-shuffle protocol over an
+    encrypted channel, so each person learns only their own recipient. It also handles wish lists, a budget and an
+    "I've bought it" tick that only the giver sees. It is the hardest crypto here: the classic protocols are
+    fiddly, and a simpler "fair enough" variant (commit–reveal + derangement with per-member sealed results) should
+    be designed first. Needs **J** (+ the per-member sealing #33 already has).
+17. **The Summer House Book** (*sommarstuga*). A cabin shared by a family or friends across generations: a booking
+    calendar, a guestbook, "the water is turned off / the key is under the third stone" notes, a pantry list and
+    meter readings. Two quirks: (a) **double bookings made offline** (two cousins book the same week with no signal)
+    are a real merge conflict the app resolves *visibly* ("both of you booked week 28: who yields?"), the best
+    showcase for principle 5 (apps choose conflict resolution); (b) the book is meant to outlive every app store
+    listing, like the paper guestbook it replaces. Works with today's SDK (photos: **D**).
+18. **Fridge Ledger / "who ate my yoghurt"**. A shared office or flat-share fridge: label your food, and the
+    entry's `ttlSeconds` **is the best-before date**, so expired food literally vanishes from the log. A "rescue it"
+    button offers soon-to-expire food to the others. It is the cutest legitimate use of TTL we have, and it works
+    with today's SDK.
+19. **Fed the dog?** A one-button app plus a home-screen widget for the classic household double-feeding
+    problem: whoever presses gets "Alice fed Rex at 07:42" and everyone else's widget turns green. It is tiny,
+    relatable and quick to build, and it is the forcing function for **G** (push without Google) and **H**
+    (widget + background sync), the two gaps every real Android Vesta app will hit.
+20. **Message in a Bottle / geo-notes**. Leave a note *at a place* that can be read only by someone who goes there:
+    the note is encrypted with a key derived from a group secret plus the place's geohash cell, so the relay and
+    people who never visited see nothing. Good for treasure hunts, a walking tour for friends or "I proposed here"
+    notes. Weak as security (anyone who guesses the cell can read it), so it should be pitched as a game of
+    curiosity, not a vault. Needs **Feature L** (a tiny helper; could live in the app).
+21. **Recipe Family Tree**. Family recipes that *fork* like git: "Grandma's meatballs" → "Aunt Eva's, less salt" →
+    "my vegan version", drawn as a lineage tree with `parentId`, each fork signed by whoever made it. A family
+    cookbook is something that should last for generations, which matches (3). Works with today's SDK (photos: **D**).
+22. **Borrowed! (lend-and-borrow tracker)**. "Who has my drill / my book / the camping stove." A handover is
+    signed by both people (NFC tap or a QR scan of each other's screens), so "I gave it back!" can be settled.
+    It is the friendly version of the tool-library "librarian" in `docs/patterns.md`, but peer-to-peer with no
+    trusted writer. Needs **A**-style key exchange for the tap; otherwise today's SDK.
+23. **Exquisite Corpse**. A collaborative story (or drawing) where each person sees only the last line written
+    before their turn; everything else stays sealed until the end, then the whole thing is revealed at once
+    (per-turn sealing to the next writer + a final key release). Asynchronous, turn-based and absurd. Needs
+    nothing new beyond the #33 sealing primitives.
+24. **Fridge Magnet Poetry**. A shared board of word magnets that the household drags around: `LwwMap` of word →
+    position, with a history scrubber showing how the poem evolved. Visual and very little code, a good
+    "first Compose + Vesta app" tutorial rather than a flagship. Scrubber needs **E**.
+25. **Club Field Log** (birds, mushrooms, stars, trains). A club's shared sightings log with location, time and
+    photos, where the data belongs to the members, not to a platform that may shut down or sell it. Membership is
+    `broadcast` + `reader` (#25). It is close to Basecamp; listed for clubs and citizen-science groups.
+
 ### Features the brainstorm surfaced
 
 - **A. Offline invite with a pre-sealed key** (`ChannelInvite`). #33 designed it (an invite carries `channelId +
@@ -731,24 +941,38 @@ share one channel. A demo that shows only (1) is "Firebase with extra steps"; a 
 - **I. Owner-key handover / sunset manifest.** A manifest field that delegates (or adds) owner keys, so ownership
   can be handed over and an app keeps working after its developer leaves. It touches the trust root of relay
   independence (#20); needs a careful design.
+- **J. Fair randomness (commit–reveal helper).** `FairDraw`: each participant publishes `hash(nonce)`, then the nonce;
+  the result is derived from all the nonces once every reveal is in (or after a deadline, with non-revealers
+  excluded and *named*, which is the protocol's known weakness: the last revealer can withhold). It is pure client
+  logic over ordinary events, so the relay is unchanged; it may live in the example only, or become a projection
+  primitive in all four SDKs if two apps need it (Chore Wheel, Secret Santa).
+- **K. Threshold key sharing (Shamir *k*-of-*n*).** Split a channel or content key into shares sealed to members
+  (the #33 sealing already does per-recipient encryption), released by a rule (a date, or a quorum agreeing).
+  Also useful beyond Time Capsule: **social recovery** of an identity (three friends hold shares of your recovery
+  phrase), which is a natural next step for #30. Cross-SDK vectors needed, like every crypto primitive.
+- **L. Place-derived keys.** `HKDF(groupSecret, geohash(cell))` → a channel/content key. Small enough to stay in the
+  app; listed so it is not mistaken for real access control.
 
 ### Shortlist (opinion, to discuss)
 
-| Idea | Wow | Effort | New features | Proves |
+| Idea | Quirk / delight | Effort | Needs | Shows |
 | --- | --- | --- | --- | --- |
-| 1 Basecamp | high | high | A, D (+B, G, H) | 1, 2, 4 |
-| 3 Lifeboat (as part of 1 or 6) | very high | medium | C (+B) | 1, 3 |
-| 6 Live poll | high on stage | low–medium | none (manifest failover exists) | 1, 4 |
-| 4 Sensor station | medium, DIY-perfect | low | (D for snapshots) | 4 |
-| 5 Cross-SDK chess | medium | low | none | 4 |
-| 2 Sneakernet | very high | high | B + local transport | 1, 2 |
+| 1 Basecamp | offline map + expiring live location | high | A, D (+B, G, H) | 1, 2, 4 |
+| 14 Time Capsule | "still works in 2036", no one can peek | medium | K (+D) | 2, 3 |
+| 15 Chore Wheel | provably fair dishes duty | low–medium | J (in-app is fine) | 1, 2 |
+| 17 Summer House Book | visible offline double-booking merge | medium | none (+D) | 1, 3 |
+| 18 Fridge Ledger | TTL = best-before date | low | none | 1 |
+| 19 Fed the dog? | one button + widget | low | G, H | 1 |
+| 16 Secret Santa | nobody knows the pairing | high (crypto design) | J (+#33 sealing) | 2 |
 
-Suggested path: **6 first** (cheap, needs no new protocol features, and is a talk demo with the plug-pull), then
-**Basecamp** as the flagship, building Features A → D → B in that order. Each feature is useful outside the demo,
-and **Lifeboat** ends the flagship demo. **Open questions:** does the flagship stay in `examples/` (pins published
-packages, must stay self-contained) or get its own repo and a Play Store listing? Who runs relay B on stage (a second
-local container vs. Atrium, without this repo referencing Atrium)? Does the Basecamp map need tiles that work
-offline without Google Maps (osmdroid / MapLibre + OSM)?
+Ranked by *pitch per effort*: **Chore Wheel** or **Fridge Ledger** are the quick, quirky next app with today's SDK
+(Chore Wheel also proves the "relay cannot cheat" story). **Time Capsule** is the best single sentence for the
+project's mission ("an app that promises to open in ten years") and justifies Feature K, which pays off again as
+social recovery. **Basecamp** stays the ambitious flagship. **Open questions:** does the next app stay in `examples/`
+(it pins published packages and must stay self-contained) or get its own repo and a Play Store listing? Should a
+quirky app reuse the `todo-android` login (`RelayBackup` username + password) as the house style for examples, or
+show device-group pairing instead, so the two examples teach different identity stories? Does the Basecamp map need
+tiles that work offline without Google Maps (osmdroid / MapLibre + OSM)?
 
 ## Releasing
 
@@ -756,7 +980,9 @@ offline without Google Maps (osmdroid / MapLibre + OSM)?
   `clients/vesta-client-ts/package.json`, `clients/vesta-client-py/vesta_client/__init__.py`
   (`pyproject.toml` reads it dynamically), `clients/vesta-client-android/gradle.properties` (`VERSION_NAME`).
   Also bump the `implementation("…:vesta-client:X.Y.Z")` snippets in the root `README.md` and the Android README.
-  Current: **0.4.3** (0.4.1 was the first release with the Android SDK; 0.4.2 fixed Android `recoverIdentity`, which always threw in 0.4.1; **0.4.3 fixes `AndroidKeystoreFileCipher`, which always threw "Caller-provided IV not permitted" on a real Keystore in 0.4.1/0.4.2**; C#/TS/Python code is unchanged since **0.4.0**, which had encrypted channels, `REVOKE_ACCESS`,
+  Current: **0.4.3** published; **0.5.0 is bumped in the manifests but not tagged** (adds `Shamir` + `Sealing` in all
+  four SDKs for #35; `examples/timecapsule-android` pins it, so tag it before merging that example). Before that:
+  (0.4.1 was the first release with the Android SDK; 0.4.2 fixed Android `recoverIdentity`, which always threw in 0.4.1; **0.4.3 fixes `AndroidKeystoreFileCipher`, which always threw "Caller-provided IV not permitted" on a real Keystore in 0.4.1/0.4.2**; C#/TS/Python code is unchanged since **0.4.0**, which had encrypted channels, `REVOKE_ACCESS`,
   `WELCOME.features`; relay image `server-v0.4.0` carries the same feature set and the `AddEncryptedChannels` migration).
 - Bump all four → `powershell -File .github/scripts/check-version.ps1 -Tag vX.Y.Z` →
   `git tag vX.Y.Z && git push origin vX.Y.Z`. `release.yml` verifies, publishes NuGet
@@ -823,8 +1049,8 @@ change (table in `.github/copilot-instructions.md`). Stop and ask on environment
 - Python dev interpreter: `.venv` at the repo root (`.venv\Scripts\python.exe`; the Store `python` on PATH
   lacks `cryptography`). Run `python -m unittest discover -s tests` **from `clients/vesta-client-py`**
   (from the repo root the package is not importable). TS: `npm test` in `clients/vesta-client-ts`.
-- Expected test totals (all green): C# 247 Core + 149 Client + 245 Server (incl. Testcontainers Postgres
-  tests) + 9 AccountServer; TS 163; Py 180; Android 281 JVM (3 relay-interop tests skipped without `VESTA_RELAY_URL`) + 6 instrumented (`connectedDebugAndroidTest`, needs an emulator; not in CI). Docker **is** available in this dev environment, so run the full server suite
+- Expected test totals (all green): C# 255 Core + 149 Client + 245 Server (incl. Testcontainers Postgres
+  tests) + 9 AccountServer; TS 170; Py 188; Android 289 JVM (3 relay-interop tests skipped without `VESTA_RELAY_URL`) + 6 instrumented (`connectedDebugAndroidTest`, needs an emulator; not in CI); `timecapsule-android` 13 JVM + 1 relay flow test (skipped without `VESTA_RELAY_URL`). Docker **is** available in this dev environment, so run the full server suite
   (about 3–4 min); don't skip the Postgres tests. `build.yml` lists test projects explicitly: add new ones there.
 - **Android emulator (Windows, AMD/Intel with virtualization on and a hypervisor present):** `sdkmanager emulator
   "system-images;android-36;google_apis;x86_64"`, then `avdmanager create avd -n vesta_pixel -k "system-images;android-36;google_apis;x86_64"`.
@@ -848,6 +1074,29 @@ change (table in `.github/copilot-instructions.md`). Stop and ask on environment
   when you filter output, so read the XML). Real-relay check: start the relay detached with
   `UseInMemoryStore=true` and `ASPNETCORE_URLS=http://127.0.0.1:5199` (redirect its output to a file: piping it
   through `Select-Object -First N` closes the pipe and kills it), then `$env:VESTA_RELAY_URL = "ws://127.0.0.1:5199/ws"`.
+  **`dotnet run` needs `--no-launch-profile` for that**: otherwise `Properties/launchSettings.json`'s `applicationUrl`
+  wins over `ASPNETCORE_URLS` and the relay listens on 5150 (where the emulator's apps then connect to your test relay);
+  the todo README's command had this bug (fixed with #35).
+- **Building an example against an unreleased SDK** (examples pin published versions): `.\gradlew.bat
+  :vesta-client:publishToMavenLocal` in `clients/vesta-client-android`, then build the example with an init script
+  that is never committed: `settingsEvaluated { dependencyResolutionManagement.repositories.mavenLocal() }`, passed
+  as `--init-script <file>`. The example stays self-contained and CI stays on Maven Central.
+- **An implicit (first-publish) channel can be squatted.** Anyone who knows a channel id can `CREATE_CHANNEL` it as
+  private/broadcast before the app first publishes there, and from then on the app is refused. An app that derives
+  channel ids from public data (a group id on a contact card, a capsule id) must create its open channels explicitly
+  as `public` as soon as the id exists (#35 does this for mailboxes and release channels).
+- **Device-group membership is time-dependent.** Checking an old event against the group *now* drops everything a
+  since-unlinked device signed (after a restore: all sent capsules, saved contacts). Check against the membership when
+  the relay received the event (`receivedAt` vs the unlink's `receivedAt`), as #35's `GroupVerifier` does; a candidate
+  for the SDK's `DeviceGroupProjection` if a second app needs it.
+- **The emulator may be shared.** During #35 another session brought `todo-android` to the front while a UI script was
+  driving the Time Capsule app; check `adb shell dumpsys window | Select-String mCurrentFocus` before each tap batch and
+  stop (do not tap "through" someone else's app) if the focused package is not yours.
+- **SDK listener flows are lazy** (`VestaConnection.acks` / `errors` / `events` are `callbackFlow`s): the listener
+  registers when the collecting coroutine first runs, not at `launch`. To wait for the ACK of a request, collect into a
+  long-lived `MutableSharedFlow` from the moment the connection is created (both Android examples do), then subscribe
+  to that with `CoroutineStart.UNDISPATCHED` before sending. Compose lint: cast-free `LocalActivity.current`, not
+  `LocalContext.current as Activity` (`ContextCastToActivity` is an error).
 - **Android build gotchas:** AGP 9 has built-in Kotlin (do not apply `kotlin-android`) but its default compiler is
   older than what current libraries ship; declaring `org.jetbrains.kotlin.android` with `apply false` in the root
   puts the newer KGP on the classpath. OkHttp 5.4+ has `minCompileSdk` 36 and 5.5+ 37, which forces **every consuming

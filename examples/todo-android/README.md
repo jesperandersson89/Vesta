@@ -139,7 +139,7 @@ story against a real relay (sign up, share, approve, sync both ways, sign in on 
 ```powershell
 $env:UseInMemoryStore = "true"; $env:ASPNETCORE_URLS = "http://127.0.0.1:5199"
 $env:Protocol__RequireSignedEvents = "true"; $env:Protocol__RequireHelloProof = "true"
-dotnet run --project src/VestaServer/VestaServer.csproj          # in the repo root, then in another shell:
+dotnet run --no-launch-profile --project src/VestaServer/VestaServer.csproj          # in the repo root, then in another shell:
 $env:VESTA_RELAY_URL = "ws://127.0.0.1:5199/ws"; .\gradlew.bat :app:testDebugUnitTest
 ```
 
