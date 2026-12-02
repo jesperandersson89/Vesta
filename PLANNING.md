@@ -1165,6 +1165,19 @@ change (table in `.github/copilot-instructions.md`). Stop and ask on environment
   vendored `noble-ed25519-2.1.0.js` is ESM saved as `.js` — to run it in Node copy it to `.mjs`.
   Editing assets with PowerShell 5.1 `Get-Content`/`Set-Content` without `-Encoding UTF8` double-encodes
   non-ASCII (`…`, `—`, `→`); use the edit tools.
+- **Admin GUI look (2026-12-02): dark-only, same rules as the Atrium site's "unslop" pass.** Square corners
+  everywhere (no radius tokens at all), a 2px ember top rule on cards (red on `.card-danger`) instead of
+  shadows, 4px coloured left rules on alerts (blue info, green success, amber warning, red danger), square
+  non-pill badges, blue (`badge-blue`, `.kbd`) for secondary info and ember kept as the one accent, and a
+  left-aligned header with the nav beside the wordmark and a 2px ember underline on the active link
+  (`.header-main`, `-1px` margin so it sits on the header border). Dark is the only theme: components use the
+  semantic variables (`--bg`, `--surface`, `--border`, `--text*`) rather than the raw stone scale, so a
+  future light/auto theme only has to swap those. Decision: the primary button is `ember-600` (white text
+  4.7:1) with `ember-700` on hover; Atrium's `ember-500` + white is only ~3.6:1, which is too low on a dark
+  page for 14px text. Rejected: `prefers-color-scheme` auto-switching (an operator console, one tested look).
+  No logo mark: Atrium's square mark is Atrium's brand and this repo must not reference it. The sample for
+  checking it by eye is a relay with `UseInMemoryStore=true` and a throwaway `Admin__BootstrapPublicKeys__0`.
+  Tests are unaffected (static assets only).
 - After a release, NuGet/npm indexing lags minutes: `dotnet restore --no-cache`; an
   `examples.yml` run right after may fail `ETARGET` — re-dispatch.
 - `docker-compose.yml` is dev-only (open mode, host port 5150). Operator keypair:

@@ -355,7 +355,7 @@ function usageChart(rows, limit) {
             const x = padL + i * slot + (slot - bw) / 2;
             const h = Math.max(1, (r.messages / top) * plotH);
             const cls = i === rows.length - 1 ? "bar bar-current" : "bar";
-            return `<rect class="${cls}" x="${x.toFixed(1)}" y="${(padT + plotH - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3">
+            return `<rect class="${cls}" x="${x.toFixed(1)}" y="${(padT + plotH - h).toFixed(1)}" width="${bw.toFixed(1)}"             height="${h.toFixed(1)}">
                 <title>${esc(r.periodStart.slice(0, 7))}: ${fmtNum(r.messages)} messages</title></rect>
                 <text x="${(x + bw / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle">${esc(r.periodStart.slice(2, 7))}</text>`;
         })
@@ -642,7 +642,7 @@ async function viewChannels() {
             .filter((r) => !filter || r.id.includes(filter))
             .map(
                 (r) => `<tr><td>${channelLink(r.id)}</td>
-            <td><span class="badge ${r.visibility !== "public" ? "badge-ember" : "badge-neutral"}">${esc(r.visibility)}</span></td>
+            <td><span class="badge ${r.visibility !== "public" ? "badge-blue" : "badge-neutral"}">${esc(r.visibility)}</span></td>
             <td class="muted">${fmtDate(r.createdAt)}</td>
             <td>${r.deletedAt ? '<span class="badge badge-danger">deleted</span>' : '<span class="muted">live</span>'}</td></tr>`,
             )

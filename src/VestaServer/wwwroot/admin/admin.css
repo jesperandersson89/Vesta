@@ -1,6 +1,7 @@
 /*
  * Vesta relay admin — plain CSS component kit (no build step).
- * Light-only; ember accent over a warm stone neutral scale.
+ * Dark-only. Same design rules as the Atrium site, inverted: ember accent over a warm stone
+ * scale, square corners, a 2px ember rule on cards, coloured left rules on alerts, no shadows.
  */
 
 @font-face {
@@ -47,27 +48,29 @@
   --stone-700: #44403c;
   --stone-800: #292524;
   --stone-900: #1c1917;
+  --stone-950: #0c0a09;
 
-  --emerald-50: #ecfdf5;
   --emerald-200: #a7f3d0;
-  --emerald-800: #065f46;
-  --amber-50: #fffbeb;
+  --emerald-500: #10b981;
   --amber-200: #fde68a;
   --amber-500: #f59e0b;
-  --amber-800: #92400e;
-  --red-50: #fef2f2;
   --red-200: #fecaca;
+  --red-400: #f87171;
   --red-500: #ef4444;
-  --red-600: #dc2626;
-  --red-700: #b91c1c;
-  --red-800: #991b1b;
-  --sky-50: #f0f9ff;
   --sky-200: #bae6fd;
-  --sky-800: #075985;
+  --sky-300: #7dd3fc;
+  --sky-500: #0ea5e9;
 
-  --radius-lg: 0.75rem;
-  --radius-xl: 1rem;
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  /* Semantic roles; components use these, not the raw scales. */
+  --bg: var(--stone-950);
+  --surface: var(--stone-900);
+  --hover: rgb(41 37 36 / 0.6);
+  --border: var(--stone-800);
+  --border-strong: var(--stone-700);
+  --text: var(--stone-200);
+  --text-strong: var(--stone-50);
+  --text-muted: var(--stone-400);
+  --focus-ring: 0 0 0 2px rgb(228 133 74 / 0.45);
 
   --font-sans: "InterVariable", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
@@ -83,13 +86,17 @@
   display: none !important;
 }
 
+html {
+  color-scheme: dark;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--stone-50);
-  color: var(--stone-800);
+  background: var(--bg);
+  color: var(--text);
   font-family: var(--font-sans);
   font-size: 1rem;
   line-height: 1.5;
@@ -102,7 +109,7 @@ h3,
 h4 {
   margin: 0;
   font-weight: 600;
-  color: var(--stone-900);
+  color: var(--text-strong);
 }
 h1 {
   font-size: 1.5rem;
@@ -119,11 +126,15 @@ p {
 }
 
 a {
-  color: var(--ember-700);
+  color: var(--ember-300);
   text-decoration: none;
 }
 a:hover {
   text-decoration: underline;
+}
+:focus-visible {
+  outline: 2px solid var(--ember-400);
+  outline-offset: 2px;
 }
 
 code,
@@ -154,52 +165,76 @@ code {
   position: sticky;
   top: 0;
   z-index: 10;
-  border-bottom: 1px solid var(--stone-200);
-  background: rgb(255 255 255 / 0.9);
+  border-bottom: 1px solid var(--border);
+  background: rgb(12 10 9 / 0.9);
   backdrop-filter: blur(8px);
 }
 .site-header .page {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
   gap: 1rem;
-  padding-block: 0.75rem;
+  padding-block: 0;
+}
+.header-main {
+  display: flex;
+  align-items: stretch;
+  gap: 2.5rem;
+  min-width: 0;
+}
+.header-actions {
+  display: flex;
+  align-items: center;
 }
 .wordmark {
+  display: flex;
+  align-items: center;
+  padding-block: 0.75rem;
+  font-size: 1.125rem;
   font-weight: 600;
-  color: var(--stone-900);
+  color: var(--text-strong);
   letter-spacing: -0.01em;
 }
+.wordmark:hover {
+  text-decoration: none;
+}
 .wordmark span {
-  color: var(--stone-500);
+  margin-left: 0.375rem;
+  color: var(--text-muted);
   font-weight: 500;
 }
 
 .nav {
   display: flex;
+  align-items: stretch;
   gap: 1.5rem;
 }
 .nav-link {
+  display: flex;
+  align-items: center;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
   font-size: 0.875rem;
   font-weight: 500;
-  color: var(--stone-600);
+  color: var(--text-muted);
   transition: color 0.15s;
 }
 .nav-link:hover {
-  color: var(--stone-900);
+  color: var(--text-strong);
   text-decoration: none;
 }
 .nav-link.active {
-  color: var(--ember-700);
+  border-bottom-color: var(--ember-500);
+  color: var(--text-strong);
 }
 .nav-badge {
-  margin-left: 0.25rem;
+  margin-left: 0.375rem;
 }
 
 .site-footer {
   margin-top: auto;
-  border-top: 1px solid var(--stone-200);
-  background: #fff;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
 }
 .site-footer .page {
   padding-block: 1.5rem;
@@ -208,7 +243,7 @@ code {
   justify-content: space-between;
   gap: 0.5rem;
   font-size: 0.875rem;
-  color: var(--stone-500);
+  color: var(--text-muted);
 }
 
 .page-title {
@@ -246,7 +281,7 @@ code {
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
 }
 .muted {
-  color: var(--stone-500);
+  color: var(--text-muted);
 }
 .small {
   font-size: 0.875rem;
@@ -268,7 +303,6 @@ code {
   justify-content: center;
   gap: 0.5rem;
   border: 1px solid transparent;
-  border-radius: var(--radius-lg);
   padding: 0.5rem 1rem;
   font: inherit;
   font-size: 0.875rem;
@@ -284,34 +318,35 @@ code {
   opacity: 0.5;
 }
 .btn-primary {
-  background: var(--ember-500);
+  background: var(--ember-600);
   color: #fff;
 }
 .btn-primary:hover:not(:disabled) {
-  background: var(--ember-600);
+  background: var(--ember-700);
 }
 .btn-secondary {
-  border-color: var(--stone-300);
-  background: #fff;
-  color: var(--stone-700);
+  border-color: var(--border-strong);
+  background: transparent;
+  color: var(--text);
 }
 .btn-secondary:hover:not(:disabled) {
-  background: var(--stone-100);
+  background: var(--stone-800);
 }
 .btn-ghost {
   background: transparent;
-  color: var(--stone-600);
+  color: var(--text-muted);
 }
 .btn-ghost:hover:not(:disabled) {
-  background: var(--stone-100);
+  background: var(--stone-800);
+  color: var(--text-strong);
 }
 .btn-danger {
-  border-color: var(--red-200);
+  border-color: rgb(239 68 68 / 0.5);
   background: transparent;
-  color: var(--red-700);
+  color: var(--red-400);
 }
 .btn-danger:hover:not(:disabled) {
-  background: var(--red-50);
+  background: rgb(239 68 68 / 0.12);
 }
 .btn-sm {
   padding: 0.375rem 0.75rem;
@@ -326,30 +361,30 @@ code {
 /* ── Cards ──────────────────────────────────────────────────────────── */
 
 .card {
-  border: 1px solid var(--stone-200);
-  border-radius: var(--radius-xl);
-  background: #fff;
-  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--ember-500);
+  background: var(--surface);
 }
 .card-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  border-bottom: 1px solid var(--stone-200);
+  border-bottom: 1px solid var(--border);
   padding: 0.75rem 1.25rem;
   font-weight: 600;
-  color: var(--stone-900);
+  color: var(--text-strong);
 }
 .card-body {
   padding: 1rem 1.25rem;
 }
 .card-danger {
-  border-color: var(--red-200);
+  border-color: rgb(239 68 68 / 0.4);
+  border-top-color: var(--red-500);
 }
 .card-danger .card-header {
-  border-bottom-color: var(--red-200);
-  color: var(--red-700);
+  border-bottom-color: rgb(239 68 68 / 0.4);
+  color: var(--red-400);
 }
 .card-flush {
   overflow: hidden;
@@ -361,19 +396,19 @@ code {
 .stat-tile .stat-label {
   font-size: 0.75rem;
   font-weight: 500;
-  color: var(--stone-500);
+  color: var(--text-muted);
 }
 .stat-tile .stat-value {
   margin-top: 0.25rem;
   font-size: 1.5rem;
   font-weight: 600;
   line-height: 2rem;
-  color: var(--stone-900);
+  color: var(--text-strong);
   font-variant-numeric: tabular-nums;
 }
 .stat-tile .stat-hint {
   font-size: 0.75rem;
-  color: var(--stone-500);
+  color: var(--text-muted);
 }
 
 /* ── Forms ──────────────────────────────────────────────────────────── */
@@ -387,29 +422,28 @@ code {
 .label {
   font-size: 0.875rem;
   font-weight: 500;
-  color: var(--stone-700);
+  color: var(--text);
 }
 .input {
   width: 100%;
-  border: 1px solid var(--stone-300);
-  border-radius: var(--radius-lg);
-  background: #fff;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
   padding: 0.5rem 0.75rem;
   font: inherit;
   font-size: 0.875rem;
-  color: var(--stone-900);
+  color: var(--text-strong);
 }
 .input::placeholder {
-  color: var(--stone-400);
+  color: var(--stone-500);
 }
 .input:focus {
   outline: none;
-  border-color: var(--ember-500);
-  box-shadow: 0 0 0 2px rgb(224 103 43 / 0.3);
+  border-color: var(--ember-400);
+  box-shadow: var(--focus-ring);
 }
 .input:disabled {
-  background: var(--stone-100);
-  color: var(--stone-400);
+  background: var(--stone-800);
+  color: var(--stone-500);
 }
 textarea.input {
   font-family: var(--font-mono);
@@ -417,11 +451,11 @@ textarea.input {
 }
 .hint {
   font-size: 0.75rem;
-  color: var(--stone-500);
+  color: var(--text-muted);
 }
 .error-text {
   font-size: 0.875rem;
-  color: var(--red-600);
+  color: var(--red-400);
 }
 .checkbox {
   width: 1rem;
@@ -429,36 +463,40 @@ textarea.input {
   accent-color: var(--ember-500);
 }
 
-/* ── Alerts & badges ────────────────────────────────────────────────── */
+/* ── Alerts: a coloured left rule carries the meaning ───────────────── */
 
 .alert-info,
 .alert-success,
 .alert-warning,
 .alert-danger {
   border: 1px solid;
-  border-radius: var(--radius-lg);
+  border-left-width: 4px;
   padding: 0.75rem 1rem;
   font-size: 0.875rem;
 }
 .alert-info {
-  border-color: var(--sky-200);
-  background: var(--sky-50);
-  color: var(--sky-800);
+  border-color: rgb(14 165 233 / 0.3);
+  border-left-color: var(--sky-500);
+  background: rgb(14 165 233 / 0.1);
+  color: var(--sky-200);
 }
 .alert-success {
-  border-color: var(--emerald-200);
-  background: var(--emerald-50);
-  color: var(--emerald-800);
+  border-color: rgb(16 185 129 / 0.3);
+  border-left-color: var(--emerald-500);
+  background: rgb(16 185 129 / 0.1);
+  color: var(--emerald-200);
 }
 .alert-warning {
-  border-color: var(--amber-200);
-  background: var(--amber-50);
-  color: var(--amber-800);
+  border-color: rgb(245 158 11 / 0.3);
+  border-left-color: var(--amber-500);
+  background: rgb(245 158 11 / 0.1);
+  color: var(--amber-200);
 }
 .alert-danger {
-  border-color: var(--red-200);
-  background: var(--red-50);
-  color: var(--red-800);
+  border-color: rgb(239 68 68 / 0.3);
+  border-left-color: var(--red-500);
+  background: rgb(239 68 68 / 0.1);
+  color: var(--red-200);
 }
 .alert-row {
   display: flex;
@@ -470,7 +508,6 @@ textarea.input {
 .badge {
   display: inline-flex;
   align-items: center;
-  border-radius: 9999px;
   padding: 0.125rem 0.625rem;
   font-size: 0.75rem;
   font-weight: 500;
@@ -478,24 +515,28 @@ textarea.input {
   white-space: nowrap;
 }
 .badge-ember {
-  background: var(--ember-100);
-  color: var(--ember-800);
+  background: rgb(224 103 43 / 0.18);
+  color: var(--ember-200);
+}
+.badge-blue {
+  background: rgb(14 165 233 / 0.15);
+  color: var(--sky-200);
 }
 .badge-neutral {
-  background: var(--stone-100);
-  color: var(--stone-600);
+  background: var(--stone-800);
+  color: var(--stone-300);
 }
 .badge-warning {
-  background: var(--amber-50);
-  color: var(--amber-800);
+  background: rgb(245 158 11 / 0.15);
+  color: var(--amber-200);
 }
 .badge-danger {
-  background: var(--red-50);
-  color: var(--red-800);
+  background: rgb(239 68 68 / 0.15);
+  color: var(--red-200);
 }
 .badge-success {
-  background: var(--emerald-50);
-  color: var(--emerald-800);
+  background: rgb(16 185 129 / 0.15);
+  color: var(--emerald-200);
 }
 
 /* ── Progress ───────────────────────────────────────────────────────── */
@@ -504,12 +545,10 @@ textarea.input {
   width: 100%;
   height: 0.5rem;
   overflow: hidden;
-  border-radius: 9999px;
-  background: var(--stone-200);
+  background: var(--stone-800);
 }
 .progress-bar {
   height: 100%;
-  border-radius: 9999px;
   background: var(--ember-500);
   transition: width 0.3s;
 }
@@ -535,7 +574,7 @@ textarea.input {
 .tabs {
   display: flex;
   gap: 0.25rem;
-  border-bottom: 1px solid var(--stone-200);
+  border-bottom: 1px solid var(--border);
 }
 .tab {
   margin-bottom: -1px;
@@ -546,15 +585,15 @@ textarea.input {
   font: inherit;
   font-size: 0.875rem;
   font-weight: 500;
-  color: var(--stone-500);
+  color: var(--text-muted);
   cursor: pointer;
 }
 .tab:hover {
-  color: var(--stone-800);
+  color: var(--text-strong);
 }
 .tab-active {
   border-bottom-color: var(--ember-500);
-  color: var(--ember-700);
+  color: var(--text-strong);
 }
 
 /* ── Tables ─────────────────────────────────────────────────────────── */
@@ -566,9 +605,9 @@ textarea.input {
   text-align: left;
 }
 .table thead {
-  background: var(--stone-50);
-  border-bottom: 1px solid var(--stone-200);
-  color: var(--stone-500);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
 }
 .table th {
   padding: 0.75rem 1rem;
@@ -579,10 +618,10 @@ textarea.input {
   vertical-align: middle;
 }
 .table tbody tr + tr {
-  border-top: 1px solid var(--stone-100);
+  border-top: 1px solid var(--border);
 }
 .table tbody tr:hover {
-  background: var(--stone-50);
+  background: var(--hover);
 }
 .table .actions {
   text-align: right;
@@ -593,31 +632,29 @@ textarea.input {
 }
 
 .empty-state {
-  border: 1px dashed var(--stone-300);
-  border-radius: var(--radius-xl);
-  background: #fff;
+  border: 1px dashed var(--border-strong);
+  background: var(--surface);
   padding: 2.5rem;
   text-align: center;
-  color: var(--stone-500);
+  color: var(--text-muted);
 }
 
 /* ── Misc ───────────────────────────────────────────────────────────── */
 
 .code-block {
   overflow-x: auto;
-  border-radius: var(--radius-lg);
-  background: var(--stone-900);
+  border: 1px solid var(--border);
+  background: var(--bg);
   padding: 0.75rem 1rem;
   font-size: 0.875rem;
   color: var(--stone-100);
 }
 .kbd {
-  border: 1px solid var(--stone-300);
-  border-radius: 0.25rem;
-  background: var(--stone-100);
+  border: 1px solid rgb(14 165 233 / 0.3);
+  background: rgb(14 165 233 / 0.1);
   padding: 0.125rem 0.375rem;
   font-size: 0.75rem;
-  color: var(--stone-600);
+  color: var(--sky-200);
 }
 
 @keyframes pulse {
@@ -627,8 +664,7 @@ textarea.input {
 }
 .skeleton {
   height: 3.5rem;
-  border-radius: var(--radius-lg);
-  background: var(--stone-200);
+  background: var(--stone-800);
   animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 .skeleton + .skeleton {
@@ -654,14 +690,14 @@ textarea.input {
   fill: var(--ember-300);
 }
 .chart .axis {
-  stroke: var(--stone-200);
+  stroke: var(--border-strong);
 }
 .chart .limit {
-  stroke: var(--red-500);
+  stroke: var(--red-400);
   stroke-dasharray: 4 3;
 }
 .chart text {
-  fill: var(--stone-500);
+  fill: var(--text-muted);
   font-family: var(--font-sans);
   font-size: 10px;
 }
@@ -670,6 +706,9 @@ textarea.input {
   .nav {
     gap: 1rem;
     overflow-x: auto;
+  }
+  .header-main {
+    gap: 1rem;
   }
   .site-header .page {
     flex-wrap: wrap;

@@ -7,24 +7,29 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
     />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0c0a09" />
     <title>Vesta relay admin</title>
     <link rel="stylesheet" href="admin.css" />
   </head>
   <body>
     <header class="site-header">
       <div class="page">
-        <a class="wordmark" href="#/overview">Vesta <span>relay admin</span></a>
-        <nav class="nav" id="nav" hidden>
-          <a class="nav-link" data-section="overview" href="#/overview">Overview</a>
-          <a class="nav-link" data-section="apps" href="#/apps">Apps</a>
-          <a class="nav-link" data-section="channels" href="#/channels">Channels</a>
-          <a class="nav-link" data-section="alerts" href="#/alerts"
-            >Alerts<span class="badge badge-warning nav-badge" id="alertBadge" hidden>0</span></a
-          >
-          <a class="nav-link" data-section="audit" href="#/audit">Audit</a>
-        </nav>
-        <button class="btn btn-ghost btn-sm" id="logoutBtn" hidden>Sign out</button>
+        <div class="header-main">
+          <a class="wordmark" href="#/overview">Vesta <span>relay admin</span></a>
+          <nav class="nav" id="nav" hidden>
+            <a class="nav-link" data-section="overview" href="#/overview">Overview</a>
+            <a class="nav-link" data-section="apps" href="#/apps">Apps</a>
+            <a class="nav-link" data-section="channels" href="#/channels">Channels</a>
+            <a class="nav-link" data-section="alerts" href="#/alerts"
+              >Alerts<span class="badge badge-warning nav-badge" id="alertBadge" hidden>0</span></a
+            >
+            <a class="nav-link" data-section="audit" href="#/audit">Audit</a>
+          </nav>
+        </div>
+        <div class="header-actions">
+          <button class="btn btn-ghost btn-sm" id="logoutBtn" hidden>Sign out</button>
+        </div>
       </div>
     </header>
 
