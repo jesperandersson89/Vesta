@@ -356,7 +356,7 @@ games themselves are not a target, see *Target audience*):
   deploy remains, and proof binds the connection, not each message, so a TLS-terminating
   middlebox could still relay a live session; the federation HTTP and `/admin` surfaces are unchanged;
   `VestaTestClient` does not do the proof.
-- **#33 Per-channel encryption.** ✅ **Done end to end, 2026-10-29: A (relay), B (primitives), C (SDK glue), D (Atrium: per-tier caps, meter, pricing); unreleased.**
+- **#33 Per-channel encryption.** ✅ **Done end to end, 2026-10-29: A (relay), B (primitives), C (SDK glue), D (Atrium: per-tier caps, meter, pricing); released as SDK `0.4.0` / `server-v0.4.0`.** Post-quantum follow-up: #36.
   (Audience decision 2026-10-28, design 2026-10-29.) Today every payload is stored in the clear, so the
   relay operator (and anyone with
   the database, and any *stranger's relay a user fails over to*) can read it; the README's fit table says
@@ -432,7 +432,7 @@ games themselves are not a target, see *Target audience*):
      mode for `ChatRoom.CLI`) + `docs/encryption.md` (new file, indexed) → SDK `0.4.0`; (D) Atrium quota
      / add-on. A and B are independent; C needs both.
 
-  ✅ **Phase A shipped (2026-10-29, unreleased — next `server-v0.4.0` / SDK `0.4.0`).** `CreateChannelMessage.Encrypted`
+  ✅ **Phase A shipped (2026-10-29, released as `server-v0.4.0` / SDK `0.4.0`).** `CreateChannelMessage.Encrypted`
   (`bool?`, omitted when false so old relays see the old wire shape), `RevokeAccessMessage` (`REVOKE_ACCESS`),
   `WelcomeMessage.Features` (`["encrypted-channels"]`, `RelayFeatures` constants), `EncryptedPayload.IsEnvelope`
   (VestaCore, shared by relay and C# SDK), `channels.encrypted` + `apps.max_encrypted_channels` (migration
@@ -512,7 +512,7 @@ games themselves are not a target, see *Target audience*):
   reads two epochs in order; a duplicate create throws `CHANNEL_EXISTS`. TS and Python run the same scenarios plus
   an impostor-grant and an admin-reopen case through an in-test fake relay (`encrypted-channel.test.mjs`,
   `test_encrypted_channel.py`). Totals: Core 247, Client 149, Server 245, TS 163, Py 180. **Still open:** an example
-  app (deferred until SDK `0.4.0` is published, because examples pin the published packages); a `DecryptingReducer`
+  app (was deferred until SDK `0.4.0` was published, because examples pin the published packages; it is now); a `DecryptingReducer`
   convenience wrapper (apps currently wire `OnEvent` to `reducer.Apply` themselves); multi-admin key handoff; the
   admin GUI badge.
 
@@ -520,7 +520,7 @@ games themselves are not a target, see *Target audience*):
   Realtime 100 — via `RelayAppQuotas.MaxEncryptedChannels`, with an "Encrypted channels n / N" meter on the app
   page and a Pricing line; a per-channel paid add-on is deferred with Atrium's other price decisions. **Release
   order:** `server-v0.4.0` (this relay) → Atrium bumps `relayImageTag` → Atrium portal deploy, in that order, because
-  the portal now promises a cap the `0.3.1` relay does not enforce. **Release checklist for 0.4.0 (not done):** bump
+  the portal now promises a cap the `0.3.1` relay does not enforce. **Release checklist for 0.4.0 (done, 2026-10-29):** bump
   the three SDK manifests + `Directory.Build.props`, `check-version.ps1`, tag `v0.4.0` and `server-v0.4.0`, then
   Dependabot bumps the examples; after that, add the encrypted example app and the TS/Py README sections (#13).
 
@@ -718,7 +718,7 @@ games themselves are not a target, see *Target audience*):
 
   **Built (core scope, 2026-12-02).** Decided with the user before building: **SDK first** (Shamir + generic seal in
   all four SDKs with shared vectors, then the app pins the release that has them: **0.5.0**, bumped in the four
-  manifests but **not tagged yet**); **core scope** (one phone per person + recovery phrase, cards, write/send,
+    manifests and **released 2026-12-02**); **core scope** (one phone per person + recovery phrase, cards, write/send,
   scheduled reminder, *k*-of-*n* release, tests); `openAt` minimum **1 minute in every build** and no maximum (the
   `v` field carries the risk); **releases are visible** to recipients ("✓ added their piece"). SDK: `Shamir.split` /
   `combine` (`splitSecret` / `combineShares`, `split_secret` / `combine_shares`) over GF(256) 0x11B, share bytes
@@ -757,7 +757,7 @@ games themselves are not a target, see *Target audience*):
   process restart restoring from the Keystore vault; QR *scanning* with the camera (zxing-android-embedded, never run);
   the design's later bullets (pairing a second phone + inbox-key grants, `VestaAppConfig` + manifest, `.vcapsule`
   export, a Python opener script, offline QR open, retraction, photos); `examples.yml` builds the app only once 0.5.0
-  is on Maven Central (it pins 0.5.0), so a PR touching `examples/timecapsule-android` is red until the release.
+    is on Maven Central (it pins 0.5.0); it has been since the 2026-12-02 release, so that gate no longer applies.
 
   blocked since API 28) refuse plain `ws://` to public hosts, so a mobile app needs a **`wss://`** relay —
   which every real relay already is: the relay image does not terminate TLS by design, the operator's
@@ -769,6 +769,38 @@ games themselves are not a target, see *Target audience*):
   and a secure key store for #33), and no Swift/Kotlin SDK. Tracked under *Deferred*. **Update (#34):** a native
   Kotlin/Android SDK now exists (`clients/vesta-client-android`, Keystore-wrapped key store included); Swift/iOS
   and the RN/Capacitor/MAUI validations stay under *Deferred*.
+
+- **#36 Post-quantum readiness (2026-12-07, analysis only, nothing built).** Triggered by an external review of
+  the crypto surface. Findings, checked against the code:
+  1. **Exposure.** Vesta uses no RSA. Everything asymmetric is elliptic-curve: Ed25519 (event signatures, HELLO
+     proof) and X25519 (channel-key sealing in `ChannelCrypto`, the generic `Sealing` box). A large quantum computer
+     (Shor) breaks both; AES-256-GCM, HKDF-SHA256, Argon2id and Shamir are not meaningfully affected (Shamir is
+     information-theoretic). There is no ML-KEM / ML-DSA anywhere.
+  2. **The real risk is harvest-now-decrypt-later on key sealing.** Sealed `vesta.channel-key` events are ordinary
+     events that the relay stores (and a stranger's relay after failover sees). Whoever keeps them can unseal every
+     epoch key once X25519 falls and read all ciphertext recorded under it. Signatures are the lesser problem: a
+     forgery needs the quantum computer *at attack time*, and signing keys can be rotated going forward. Same for the
+     Time Capsule (#35) boxes, which are meant to last ten years.
+  3. **Wire format has no algorithm field.** `EncryptedPayload` carries `enc: 1`, but `SealedChannelKey`
+     (`epoch, epk, n, ct`) and the `Sealing` box have only the HKDF label (`…-v1`) as a version, which is domain
+     separation, not negotiation. These formats shipped in `0.4.0` / `0.5.0`, so any change must be **additive**: a
+     new optional field that old clients reject cleanly, never a changed meaning for the old bytes.
+  4. **Plan if/when built (not scheduled).** (a) Hybrid sealing, X25519 ‖ ML-KEM-768, secret = HKDF over both shared
+     secrets, so an attacker must break both; new optional `alg` on sealed keys, advertised in the key request
+     (`vesta.channel-key-request` gains the ML-KEM public key). (b) Hybrid Ed25519 + ML-DSA signatures later, as an
+     additive `signature2` that is excluded from the signing input like `signature`; less urgent. (c) All four SDKs
+     with shared vectors, as always (#33's rule). **Blocker to check first:** vetted ML-KEM in every runtime:
+     .NET 10 has it (needs OS / OpenSSL support),      TS, Python and Kotlin would each need a dependency.
+  5. **Rejected:** waiting for a published break (harvest-now-decrypt-later means the damage precedes the news);
+     replacing X25519 outright with ML-KEM (immature compared with the hybrid; a flaw in either would break us);
+     per-message ratchets (still out of scope, see #33).
+  6. **An unverified claim is not a trigger.** The review cited a 5 December joint statement from two AI labs about
+     weaknesses in unnamed cryptography. It could not be verified and names no algorithm; this entry rests on the
+     long-standing quantum argument alone. Re-evaluate if a named primitive is affected.
+  7. **Not ours:** TLS to relays (`wss://`) is the operator's / platform's certificate (Atrium: Azure); it protects
+     the pipe, not the end-to-end payloads.      **Still open:** the whole of 4, and whether the docs should go further than the
+          *Quantum computers* section in `docs/encryption.md` (which states the risk but does not advise against
+          encrypted channels for multi-decade secrets).
 
 **Deferred:** device-group phases 2–6; relay Layer C (re-seed empty relay from client logs);
 admin scoped keys (read-only vs full), client-side importer for the export format; **mobile SDK
@@ -980,8 +1012,8 @@ tiles that work offline without Google Maps (osmdroid / MapLibre + OSM)?
   `clients/vesta-client-ts/package.json`, `clients/vesta-client-py/vesta_client/__init__.py`
   (`pyproject.toml` reads it dynamically), `clients/vesta-client-android/gradle.properties` (`VERSION_NAME`).
   Also bump the `implementation("…:vesta-client:X.Y.Z")` snippets in the root `README.md` and the Android README.
-  Current: **0.4.3** published; **0.5.0 is bumped in the manifests but not tagged** (adds `Shamir` + `Sealing` in all
-  four SDKs for #35; `examples/timecapsule-android` pins it, so tag it before merging that example). Before that:
+  Current: **0.5.0** published (tagged 2026-12-02; NuGet, npm, PyPI, Maven Central and the GitHub release all
+  succeeded; adds `Shamir` + `Sealing` in all four SDKs for #35, which `examples/timecapsule-android` pins). Before that:
   (0.4.1 was the first release with the Android SDK; 0.4.2 fixed Android `recoverIdentity`, which always threw in 0.4.1; **0.4.3 fixes `AndroidKeystoreFileCipher`, which always threw "Caller-provided IV not permitted" on a real Keystore in 0.4.1/0.4.2**; C#/TS/Python code is unchanged since **0.4.0**, which had encrypted channels, `REVOKE_ACCESS`,
   `WELCOME.features`; relay image `server-v0.4.0` carries the same feature set and the `AddEncryptedChannels` migration).
 - Bump all four → `powershell -File .github/scripts/check-version.ps1 -Tag vX.Y.Z` →
@@ -1181,6 +1213,10 @@ change (table in `.github/copilot-instructions.md`). Stop and ask on environment
   No logo mark: Atrium's square mark is Atrium's brand and this repo must not reference it. The sample for
   checking it by eye is a relay with `UseInMemoryStore=true` and a throwaway `Admin__BootstrapPublicKeys__0`.
   Tests are unaffected (static assets only).
+- `build.yml` skips pushes and PRs that touch only `docs/**` or `*.md` (`paths-ignore`, 2026-12-07), so a docs-only
+  change runs no CI and no `:sha-<short>` relay image is pushed for it. If a Markdown file ever becomes a build input
+  (the packed `src/*/README.md` already is, but only for `release.yml`), remove it from the ignore list. No branch
+  protection or ruleset requires these checks; adding a required check would make a skipped run block the merge.
 - After a release, NuGet/npm indexing lags minutes: `dotnet restore --no-cache`; an
   `examples.yml` run right after may fail `ETARGET` — re-dispatch.
 - `docker-compose.yml` is dev-only (open mode, host port 5150). Operator keypair:

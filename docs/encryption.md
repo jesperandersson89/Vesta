@@ -4,7 +4,7 @@ An **encrypted channel** is a private channel whose payloads the relay cannot re
 
 Use it for: a household's shared notes, a club committee's minutes, a support group's chat, anything you would not want a relay operator (including a managed one) to be able to read. Do **not** use it for presence or a public noticeboard: encryption costs a key handshake per member and makes payloads opaque to every tool, and the operator may [count and price](server-configuration.md#app-quotas--rate-limits) encrypted channels.
 
-> **Status.** Relay, crypto primitives and the SDK glue described here are built in all four SDKs (C#, TypeScript, Python, Kotlin/Android). Byte-compatible across languages. Not yet released: ships with `server-v0.4.0` / SDK `0.4.0`. Not in this version: forward secrecy (a removed member keeps what it already received), multi-admin key management, and an example app.
+> **Status.** Relay, crypto primitives and the SDK glue described here are built in all four SDKs (C#, TypeScript, Python, Kotlin/Android). Byte-compatible across languages. Released since SDK `0.4.0` / `server-v0.4.0`. Not in this version: post-quantum protection of key distribution (see [Quantum computers](#quantum-computers)), forward secrecy (a removed member keeps what it already received), multi-admin key management, and an example app.
 
 ## The model in one paragraph
 
@@ -89,6 +89,10 @@ Rotate on its own whenever a key may have leaked. Rotation is cheap: one `vesta.
 | sees `eventType` and the author                                            | metadata leaks: who wrote how many events of which type, and when. Use one opaque type if that matters |
 
 Key material lives on the device in the key store you choose (SQLite file by default on .NET). Protect that file like any other secret; on mobile, back the store interface with Keychain / Keystore.
+
+## Quantum computers
+
+Message payloads (AES-256-GCM) and key derivation (HKDF-SHA256) are not meaningfully weakened by quantum computers. The **key distribution is**: channel keys are sealed with X25519, and a large quantum computer would break X25519 (and Ed25519 signatures). Anyone who recorded a channel's `vesta.channel-key` events, for example an operator or a network observer, could open the sealed keys later and then read everything recorded under them. This "harvest now, decrypt later" risk applies to data that must stay confidential for many years. No quantum computer capable of this exists today, and there is no post-quantum (ML-KEM / ML-DSA) option in this version. The plan is tracked in `PLANNING.md` #36.
 
 ## Wire details
 

@@ -146,7 +146,7 @@ Admin is a role within a private or broadcast channel — only admins can `GRANT
 
 ## Encrypted channels
 
-> **Status: built end to end (relay phase A, crypto primitives phase B, SDK key distribution phase C) in all three SDKs; unreleased until `server-v0.4.0` / SDK `0.4.0`.** User-facing guide: [encryption.md](encryption.md). Full design and byte formats: `PLANNING.md` #33.
+> **Status: built end to end (relay phase A, crypto primitives phase B, SDK key distribution phase C) in all SDKs; released in `server-v0.4.0` / SDK `0.4.0`.** User-facing guide: [encryption.md](encryption.md). Full design and byte formats: `PLANNING.md` #33.
 
 A channel created with `CREATE_CHANNEL { encrypted: true }` is **end-to-end encrypted**: the relay never holds a key and cannot read payloads. What the relay *does* enforce:
 
