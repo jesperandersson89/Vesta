@@ -92,11 +92,31 @@ Key material lives on the device in the key store you choose (SQLite file by def
 
 ## Quantum computers
 
-Message payloads (AES-256-GCM) and key derivation (HKDF-SHA256) are not meaningfully weakened by quantum computers. The **key distribution is**: channel keys are sealed with X25519, and a large quantum computer would break X25519 (and Ed25519 signatures). Anyone who recorded a channel's `vesta.channel-key` events, for example an operator or a network observer, could open the sealed keys later and then read everything recorded under them. This "harvest now, decrypt later" risk applies to data that must stay confidential for many years. No quantum computer capable of this exists today, and there is no post-quantum (ML-KEM / ML-DSA) option in this version. The plan is tracked in `PLANNING.md` #36.
+Message payloads (AES-256-GCM) and key derivation (HKDF-SHA256) are not meaningfully weakened by quantum computers. The **key distribution is**: channel keys are sealed with X25519, and a large quantum computer would break X25519 (and Ed25519 signatures). Anyone who recorded a channel's `vesta.channel-key` events, for example an operator or a network observer, could open the sealed keys later and then read everything recorded under them. This "harvest now, decrypt later" risk applies to data that must stay confidential for many years. No quantum computer capable of this exists today, and there is no post-quantum (ML-KEM / ML-DSA) option in this version. A hybrid X25519 + ML-KEM sealing format would be an additive change, but it is not scheduled.
 
 ## Wire details
 
-For the exact byte formats (X25519 derivation from the Ed25519 seed, AES-256-GCM with the channel id, event id and type as associated data, ECIES-style sealing) see `PLANNING.md` #33, phase B. The primitives are exposed as `ChannelCrypto` / `channel-crypto.ts` / `channel_crypto.py`, with shared test vectors, for apps that need to build something the glue does not cover.
+The primitives are exposed as `ChannelCrypto` / `channel-crypto.ts` / `channel_crypto.py`, with shared test vectors, for apps that need to build something the glue does not cover. All four SDKs produce identical bytes. The exact formats:
+
+**X25519 key pair.** The private scalar is `HKDF-SHA256(ikm = Ed25519 seed, salt = "", info = "vesta-x25519-v1", length = 32)`. It is derived rather than converted from the Ed25519 key because the conversion is not available in every runtime. The public key is the X25519 public key of that scalar.
+
+**Payload encryption.** The plaintext is the RFC 8785 canonical JSON of the app payload (a top-level scalar or array uses its raw JSON text, which is already canonical). The cipher is AES-256-GCM with the 32-byte epoch key and a random 12-byte nonce. The associated data is the UTF-8 string
+
+```
+vesta-enc-v1\n{channelId}\n{eventId}\n{eventType}
+```
+
+with the event id in lower case, so a ciphertext cannot be moved to another channel, event or type. The result (ciphertext followed by the 16-byte tag) goes into the envelope `{ "enc": 1, "kid": <epoch>, "n": <nonce>, "ct": <ciphertext> }`, with `n` and `ct` base64url encoded.
+
+**Key sealing.** To seal a channel key for a member, generate an ephemeral X25519 key pair (`epk`), compute the raw shared secret with the member's X25519 public key, and derive the wrapping key with `HKDF-SHA256(ikm = shared secret, salt = epk || recipientPublicKey, info = "vesta-channel-key-seal-v1", length = 32)`. Encrypt the 32-byte channel key with AES-256-GCM and a random nonce, using the associated data
+
+```
+vesta-channel-key-v1\n{channelId}\n{epoch}\n{recipientClientId}
+```
+
+The sealed key is `{ "epoch", "epk", "n", "ct" }` (base64url fields, a 48-byte `ct`). It is what a `vesta.channel-key` event carries for each epoch.
+
+**Test vectors.** The vectors use identity seeds `0x00..0x1f` and `0x20..0x3f`, a channel key of `0x42` repeated 32 times, fixed nonces and an ephemeral key of `0x07` repeated 32 times. They were generated with Python's `cryptography` package and live in `ChannelCryptoTests.cs`, `channel-crypto.test.mjs`, `test_channel_crypto.py` and the Kotlin tests.
 
 ## Building blocks for your own schemes
 
