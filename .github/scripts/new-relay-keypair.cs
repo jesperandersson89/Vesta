@@ -15,8 +15,7 @@
 
 #:project ../../src/VestaCore/VestaCore.csproj
 
-using VestaCore.Identity;
-using VestaCore.Utilities;
+using Vesta;
 
 using VestaIdentity identity = VestaIdentity.Generate();
 

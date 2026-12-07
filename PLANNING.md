@@ -1044,6 +1044,9 @@ change (table in `.github/copilot-instructions.md`). Stop and ask on environment
 
 ## Quirks & gotchas
 
+- `.github/scripts/new-relay-keypair.cs` is a file-based app referencing `VestaCore`; it broke silently when the
+  types moved to `namespace Vesta` (nothing builds it in CI). Fixed 2026-12-07 (`using Vesta;`); re-run it once
+  after any VestaCore namespace change.
 - Shell is **Windows PowerShell 5.1**: chain with `;` not `&&`; `pwsh` is not installed — use
   `powershell -File` for the `.ps1` scripts.
 - Python dev interpreter: `.venv` at the repo root (`.venv\Scripts\python.exe`; the Store `python` on PATH
