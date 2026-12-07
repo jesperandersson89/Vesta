@@ -16,26 +16,26 @@ client                            server
   │             (serverId,         │
   │              channels[])       │
   │                                 │
-  │◀───────── EVENTS_BATCH (×N) ──│  ← catch-up since lastSequences (paged, see below)
+  │◀───────── EVENTS_BATCH (xN) ──│  <- catch-up since lastSequences (paged, see below)
   │                                 │
   │── PUBLISH ────────────────────▶│
   │       (channelId, event)       │
   │                                 │
   │◀────────────────────── ACK ───│  (channelId, eventId, sequence)
   │                                 │
-  │◀──────────────────── EVENT ───│  ← real-time broadcast to subscribers
+  │◀──────────────────── EVENT ───│  <- real-time broadcast to subscribers
 ```
 
 A client may subscribe to additional channels mid-session (`SUBSCRIBE`), request historical data (`FETCH`), or create new channels (`CREATE_CHANNEL`).
 
 Catch-up (after `HELLO` or `SUBSCRIBE { fromSequence }`) arrives as one or more `EVENTS_BATCH` frames per channel, each holding at most the relay's `Protocol:MaxFetchLimit` events (default 1000), in ascending sequence order; a shorter-than-full batch is the last one. `FETCH` limits are clamped to the same value, so clients paging manually should continue from `lastSequence + 1`. Because the clamp is relay configuration the client cannot see, a short `FETCH` page does not prove the end of the channel: the SDKs' paging helpers (`FetchAllAsync` / `fetchAll` / `fetch_all`) keep requesting until the relay returns an empty page. Rejections of a `FETCH` (`ACCESS_DENIED`, `CHANNEL_DELETED`, `INVALID_CHANNEL`, `UNKNOWN_APP`, `APP_NOT_ALLOWED`) carry the `channelId` so a client can tell which request failed.
 
-## Client → Server messages
+## Client to server messages
 
 | `type`          | Record                 | Purpose                                                                                                                                                                                                                                                                                                                                      |
 | ---------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `HELLO`          | `HelloMessage`         | Handshake. Declares `clientId`, channels to resume, last-seen sequence per channel, optional Ed25519 public key.                                                                                                                                                                                                                             |
-| `PUBLISH`        | `PublishMessage`       | Append an event to a channel. Server validates, assigns sequence, broadcasts. Idempotent on `event.id`: re-publishing an event the server has already stored returns the original `ACK` (same `sequence`) and does **not** allocate a new slot — clients can safely retry after a dropped `ACK`.                                             |
+| `PUBLISH`        | `PublishMessage`       | Append an event to a channel. Server validates, assigns sequence, broadcasts. Idempotent on `event.id`: re-publishing an event the server has already stored returns the original `ACK` (same `sequence`) and does **not** allocate a new slot, so clients can safely retry after a dropped `ACK`.                                             |
 | `SUBSCRIBE`      | `SubscribeMessage`     | Subscribe to a channel, optionally resuming from `fromSequence`.                                                                                                                                                                                                                                                                             |
 | `PROVE`          | `ProveMessage`         | Answer to a `CHALLENGE`: Ed25519 signature over the nonce, proving the client holds the key behind its `clientId`. See [HELLO key-possession proof](#hello-key-possession-proof). |
 | `UNSUBSCRIBE`    | `UnsubscribeMessage`   | Stop receiving real-time events for a channel.                                                                                                                                                                                                                                                                                               |
@@ -46,7 +46,7 @@ Catch-up (after `HELLO` or `SUBSCRIBE { fromSequence }`) arrives as one or more 
 | `REGISTER_APP`   | `RegisterAppMessage`   | Register an app namespace (`appId`, optional `discoverable`). Connecting client becomes the app owner. `discoverable` opts the app into [server-to-server discovery](#server-to-server-discovery-federation). See [server-configuration.md](server-configuration.md#app-registration).                                                                                                                                                                                       |
 | `DELETE_CHANNEL` | `DeleteChannelMessage` | **Server admin only.** Soft-delete a channel: stamps a deletion tombstone. Existing events are retained for a future hard-delete sweep; further `PUBLISH` / `SUBSCRIBE` / `FETCH` / `CREATE_CHANNEL` for that channel are rejected with `CHANNEL_DELETED`. Idempotent. See [server-configuration.md](server-configuration.md#server-admins). |
 
-## Server → Client messages
+## Server to client messages
 
 | `type`        | Record               | Purpose                                                                                                                                                                                                                                                        |
 | -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -61,12 +61,12 @@ Catch-up (after `HELLO` or `SUBSCRIBE { fromSequence }`) arrives as one or more 
 
 When the relay limits an app (managed quotas on Atrium, or `AppQuotas` on a self-hosted server), the publish is rejected with an `ERROR` frame carrying the offending `eventId` / `channelId`. All three SDKs interpret these codes (`VestaErrorCodes.Classify` in C#, `classifyErrorCode` in TS, `classify_error_code` in Python) and:
 
-- raise a typed limit signal — `OnLimited(VestaLimitNotice)` in C#, the `limited` event in TS, `on_limited(VestaLimitNotice)` in Python — distinct from the raw error callback, so apps can back off, surface UI, or prompt an upgrade without string-matching codes;
+- raise a typed limit signal (`OnLimited(VestaLimitNotice)` in C#, the `limited` event in TS, `on_limited(VestaLimitNotice)` in Python), distinct from the raw error callback, so apps can back off, surface UI, or prompt an upgrade without string-matching codes;
 - **dead-letter** the offending outbox entry for non-transient codes (`QUOTA_EXCEEDED`, `MESSAGE_QUOTA_EXCEEDED`, `UNKNOWN_APP`, `ACCESS_DENIED`, `APP_NOT_ALLOWED`) so a doomed offline event is never re-sent on every reconnect. Transient limits (`RATE_LIMITED`, `APP_PAUSED`) are left in the outbox to retry later. `CONNECTION_LIMITED` surfaces via `OnLimited` but dead-letters nothing.
 
 The TypeScript and Python `ErrorMessage` types carry the same optional `eventId` / `channelId` fields, and both clients now ship the same classification + dead-letter behavior as C#.
 
-`ENCRYPTION_REQUIRED` (a plaintext publish to an [encrypted channel](#encrypted-channels)) is classified like the other protocol errors (`INVALID_SIGNATURE`, `CHANNEL_DELETED`, …): not a limit, but event-fatal, so the outbox entry is dead-lettered.
+`ENCRYPTION_REQUIRED` (a plaintext publish to an [encrypted channel](#encrypted-channels)) is classified like the other protocol errors (`INVALID_SIGNATURE`, `CHANNEL_DELETED`, ...): not a limit, but event-fatal, so the outbox entry is dead-lettered.
 
 ## Relay features
 
@@ -92,7 +92,7 @@ All messages use System.Text.Json polymorphic serialization with `type` as the d
 }
 ```
 
-The TypeScript and Python clients produce the same wire format — see their respective `connection.ts` / `connection.py` for the encoder/decoder.
+The TypeScript and Python clients produce the same wire format; see their respective `connection.ts` / `connection.py` for the encoder/decoder.
 
 ## HELLO key-possession proof
 
@@ -106,10 +106,10 @@ client                              server
   │◀──────────────────────────────── WELCOME ─────│
 ```
 
-- **Signed bytes:** the UTF-8 encoding of `vesta-hello-v1\n{nonce}\n{clientId}` (nonce exactly as received). `signature` is the base64url Ed25519 signature. Reference: [HelloProof.cs](../src/VestaCore/Identity/HelloProof.cs); `signHelloProof` (TS) and `sign_hello_proof` (Python). Test vector — seed `32 × 0x00`, clientId `E545QOZLVJFyIIjZoNdBYo`, nonce `bm9uY2Utdm9uY2Utdm9uY2U` → signature `9hGCvE4icwU-17knAeGGHxw0xvyqpm38vbgrC0z8ZREQWCtRk9UoPGNP_o0bp0-ABGhIXJAY5rrDsblaYih_DQ`.
-- **No identity is established until the proof passes.** A wrong signature gets `PROOF_INVALID`, a late one `PROOF_EXPIRED`, a `PROVE` with no pending `HELLO` (including a replay) `UNEXPECTED_PROOF`; the connection then has no client id.
-- **Compatibility:** relays only challenge clients that set `proofSupported`, and clients that receive `WELCOME` straight away (older relays ignore the unknown field) simply continue. A client without a key never sets the flag.
-- **`Protocol:RequireHelloProof`** makes it mandatory: other clients get `PROOF_REQUIRED`, and nothing but `HELLO`/`PROVE` is accepted until the proof succeeds. Server admin status and `MaxConnectionsPerClientId` only ever apply to proven connections.
+- The signed bytes are the UTF-8 encoding of `vesta-hello-v1\n{nonce}\n{clientId}` (nonce exactly as received). `signature` is the base64url Ed25519 signature. Reference: [HelloProof.cs](../src/VestaCore/Identity/HelloProof.cs); `signHelloProof` (TS) and `sign_hello_proof` (Python). Test vector: seed 32 bytes of `0x00`, clientId `E545QOZLVJFyIIjZoNdBYo`, nonce `bm9uY2Utdm9uY2Utdm9uY2U`, giving signature `9hGCvE4icwU-17knAeGGHxw0xvyqpm38vbgrC0z8ZREQWCtRk9UoPGNP_o0bp0-ABGhIXJAY5rrDsblaYih_DQ`.
+- No identity is established until the proof passes. A wrong signature gets `PROOF_INVALID`, a late one `PROOF_EXPIRED`, a `PROVE` with no pending `HELLO` (including a replay) `UNEXPECTED_PROOF`; the connection then has no client id.
+- Relays only challenge clients that set `proofSupported`, and clients that receive `WELCOME` straight away (older relays ignore the unknown field) simply continue. A client without a key never sets the flag.
+- `Protocol:RequireHelloProof` makes it mandatory: other clients get `PROOF_REQUIRED`, and nothing but `HELLO`/`PROVE` is accepted until the proof succeeds. Server admin status and `MaxConnectionsPerClientId` only ever apply to proven connections.
 
 ## Channel IDs
 
@@ -142,7 +142,7 @@ A `broadcast` channel is the building block for "one trusted writer, everyone re
 
 The app owner is the only identity that may publish to `{appId}/vesta/relays` (the relay manifest channel) on a registered app; everyone can still read it. Unregistered apps keep the channel open.
 
-Admin is a role within a private or broadcast channel — only admins can `GRANT_ACCESS` and `REVOKE_ACCESS`.
+Admin is a role within a private or broadcast channel, and only admins can `GRANT_ACCESS` and `REVOKE_ACCESS`.
 
 ## Encrypted channels
 
@@ -150,16 +150,16 @@ Admin is a role within a private or broadcast channel — only admins can `GRANT
 
 A channel created with `CREATE_CHANNEL { encrypted: true }` is **end-to-end encrypted**: the relay never holds a key and cannot read payloads. What the relay *does* enforce:
 
-- **Must be `private`.** Keys are distributed by membership, so `public` or `broadcast` + `encrypted` is rejected with `INVALID_CHANNEL`. Encrypted channels are never created implicitly.
-- **Envelope shape on `PUBLISH`.** Every event whose `eventType` is not `vesta.*` must have exactly this payload, or the relay answers `ERROR { code: "ENCRYPTION_REQUIRED", eventId, channelId }`:
+- It must be `private`. Keys are distributed by membership, so `public` or `broadcast` + `encrypted` is rejected with `INVALID_CHANNEL`. Encrypted channels are never created implicitly.
+- Envelope shape on `PUBLISH`. Every event whose `eventType` is not `vesta.*` must have exactly this payload, or the relay answers `ERROR { code: "ENCRYPTION_REQUIRED", eventId, channelId }`:
 
   ```json
   { "enc": 1, "kid": 3, "n": "<base64url, 12 bytes>", "ct": "<base64url>" }
   ```
 
   `enc` is the envelope version, `kid` the key epoch (non-negative integer), `n` the AES-256-GCM nonce and `ct` the ciphertext + tag. The relay checks the *shape* only (it cannot verify ciphertext); this is a guard against a misconfigured client leaking plaintext, not a security boundary. `vesta.*` control events (key distribution) are exempt and stay in the clear. The canonical check is [`EncryptedPayload.IsEnvelope`](../src/VestaCore/Events/EncryptedPayload.cs).
-- **Everything else is unchanged.** `sequence`, `replace`, `volatile`, `metadata.ttlSeconds`, idempotency on `id`, ACL and signature verification all operate on cleartext fields; the Ed25519 signature covers the envelope. `eventType` stays in the clear.
-- **Quota.** `max_encrypted_channels` (see [server-configuration.md](server-configuration.md#app-quotas--rate-limits)) caps how many a registered app may own; the admin API reports `encrypted` per channel and `encryptedChannels` per app, so an operator can count and price them.
+- Everything else is unchanged. `sequence`, `replace`, `volatile`, `metadata.ttlSeconds`, idempotency on `id`, ACL and signature verification all operate on cleartext fields; the Ed25519 signature covers the envelope. `eventType` stays in the clear.
+- Quota: `max_encrypted_channels` (see [server-configuration.md](server-configuration.md#app-quotas--rate-limits)) caps how many a registered app may own; the admin API reports `encrypted` per channel and `encryptedChannels` per app, so an operator can count and price them.
 
 Only create an encrypted channel on a relay that advertises `encrypted-channels` in [`WELCOME.features`](#relay-features). `REVOKE_ACCESS` exists so that an admin can remove a member and then rotate the channel key.
 
@@ -171,15 +171,15 @@ its developer) going away.
 
 Candidate order (highest priority first):
 
-1. **User local override** — a relay the end-user pins client-side. The ownership escape hatch; always wins.
-2. **Owner-signed manifest relays** — primary relays (by `priority`) then any active pre-signed escape fallbacks.
-3. **App compiled-in defaults** — the relay(s) the developer shipped in `VestaAppConfig.defaultRelays`.
+1. A relay the end-user pins client-side (the user local override). This is the ownership escape hatch and always wins.
+2. Owner-signed manifest relays: primary relays (by `priority`) then any active pre-signed escape fallbacks.
+3. App compiled-in defaults: the relay(s) the developer shipped in `VestaAppConfig.defaultRelays`.
 
-The manifest is an ordinary signed event, so the relay stays a pure relay — no server changes:
+The manifest is an ordinary signed event, so the relay stays a pure relay and needs no server changes:
 
-- **Channel:** `{appId}/vesta/relays` (a normal app channel; it does _not_ start with the reserved `vesta/` prefix).
-- **Event type:** `vesta.relay-manifest`
-- **Payload:**
+- Channel: `{appId}/vesta/relays` (a normal app channel; it does _not_ start with the reserved `vesta/` prefix).
+- Event type: `vesta.relay-manifest`
+- Payload:
 
   ```jsonc
   {
@@ -204,7 +204,7 @@ lets the owner publish a new manifest to migrate the swarm to fresh relays while
 malicious relay trying to hijack the app's clients. Each client also keeps a personal override
 that takes precedence locally regardless of the manifest.
 
-**SDK behaviour (C#):** this is on by default — it is not something an app has to build. A
+**SDK behaviour (C#):** this is on by default, so an app does not have to build it. A
 `VestaConnection` **requires** a `VestaAppConfig` and automatically manages a `RelayDirectory`
 (file-backed under `~/.vesta/relays/`), so it auto-subscribes to the manifest channel, verifies
 and adopts newer manifests (anti-rollback), and fails over across the resolved candidates with no
@@ -217,7 +217,7 @@ TypeScript and Python clients ship the same primitives but still attach the dire
 
 Relay manifests cover the **planned** migration: the owner pre-lists relays and signs them. But
 if a relay dies and the owner never published a fresh manifest, a client's candidate list can run
-dry. Federation is the **recovery** path — relays optionally gossip signed self-descriptions to
+dry. Federation is the **recovery** path: relays optionally gossip signed self-descriptions to
 each other, so a client reaching any one relay in the mesh can ask "who *else* hosts this app?"
 **without a central hub.**
 
@@ -229,8 +229,8 @@ enabled per relay via `Discovery:Enabled` (see
 
 A relay only advertises an app when **both** parties agree:
 
-1. **The relay operator** turns on `Discovery:Enabled`.
-2. **The app owner** sets the per-app `discoverable` flag — either at registration
+1. The relay operator turns on `Discovery:Enabled`.
+2. The app owner sets the per-app `discoverable` flag, either at registration
    (`REGISTER_APP { appId, discoverable: true }`) or later via the admin API
    (`PATCH /admin/apps/{id}/discoverable`). This is a relay-side metadata flag, **not** parsed
    from any event payload, so the relay still never interprets app data.
@@ -280,19 +280,19 @@ and from relays it has already learned about, verifies each descriptor's signatu
 ones, and merges the rest (last-write-wins by `issuedAt`, capped at `Discovery:MaxPeers`). This
 Matrix-style pull mesh converges without any relay being authoritative.
 
-### Trust model — discovered relays are show-only
+### Trust model: discovered relays are show-only
 
-A signed descriptor proves the relay **authored** it and that it **claims** to host an app — it
+A signed descriptor proves the relay **authored** it and that it **claims** to host an app. It
 cannot prove the relay actually carries the app's data, and a relay can lie about its `apps`. So
 discovery is deliberately **show-only**:
 
 - The client (`FederationClient.DiscoverRelaysForAppAsync` / `ListAllRelaysAsync` in C#;
   `discoverRelaysForApp` / `listAllRelays` in TS; `discover_relays_for_app` / `list_all_relays` in
-  Python — all three SDKs ship a `FederationClient`) verifies every descriptor signature **and**
+  Python; all three SDKs ship a `FederationClient`) verifies every descriptor signature **and**
   cross-checks each advertised `ownerClientId` against the app's compiled-in trust anchor
   (`deriveClientId(VestaAppConfig.ownerPublicKey)`), dropping relays that advertise the app under
   a different owner.
-- Surviving relays are returned as **unverified candidates**. They are **never auto-adopted** —
+- Surviving relays are returned as **unverified candidates**. They are **never auto-adopted**:
   owner-signed manifest relays remain the only automatic failover tier. The user adopts a
   discovered relay manually via the existing relay-override escape hatch
   (`SetUserRelayOverrideAsync` in C#, `setUserRelayOverride` in TS, `set_user_relay_override` in
@@ -301,6 +301,6 @@ discovery is deliberately **show-only**:
 
 ## See also
 
-- [events.md](events.md) — the `VestaEvent` carried in `PUBLISH` / `EVENT` / `EVENTS_BATCH`
-- [server-configuration.md](server-configuration.md) — signature verification, ACL enforcement, TTL cleanup
-- [src/VestaCore/Protocol/](../src/VestaCore/Protocol/) — the C# message types are the source of truth
+- [events.md](events.md): the `VestaEvent` carried in `PUBLISH` / `EVENT` / `EVENTS_BATCH`
+- [server-configuration.md](server-configuration.md): signature verification, ACL enforcement, TTL cleanup
+- [src/VestaCore/Protocol/](../src/VestaCore/Protocol/): the C# message types are the source of truth

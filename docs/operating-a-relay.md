@@ -1,8 +1,8 @@
 # Operating a relay
 
-> **Who is this for? Relay operators only — probably not you.**
+> **Who is this for? Relay operators only, probably not you.**
 >
-> If you are **building an app** with Vesta, you do **not** deploy a relay. You install a client SDK and point it at a relay URL that *someone else operates* — for example an Atrium managed endpoint. While developing, you can run a throwaway local relay with `docker compose up` (see [Local development relay](#local-development-relay)); that is a dev tool, not a hosting recipe.
+> If you are **building an app** with Vesta, you do **not** deploy a relay. You install a client SDK and point it at a relay URL that *someone else operates*, for example an Atrium managed endpoint. While developing, you can run a throwaway local relay with `docker compose up` (see [Local development relay](#local-development-relay)); that is a dev tool, not a hosting recipe.
 >
 > This page is for the rare case where you are the **operator**: a company, community, or service that runs a relay *for other people's apps to connect to* and takes on uptime, backups, TLS, quotas, and abuse handling. If that isn't you, stop here and go to the [README](../README.md).
 
@@ -13,7 +13,7 @@
 | **App developer** (almost everyone) | Build an app, give it an identity, connect to a relay URL | A client SDK (`VestaProtocol.Client`, `vesta-client`) and **a relay URL from an operator** |
 | **Relay operator** (rare) | Run `VestaServer` for others to connect to | The `ghcr.io/<owner>/vesta-server` image and this page |
 
-Connecting to a managed relay and to one you run yourself is the same act — a WebSocket URL plus your Ed25519 identity — so you can switch later without changing app code.
+Connecting to a managed relay and to one you run yourself is the same act (a WebSocket URL plus your Ed25519 identity), so you can switch later without changing app code.
 
 ## Local development relay
 
@@ -65,19 +65,19 @@ The admin GUI is served at `/admin/` and the admin API under `/admin/*`; both ca
 
 ## Deploying
 
-Bring your own platform. The requirements are: run the container, provide PostgreSQL 16+, terminate TLS in front of it, and **forward WebSocket upgrades** on `/ws`. Do not scale beyond one instance yet — rate-limit buckets and admin tokens are in-process.
+Bring your own platform. The requirements are: run the container, provide PostgreSQL 16+, terminate TLS in front of it, and **forward WebSocket upgrades** on `/ws`. Do not scale beyond one instance yet, because rate-limit buckets and admin tokens are in-process.
 
 ### TLS
 
-The relay speaks plain HTTP/WebSocket on 8080 and never holds a certificate. Put it behind something that does — Caddy or nginx with Let's Encrypt, a cloud platform's ingress (App Service, Fly, Cloud Run), or a CDN — and hand app developers the resulting **`wss://`** URL. This is not optional for real users:
+The relay speaks plain HTTP/WebSocket on 8080 and never holds a certificate. Put it behind something that does, such as Caddy or nginx with Let's Encrypt, a cloud platform's ingress (App Service, Fly, Cloud Run) or a CDN. Then hand app developers the resulting **`wss://`** URL. This is not optional for real users:
 
-- **Mobile apps require it.** iOS (App Transport Security) and Android (cleartext traffic blocked since API 28) refuse plain `ws://` to public hosts. A relay that only offers `ws://` cannot be used from a phone.
+- Mobile apps require it. iOS (App Transport Security) and Android (cleartext traffic blocked since API 28) refuse plain `ws://` to public hosts. A relay that only offers `ws://` cannot be used from a phone.
 - TLS protects the connection, **not the stored data**. Payloads on ordinary channels are stored as sent and are readable by you, the operator. [Encrypted channels](encryption.md) are the exception: the relay stores ciphertext only. Tell developers not to put secrets in events on ordinary channels.
 
 Health endpoints for orchestrators:
 
-- `GET /health` — liveness (process is up).
-- `GET /health/ready` — readiness (storage reachable).
+- `GET /health` reports liveness (the process is up).
+- `GET /health/ready` reports readiness (storage reachable).
 
 ## Upgrading
 

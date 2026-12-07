@@ -35,11 +35,11 @@ one, or use a hosted one) and register an app namespace on it.
 
 ## Core Principles
 
-- **Data belongs to the client** — all state is reconstructable from the client's local log
-- **Server is a relay, not an authority** — it stores and forwards; no business logic
-- **Protocol over platform** — any client that speaks Vesta protocol can participate
-- **Offline-first** — operations queue locally and sync when connectivity returns
-- **Conflict resolution is explicit** — the protocol provides mechanisms; the app decides policy
+- Data belongs to the client: all state can be rebuilt from the client's local log.
+- The server is a relay, not an authority. It stores and forwards, with no business logic.
+- Protocol over platform: any client that speaks the Vesta protocol can participate.
+- Operations queue locally and sync when connectivity returns (offline-first).
+- Conflict resolution is explicit. The protocol provides mechanisms and the app decides policy.
 
 ## Architecture
 
@@ -124,13 +124,13 @@ dependencies {
 
 ### Get a relay to connect to
 
-Vesta apps connect to a **relay** (the server). **You do not deploy a relay to build an app** — relays are run by *operators*, and your app just needs a relay URL plus your identity:
+Vesta apps connect to a **relay** (the server). **You do not deploy a relay to build an app.** Relays are run by *operators*, and your app just needs a relay URL plus your identity:
 
 - **Production:** use a relay someone operates, e.g. an Atrium managed endpoint. Real relays are `wss://` (TLS); mobile platforms refuse anything else.
 - **Development:** run a throwaway local relay (needs Docker):
 
   ```bash
-  docker compose up --build   # ws://localhost:5150/ws — open mode, dev only
+  docker compose up --build   # ws://localhost:5150/ws (open mode, dev only)
   ```
 
 > **Relay operators:** if you run a relay *for other people's apps to connect to*, read [docs/operating-a-relay.md](docs/operating-a-relay.md). Most developers never need to.
@@ -166,7 +166,7 @@ npm start
 Clients communicate with the server via WebSocket using JSON messages:
 
 ```
-CLIENT → SERVER          SERVER → CLIENT
+CLIENT -> SERVER         SERVER -> CLIENT
   HELLO                    WELCOME
   PUBLISH                  ACK
   SUBSCRIBE                EVENT
@@ -188,18 +188,18 @@ Events are immutable, signed, and append-only:
 }
 ```
 
-The server assigns a per-channel monotonic **sequence number** and broadcasts to subscribers. It never interprets payloads — all business logic lives in the client.
+The server assigns a per-channel monotonic **sequence number** and broadcasts to subscribers. It never interprets payloads; all business logic lives in the client.
 
 ## Key Features
 
-- **Replace events** — `replace: true` tells the server to keep only the latest event per (channel, client, type). Ideal for presence, "last known value" state, device status.
-- **Volatile events** — `volatile: true` skips DB storage entirely, just relays to current subscribers. Ideal for typing indicators, live cursors and other throwaway signals.
-- **Channel access control** — `private` (members only) and `broadcast` (anyone reads, only listed writers publish) channels, so a small service you run can be the one trusted writer. See [docs/patterns.md](docs/patterns.md).
-- **End-to-end encrypted channels** — `encrypted: true` channels whose payloads the relay (and any relay a user fails over to) cannot read; members get keys from an admin over the channel itself, rotation locks removed members out. See [docs/encryption.md](docs/encryption.md).
-- **Offline-first** — clients queue events to a local outbox and sync on reconnect.
-- **Auto-reconnect** — exponential backoff with seamless catch-up via sequence tracking.
-- **Server independence** — clients fail over across an ordered list of relays and follow an owner-signed relay manifest, so an app survives its relay (or developer) going away. Each user can also pin a personal relay override. See [docs/protocol.md](docs/protocol.md#relay-manifests-server-independence).
-- **Cross-language** — the protocol is JSON over WebSocket; examples exist in C#, Python, and TypeScript.
+- `replace: true` tells the server to keep only the latest event per (channel, client, type). Good for presence, "last known value" state and device status.
+- `volatile: true` skips DB storage entirely and just relays to current subscribers, which suits typing indicators, live cursors and other throwaway signals.
+- Channel access control: `private` (members only) and `broadcast` (anyone reads, only listed writers publish) channels, so a small service you run can be the one trusted writer. See [docs/patterns.md](docs/patterns.md).
+- End-to-end encrypted channels (`encrypted: true`) have payloads that the relay, and any relay a user fails over to, cannot read. Members get keys from an admin over the channel itself, and rotation locks removed members out. See [docs/encryption.md](docs/encryption.md).
+- Clients queue events to a local outbox and sync on reconnect.
+- Auto-reconnect uses exponential backoff and catches up through sequence tracking.
+- Server independence: clients fail over across an ordered list of relays and follow an owner-signed relay manifest, so an app survives its relay (or developer) going away. Each user can also pin a personal relay override. See [docs/protocol.md](docs/protocol.md#relay-manifests-server-independence).
+- The protocol is JSON over WebSocket, and examples exist in C#, Python, and TypeScript.
 
 ## License
 

@@ -1,7 +1,7 @@
 # VestaProtocol.Core
 
 Shared protocol types, event/identity primitives, and conflict-resolution helpers for
-[Vesta](https://github.com/jesperandersson89/Vesta) — a protocol and runtime for building
+[Vesta](https://github.com/jesperandersson89/Vesta), a protocol and runtime for building
 networked applications without surrendering ownership to a central service.
 
 `VestaProtocol.Core` has no dependency on ASP.NET Core or any storage backend; it's shared by both the

@@ -1,6 +1,6 @@
 # Vesta Documentation
 
-Reference docs for the Vesta protocol, SDK, and server. For the reasoning behind the design, read [design.md](design.md). For build and release notes, see [CONTRIBUTING.md](../CONTRIBUTING.md). For quick-start instructions, and for **who Vesta is for and what it is (not) a good fit for**, see the top-level [README.md](../README.md#who-vesta-is-for).
+Reference docs for the Vesta protocol, SDK, and server. For the reasoning behind the design, read [design.md](design.md). For build and release notes, see [CONTRIBUTING.md](../CONTRIBUTING.md). For quick-start instructions, and for who Vesta is for and what it is (not) a good fit for, see the top-level [README.md](../README.md#who-vesta-is-for).
 
 ## Contents
 

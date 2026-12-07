@@ -1,6 +1,6 @@
 # TodoList.CLI
 
-A synced todo list — proves append-only + last-writer-wins-per-field state, multi-device
+A synced todo list. It shows append-only + last-writer-wins-per-field state, multi-device
 sync via shared credentials, offline editing, and cross-device identity (device-group pairing).
 
 ## Run
@@ -10,7 +10,7 @@ dotnet run --project examples/TodoList.CLI
 ```
 
 You'll be prompted for a username and password (or pass `--user <name> --password <pw>`).
-**Any device that signs in with the same username + password lands on the same list** — the
+Any device that signs in with the same username + password lands on the same list: the
 channel name is derived deterministically from the credentials (SHA-256 hash), not from a
 server-side account.
 
@@ -19,17 +19,17 @@ server-side account.
 | `VESTA_RELAY_URL` (or positional arg) | `ws://localhost:5150/ws` | Relay URL. |
 | `--user <name>` | prompted | Username (also derives the channel). |
 | `--password <pw>` | prompted | Password (also derives the channel). |
-| `VESTA_APP_ID` | `todo` | App namespace — the first channel segment. |
+| `VESTA_APP_ID` | `todo` | App namespace, the first channel segment. |
 | `VESTA_IDENTITY_FILE` | `~/.vesta/todo-identity.json` | Point at an identity downloaded from Atrium instead of a locally generated one. |
 | `VESTA_APP_OWNER_KEY` | this client's own key | base64url Ed25519 public key that owner-signed relay manifests must match. |
 | `--register` | off | Call `RegisterAppAsync` once after connecting. |
 
 ## Identity & local cache
 
-- **Identity**: `~/.vesta/todo-identity.json` — one Ed25519 keypair per machine (not per
-  username — the channel, not the identity, is what's shared across devices logging in with the
+- Identity: `~/.vesta/todo-identity.json` is one Ed25519 keypair per machine, not per
+  username (the channel, not the identity, is what's shared across devices logging in with the
   same credentials).
-- **Local cache**: `~/.vesta/todo-{credentials-hash}.db` (SQLite) — the full event log for this
+- Local cache: `~/.vesta/todo-{credentials-hash}.db` (SQLite) holds the full event log for this
   list, replayed into `TodoListState` on every launch, plus an offline outbox.
 
 ## Offline behavior
@@ -51,8 +51,8 @@ Channel: `{appId}/{sha256(username:password)[:16]}`
 
 ## Device-group pairing (cross-device identity)
 
-This is a **separate mechanism** from the username/password channel sharing above — it proves
-two distinct Ed25519 identities (e.g. two different machines) belong to the same person via
+This is a separate mechanism from the username/password channel sharing above. It shows
+two distinct Ed25519 identities (e.g. two different machines) belonging to the same person via
 signed link events on a dedicated identity channel (`vesta/identity/{groupId}`), independent of
 which todo list they're editing. See [identity.md](../../docs/identity.md) for device groups.
 
@@ -65,10 +65,10 @@ which todo list they're editing. See [identity.md](../../docs/identity.md) for d
 
 Two-terminal walkthrough:
 
-1. Terminal A: `/pair` → copy the printed pairing code.
-2. Terminal B: `/join <pairing code>` → copy the public key it prints.
+1. Terminal A: `/pair`, then copy the printed pairing code.
+2. Terminal B: `/join <pairing code>`, then copy the public key it prints.
 3. Terminal A: `/link <public key from B>`.
-4. Either terminal: `/devices` — both devices now appear as trusted members.
+4. Either terminal: `/devices`. Both devices now appear as trusted members.
 
 The group's `groupId` is cached in `~/.vesta/todo-{credentials-hash}-group.json` so `/link` and
 `/devices` work across restarts without re-pairing.
@@ -84,7 +84,7 @@ The group's `groupId` is cached in `~/.vesta/todo-{credentials-hash}-group.json`
 | `list` / `ls` | Show all items |
 | `help` / `?` | Show command help |
 | `quit` / `exit` / `q` | Exit |
-| `/pair`, `/join`, `/link`, `/devices` | Device-group pairing — see above |
+| `/pair`, `/join`, `/link`, `/devices` | Device-group pairing, see above |
 
-If no relay is reachable, the SDK opens its own relay picker (a local web page) automatically —
-there's no in-app command for it.
+If no relay is reachable, the SDK opens its own relay picker (a local web page) automatically,
+so there's no in-app command for it.

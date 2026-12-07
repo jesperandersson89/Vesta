@@ -4,8 +4,8 @@ What an app should do when every relay it knows has stopped answering. Relay rec
 **headless state machine** plus thin per-platform views, so the same flow works in a console, a
 browser, and (later) native iOS and Android UIs.
 
-- **App developers:** wire a view to `RelayRecoverySession` (a few lines; see below).
-- **SDK implementers (Swift port):** port the session, not a UI. The rules in
+- App developers wire a view to `RelayRecoverySession` (a few lines; see below).
+- SDK implementers (Swift port) should port the session, not a UI. The rules in
   [Trust rules](#trust-rules) are part of the contract.
 
 For how the candidate list itself is built (config, owner-signed manifest, user override) see
@@ -122,12 +122,12 @@ These are what a port must preserve:
 `Adopt` and `UseManual` take an optional `RelayAdoptOptions { AppId, RegisterApp }`
 (`appId`/`registerApp` in TS, `app_id`/`register_app` in Python):
 
-- **`AppId`** — run the app under a different namespace on the new relay (its own channel prefix
+- `AppId` runs the app under a different namespace on the new relay (its own channel prefix
   is still busy, is reserved, or the relay is managed and the canonical id isn't registered
-  there). `VestaConnection` remaps every channel id transparently on the wire — the app and its
-  local store always see the **canonical** app id; only the adopted relay sees the chosen one.
+  there). `VestaConnection` remaps every channel id transparently on the wire, so the app and its
+  local store always see the **canonical** app id and only the adopted relay sees the chosen one.
   Leave it null/empty to keep the app's own id.
-- **`RegisterApp`** — send `REGISTER_APP` for the effective namespace right after connecting
+- `RegisterApp` sends `REGISTER_APP` for the effective namespace right after connecting
   (needed on relays with `RequireAppRegistration` that don't already know this app).
 
 Adoption is **probationary**: if the relay refuses the namespace or the registration (`INVALID_APP`,
@@ -135,10 +135,10 @@ Adoption is **probationary**: if the relay refuses the namespace or the registra
 session falls back to `Choices` with `failureReason` set and `failedChoice` / `failedOptions`
 carrying what was just tried, so a view can reopen the same form pre-filled with an error instead
 of losing the user's input. The override is only persisted once the relay has accepted the
-namespace (first successful post-connect ack) — a rejected attempt never gets written to disk.
+namespace (first successful post-connect ack); a rejected attempt never gets written to disk.
 `ClearOverride` drops the namespace/register choice along with the relay.
 
-A choice's `acceptsUnregisteredApps` (from the relay's signed descriptor, nullable — the relay
+A choice's `acceptsUnregisteredApps` (from the relay's signed descriptor, nullable because the relay
 may not advertise it) tells a view whether registration is likely needed at all: `true` means
 open mode, no registration required; `false` means registration is enforced.
 

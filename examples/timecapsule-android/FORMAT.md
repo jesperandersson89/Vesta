@@ -8,9 +8,10 @@ event-store export or a phone's local store). Source of truth:
 Building blocks, all in every Vesta SDK (C#, TypeScript, Python, Kotlin) with shared test vectors, see
 [docs/encryption.md](../../docs/encryption.md#building-blocks-for-your-own-schemes):
 
-- **seal / open** (`Sealing`): ephemeral X25519 × recipient X25519 → HKDF-SHA256(salt = `epk ‖ recipientPub`,
-  info = `"vesta-seal-v1"`) → AES-256-GCM with a caller AAD; JSON `{"epk","n","ct"}`, base64url without padding.
-- **Shamir** over GF(256), polynomial 0x11B; a share is `index ‖ value` bytes.
+- `seal / open` (`Sealing`): ECDH between an ephemeral X25519 key and the recipient's X25519 key, then
+  HKDF-SHA256(salt = `epk || recipientPub`, info = `"vesta-seal-v1"`), then AES-256-GCM with a caller AAD; JSON
+  `{"epk","n","ct"}`, base64url without padding.
+- `Shamir` over GF(256), polynomial 0x11B; a share is `index || value` bytes.
 - HKDF below is HKDF-SHA256 with an empty salt. Strings are UTF-8. `\n` is a single line feed.
 
 ## Keys from the recovery phrase
@@ -49,15 +50,15 @@ A **capsule**: `capsuleId` is a lower-case UUID. Each envelope box is sealed to 
 {
   "v": 1, "capsuleId": "…", "title": "…", "openAt": "2036-12-24T00:00:00Z",
   "author": { person }, "threshold": 2, "recipients": [ { person }, … ],
-  "share": "<b64url index ‖ value>"
+  "share": "<b64url index || value>"
 }
 ```
 
-The `body` is AES-256-GCM under the content key (`n` = 12-byte nonce, `ct` = ciphertext ‖ 16-byte tag, base64url) with
+The `body` is AES-256-GCM under the content key (`n` = 12-byte nonce, `ct` = ciphertext || 16-byte tag, base64url) with
 AAD `"vesta-timecapsule-body-v1\n{capsuleId}"`, and decrypts to `{"text": "…"}`.
 
 A **release** box is sealed to one recipient with AAD `"vesta-timecapsule-share-v1\n{capsuleId}\n{recipientGroupId}"`
-and opens to `{"from": "<groupId>", "share": "<b64url index ‖ value>"}`.
+and opens to `{"from": "<groupId>", "share": "<b64url index || value>"}`.
 
 ## Opening a capsule by hand
 

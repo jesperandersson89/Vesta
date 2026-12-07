@@ -38,24 +38,24 @@ Events are signed with Ed25519 over an [RFC 8785 (JCS)](https://datatracker.ietf
 
 | Field       | Signed?                                             |
 | ----------- | --------------------------------------------------- |
-| `id`        | ✅                                                  |
-| `channelId` | ✅                                                  |
-| `timestamp` | ✅                                                  |
-| `clientId`  | ✅                                                  |
-| `eventType` | ✅                                                  |
-| `payload`   | ✅                                                  |
-| `parentId`  | ✅                                                  |
-| `signature` | ❌                                                  |
-| `replace`   | ❌                                                  |
-| `volatile`  | ❌                                                  |
-| `metadata`  | ❌                                                  |
-| `sequence`  | ❌ (server-assigned, doesn't exist at signing time) |
+| `id`        | yes                                                 |
+| `channelId` | yes                                                 |
+| `timestamp` | yes                                                 |
+| `clientId`  | yes                                                 |
+| `eventType` | yes                                                 |
+| `payload`   | yes                                                 |
+| `parentId`  | yes                                                 |
+| `signature` | no                                                  |
+| `replace`   | no                                                  |
+| `volatile`  | no                                                  |
+| `metadata`  | no                                                  |
+| `sequence`  | no (server-assigned, doesn't exist at signing time) |
 
 The reference signing input is built by `EventSigner.BuildSigningInput` (namespace `Vesta`). The TypeScript (`buildSigningInput` in `clients/vesta-client-ts/src/signing.ts`) and Python (`clients/vesta-client-py/vesta_client/signing.py`) clients produce byte-identical output.
 
 ### Verification on the server
 
-The server verifies signatures in three layers — see [server-configuration.md](server-configuration.md#signature-verification) for the modes:
+The server verifies signatures in three layers; see [server-configuration.md](server-configuration.md#signature-verification) for the modes:
 
 1. If `HELLO` includes a `publicKey`, the server checks it derives to the announced `clientId`.
 2. Every `PUBLISH` requires `event.clientId == connection.clientId` (always on).
@@ -63,7 +63,7 @@ The server verifies signatures in three layers — see [server-configuration.md]
 
 ## Transport-level hints (unsigned)
 
-These four fields steer how the server treats the event. They are **not signed**, so the server is free to inspect or strip them — but they're also not trusted as part of the event's identity.
+These four fields steer how the server treats the event. They are **not signed**, so the server is free to inspect or strip them, but they are also not trusted as part of the event's identity.
 
 ### `replace`
 
@@ -75,7 +75,7 @@ These four fields steer how the server treats the event. They are **not signed**
 }
 ```
 
-When `replace: true`, the server **deletes any previous event** with the same `(channelId, clientId, eventType)` before storing this one. Catch-up readers only ever see the latest. Ideal for:
+When `replace: true`, the server **deletes any previous event** with the same `(channelId, clientId, eventType)` before storing this one. Catch-up readers only ever see the latest. Good for:
 
 - Cursor / pointer position
 - "Currently editing" indicators
@@ -91,13 +91,13 @@ When `replace: true`, the server **deletes any previous event** with the same `(
 }
 ```
 
-When `volatile: true`, the server **does not persist the event at all** — it is broadcast to currently-subscribed clients and then dropped. New subscribers will never see it. Ideal for:
+When `volatile: true`, the server **does not persist the event at all**: it is broadcast to currently-subscribed clients and then dropped. New subscribers will never see it. Good for:
 
 - Typing indicators
 - Real-time mouse trails / drawing strokes
 - Heartbeats (though see TTL below for a longer-lived alternative)
 
-### `metadata.ttlSeconds` — ephemeral events
+### `metadata.ttlSeconds` (ephemeral events)
 
 ```jsonc
 {
@@ -110,15 +110,15 @@ When `volatile: true`, the server **does not persist the event at all** — it i
 Events with `metadata.ttlSeconds` are persisted normally, but the server computes an `expires_at` at publish time. Expired events are:
 
 - Excluded from catch-up `FETCH` queries
-- Cleaned up by the `ExpiredEventCleanupService` background sweep (Postgres backend only — interval and batch size are configurable, see [server-configuration.md](server-configuration.md#expiredeventcleanupservice))
+- Cleaned up by the `ExpiredEventCleanupService` background sweep (Postgres backend only; interval and batch size are configurable, see [server-configuration.md](server-configuration.md#eventcleanup-postgres-only))
 
-This gives you "live for a while, then forget" semantics — perfect for presence/heartbeats that should outlast a single disconnect but not accumulate forever. The canonical reader is `VestaEventMetadata.TryGetTtlSeconds`.
+This gives you "live for a while, then forget" semantics, which suits presence/heartbeats that should outlast a single disconnect but not accumulate forever. The canonical reader is `VestaEventMetadata.TryGetTtlSeconds`.
 
-`metadata` is reserved for **wire-level transport hints**. Apps must not put domain data there — domain data goes in `payload` where it is signed.
+`metadata` is reserved for **wire-level transport hints**. Apps must not put domain data there; domain data goes in `payload` where it is signed.
 
 ### `parentId`
 
-A causal pointer to another event by `id`. Vesta does **not** enforce parent ordering — the server still assigns sequences in receive order. `parentId` is purely a hint for app-level conflict resolution (e.g. "this edit was based on event X, reject if X was superseded").
+A causal pointer to another event by `id`. Vesta does **not** enforce parent ordering: the server still assigns sequences in receive order. `parentId` is purely a hint for app-level conflict resolution (e.g. "this edit was based on event X, reject if X was superseded").
 
 ## Payloads on encrypted channels
 
@@ -130,7 +130,7 @@ Payloads are stored **as sent**: on an ordinary channel the relay operator (and 
 
 The envelope is the signed `payload`, so everything on this page still applies: the signature covers the ciphertext, `replace` and `ttlSeconds` work unchanged, and `eventType` stays in the clear (it drives `replace` and projections; an app that must hide it uses one opaque type and carries the real type inside the plaintext).
 
-The primitives that produce and open envelopes ship in all three SDKs (`ChannelCrypto` in C#, `channel-crypto.ts`, `channel_crypto.py`): AES-256-GCM over the canonical JSON of the payload with the channel id, event id and event type as associated data, plus X25519-based sealing of a channel key to a member's key pair (derived from their Ed25519 seed). They are byte-compatible across languages (shared vectors in each test suite). On top of them, `EncryptedChannel` (`CreateEncryptedChannelAsync` / `OpenEncryptedChannelAsync` and their TS/Python equivalents) does the key handshake, buffering and rotation for you — see [encryption.md](encryption.md).
+The primitives that produce and open envelopes ship in all three SDKs (`ChannelCrypto` in C#, `channel-crypto.ts`, `channel_crypto.py`): AES-256-GCM over the canonical JSON of the payload with the channel id, event id and event type as associated data, plus X25519-based sealing of a channel key to a member's key pair (derived from their Ed25519 seed). They are byte-compatible across languages (shared vectors in each test suite). On top of them, `EncryptedChannel` (`CreateEncryptedChannelAsync` / `OpenEncryptedChannelAsync` and their TS/Python equivalents) does the key handshake, buffering and rotation for you; see [encryption.md](encryption.md).
 
 ## Client identity
 
@@ -159,10 +159,10 @@ See [src/VestaCore/Identity/VestaIdentity.cs](../src/VestaCore/Identity/VestaIde
                                └──────────────────┘
 ```
 
-A client reconnecting after downtime sends `FETCH { channelId, sinceSequence }` and gets an `EVENTS_BATCH` of everything it missed (expired TTL events excluded). The sequence number is the only cursor — there is no separate "read position" concept.
+A client reconnecting after downtime sends `FETCH { channelId, sinceSequence }` and gets an `EVENTS_BATCH` of everything it missed (expired TTL events excluded). The sequence number is the only cursor, and there is no separate "read position" concept.
 
 ## See also
 
-- [projections.md](projections.md) — turning event streams into materialized state
-- [protocol.md](protocol.md) — the full wire message reference
+- [projections.md](projections.md): turning event streams into materialized state
+- [protocol.md](protocol.md): the full wire message reference
 - [design.md](design.md): why events are signed and ordered the way they are

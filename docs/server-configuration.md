@@ -2,7 +2,7 @@
 
 > **Relay operators only.** App developers connect to a relay someone else operates and never need this page. See [operating-a-relay.md](operating-a-relay.md).
 
-The Vesta server is a stock ASP.NET Core app — configuration follows the standard precedence: `appsettings.json` → `appsettings.{Environment}.json` → environment variables → command-line args. This page documents Vesta-specific keys; for ASP.NET Core hosting (URLs, Kestrel, logging), refer to Microsoft's docs.
+The Vesta server is a stock ASP.NET Core app, so configuration follows the standard precedence: `appsettings.json`, then `appsettings.{Environment}.json`, then environment variables, then command-line args (later sources win). This page documents Vesta-specific keys; for ASP.NET Core hosting (URLs, Kestrel, logging), refer to Microsoft's docs.
 
 ## Storage backends
 
@@ -21,7 +21,7 @@ The server picks its backend based on whether a Postgres connection string is co
 | Yes                        | `NpgsqlEventStore`   | EF Core + Postgres | Yes, at startup |
 | No                         | `InMemoryEventStore` | In-memory          | N/A             |
 
-The in-memory backend is intended for development and tests only — it loses everything on restart.
+The in-memory backend is intended for development and tests only, because it loses everything on restart.
 
 ## Protocol options
 
@@ -47,7 +47,7 @@ The in-memory backend is intended for development and tests only — it loses ev
 
 ### Baseline limits (`Protocol:Defaults`)
 
-Without any per-app quota a relay would accept unlimited traffic from anyone, so these defaults apply to every app — registered or not — unless an app quota overrides them. `0` disables a limit. All counters are in-memory and per relay process.
+Without any per-app quota a relay would accept unlimited traffic from anyone, so these defaults apply to every app (registered or not) unless an app quota overrides them. `0` disables a limit. All counters are in-memory and per relay process.
 
 | Key                                | Default | Applies to                                                                                        | Rejection                                                                |
 | ---------------------------------- | ------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -74,7 +74,7 @@ These are abuse guards, not authentication. Anything keyed on a client id is onl
 The server enforces three layers of identity checks. The first two are **always on**:
 
 1. If `HELLO` includes a `publicKey`, the server verifies it derives to the announced `clientId`.
-2. Every `PUBLISH` requires `event.clientId == connection.clientId` — a logged-in client cannot impersonate another.
+2. Every `PUBLISH` requires `event.clientId == connection.clientId`, so a logged-in client cannot impersonate another.
 3. Once a public key has been registered for a client, every subsequent `PUBLISH` from that client must carry a valid Ed25519 signature.
 
 When `Protocol:RequireSignedEvents = true`, the server additionally:
@@ -102,7 +102,7 @@ With `Protocol:RequireAppRegistration = true`, the server rejects `PUBLISH`, `SU
 
 A client registers an app with `REGISTER_APP { appId }`. The connecting client becomes the app owner. Re-registering an existing app returns `ERROR { code: "DUPLICATE_APP" }`. The owner may also pass `REGISTER_APP { appId, discoverable: true }` to opt the app into [server-to-server discovery](#server-to-server-discovery-federation); this can be toggled later via `PATCH /admin/apps/{id}/discoverable`.
 
-App IDs share the same character set as a channel slug segment (`[a-z0-9][a-z0-9\-]*[a-z0-9]`, max 64 chars, no slashes). The `apps` table also stores nullable per-app quotas (`max_channels`, `max_events_per_channel`, `publish_rate_per_minute`, `retention_days`, `max_payload_bytes`, `total_storage_bytes`, `max_messages_per_month`). All seven are now enforced — see [App quotas & rate limits](#app-quotas--rate-limits).
+App IDs share the same character set as a channel slug segment (`[a-z0-9][a-z0-9\-]*[a-z0-9]`, max 64 chars, no slashes). The `apps` table also stores nullable per-app quotas (`max_channels`, `max_events_per_channel`, `publish_rate_per_minute`, `retention_days`, `max_payload_bytes`, `total_storage_bytes`, `max_messages_per_month`). All seven are now enforced; see [App quotas & rate limits](#app-quotas--rate-limits).
 
 Leave registration off in development. Turn it on for shared / multi-tenant deployments where you want explicit ownership of namespaces.
 
@@ -118,7 +118,7 @@ Leave registration off in development. Turn it on for shared / multi-tenant depl
 }
 ```
 
-With a non-empty `AllowedApps`, only the listed app namespaces may be used or registered — every other `PUBLISH` / `SUBSCRIBE` / `FETCH` / `CREATE_CHANNEL` / `REGISTER_APP` is rejected with `ERROR { code: "APP_NOT_ALLOWED" }`. This gate is independent of `RequireAppRegistration`: listing your app is enough to make it work, and nothing else connects. Protocol-reserved (`vesta/*`) channels are never gated. Empty (the default) means no allow-list — the relay stays open so it's trivial to try out. This is intentionally a single config knob; deployments that need richer, dynamic admission can extend the server.
+With a non-empty `AllowedApps`, only the listed app namespaces may be used or registered, and every other `PUBLISH` / `SUBSCRIBE` / `FETCH` / `CREATE_CHANNEL` / `REGISTER_APP` is rejected with `ERROR { code: "APP_NOT_ALLOWED" }`. This gate is independent of `RequireAppRegistration`: listing your app is enough to make it work, and nothing else connects. Protocol-reserved (`vesta/*`) channels are never gated. Empty (the default) means no allow-list, so the relay stays open and is trivial to try out. This is intentionally a single config knob; deployments that need richer, dynamic admission can extend the server.
 
 ### App quotas & rate limits
 
@@ -134,14 +134,14 @@ All ten per-app limits are enforced today (set via `IAppStore.SetQuotasAsync`, `
 | `max_messages_per_month`  | `PUBLISH` (cached rollup + increment)  | `ERROR { code: "MESSAGE_QUOTA_EXCEEDED" }`  |
 | `volatile_rate_per_minute`| `PUBLISH` of `volatile` events (per `(app, client)`, own bucket) | `ERROR { code: "RATE_LIMITED" }` |
 | `max_connections`         | First `SUBSCRIBE` / `CREATE_CHANNEL` / `PUBLISH` of a connection in the app (and `HELLO` channels) | `ERROR { code: "CONNECTION_LIMITED" }` |
-| `retention_days`          | Background sweep (`AppQuotaPruner`)    | n/a — silent deletion                       |
-| `max_events_per_channel`  | Background sweep (`AppQuotaPruner`)    | n/a — silent deletion                       |
+| `retention_days`          | Background sweep (`AppQuotaPruner`)    | n/a (silent deletion)                       |
+| `max_events_per_channel`  | Background sweep (`AppQuotaPruner`)    | n/a (silent deletion)                       |
 
-`publish_rate_per_minute` uses an in-memory token bucket per `(appId, clientId)` — good enough for a single-host relay (multi-host would need a shared backend). The bucket refills continuously at `rate / 60` tokens per second and caps at the configured rate.
+`publish_rate_per_minute` uses an in-memory token bucket per `(appId, clientId)`, which is good enough for a single-host relay (multi-host would need a shared backend). The bucket refills continuously at `rate / 60` tokens per second and caps at the configured rate.
 
 `total_storage_bytes` is checked against an in-process cached rollup maintained by `IAppStorageAccountant` (default `InMemoryAppStorageAccountant`). The pruner sweep seeds and refreshes the cache via `SUM(pg_column_size(payload))` per app namespace; successful PUBLISHes increment it in-line. On a cold cache (server restart before the first sweep), PUBLISH is allowed.
 
-`max_messages_per_month` is checked against a durable per-app, per-calendar-month rollup: the `app_usage` table backs an in-process cache (`IAppUsageAccountant`, default `InMemoryAppUsageAccountant`). The cache is seeded synchronously at startup from `app_usage` (so it's never cold on a fresh boot — a brand-new calendar period with no row yet is correctly zero, not unknown), refreshed by the `AppQuotaPruner` sweep (`COUNT(*)` over events received since the period start, upserted back into `app_usage`), and incremented in-line on every successful PUBLISH. The period rolls over automatically at the first UTC calendar-month boundary the server observes. Query the current rollup via `GET /admin/apps/{id}/usage`.
+`max_messages_per_month` is checked against a durable per-app, per-calendar-month rollup: the `app_usage` table backs an in-process cache (`IAppUsageAccountant`, default `InMemoryAppUsageAccountant`). The cache is seeded synchronously at startup from `app_usage` (so it's never cold on a fresh boot; a brand-new calendar period with no row yet is correctly zero, not unknown), refreshed by the `AppQuotaPruner` sweep (`COUNT(*)` over events received since the period start, upserted back into `app_usage`), and incremented in-line on every successful PUBLISH. The period rolls over automatically at the first UTC calendar-month boundary the server observes. Query the current rollup via `GET /admin/apps/{id}/usage`.
 
 **Realtime quotas.** Some apps stream high-frequency, throwaway state (live cursors, sensor readings, positions) that should not compete with durable events for one budget:
 
@@ -150,7 +150,7 @@ All ten per-app limits are enforced today (set via `IAppStore.SetQuotasAsync`, `
 
 **Encrypted channels.** `max_encrypted_channels` caps how many [end-to-end encrypted channels](protocol.md#encrypted-channels) (`channels.encrypted = true`) a registered app may own, counted at `CREATE_CHANNEL { encrypted: true }`; plain channels are unaffected and still count only toward `max_channels`. The relay never holds a key and cannot read these channels, so an operator cannot inspect or search their payloads, and the JSON Lines export carries ciphertext for them; this quota is how an operator limits or prices that. `GET /admin/apps/{id}` reports the current `encryptedChannels` count.
 
-A `null` quota means no limit. Quotas only attach to **registered** apps — unregistered namespaces are subject only to the global checks (signature verification, channel ACL).
+A `null` quota means no limit. Quotas only attach to **registered** apps; unregistered namespaces are subject only to the global checks (signature verification, channel ACL).
 
 ## Server admins
 
@@ -166,24 +166,24 @@ A **server admin** is a connection whose Ed25519 public key is listed in the `Ad
 
 Entries are base64url-encoded 32-byte Ed25519 public keys (the same encoding used for `HelloMessage.PublicKey` and for event signing). Malformed or wrong-length entries are silently skipped at startup. An empty list (the default) means no connection is ever an admin.
 
-Today the WebSocket protocol exposes one admin capability: **`DELETE_CHANNEL`**. The server soft-deletes the target channel (sets `channels.deleted_at`) and then rejects any further `PUBLISH` / `SUBSCRIBE` / `FETCH` / `CREATE_CHANNEL` for that channel with `ERROR { code: "CHANNEL_DELETED" }`. Existing events are retained until the hard-delete sweep runs (see [`ChannelDeletionPruner`](#channeldeletionpruner-postgres-only)). Non-admin connections receive `ERROR { code: "NOT_ADMIN" }`; deleting a non-existent channel yields `ERROR { code: "CHANNEL_NOT_FOUND" }`. The operation is idempotent — repeated deletes succeed without changing the original `deleted_at` timestamp.
+Today the WebSocket protocol exposes one admin capability: **`DELETE_CHANNEL`**. The server soft-deletes the target channel (sets `channels.deleted_at`) and then rejects any further `PUBLISH` / `SUBSCRIBE` / `FETCH` / `CREATE_CHANNEL` for that channel with `ERROR { code: "CHANNEL_DELETED" }`. Existing events are retained until the hard-delete sweep runs (see [`ChannelDeletionPruner`](#channeldeletionpruner-postgres-only)). Non-admin connections receive `ERROR { code: "NOT_ADMIN" }`; deleting a non-existent channel yields `ERROR { code: "CHANNEL_NOT_FOUND" }`. The operation is idempotent: repeated deletes succeed without changing the original `deleted_at` timestamp.
 
 There is no password / JWT layer. The trust root is the same Ed25519 keypair used everywhere else in Vesta. Admins authenticate to the HTTP API by signing a challenge with their private key (see [Admin HTTP API](#admin-http-api)).
 
 ## Admin HTTP API
 
-The server exposes a small HTTP surface under `/admin/*` for operator tooling and the bundled web GUI (served from `/admin/`). Every key in the bootstrap allow-list can authenticate and has full access — there are no scopes yet. Every mutating call is recorded in the [audit log](#audit-log).
+The server exposes a small HTTP surface under `/admin/*` for operator tooling and the bundled web GUI (served from `/admin/`). Every key in the bootstrap allow-list can authenticate and has full access, as there are no scopes yet. Every mutating call is recorded in the [audit log](#audit-log).
 
 ### Auth flow
 
-1. `POST /admin/auth/challenge` → `{ "nonce": "<base64url>", "expiresAt": "..." }` — server issues a random 32-byte nonce, cached for `AdminApi:ChallengeTtl` (default 60 s).
+1. `POST /admin/auth/challenge` returns `{ "nonce": "<base64url>", "expiresAt": "..." }`. The server issues a random 32-byte nonce, cached for `AdminApi:ChallengeTtl` (default 60 s).
 2. Client signs the decoded nonce bytes with their Ed25519 private key.
-3. `POST /admin/auth/verify { "publicKey": "...", "nonce": "...", "signature": "..." }` → `{ "token": "...", "expiresAt": "..." }` — server verifies the signature, checks the key against `Admin:BootstrapPublicKeys`, and issues a 32-byte bearer token cached for `AdminApi:TokenTtl` (default 1 h). Returns `401` on signature failure or unknown key.
+3. `POST /admin/auth/verify { "publicKey": "...", "nonce": "...", "signature": "..." }` returns `{ "token": "...", "expiresAt": "..." }`. The server verifies the signature, checks the key against `Admin:BootstrapPublicKeys`, and issues a 32-byte bearer token cached for `AdminApi:TokenTtl` (default 1 h). Returns `401` on signature failure or unknown key.
 4. Subsequent requests carry `Authorization: Bearer <token>`. Missing or expired tokens return `401`.
 
 Tokens are kept in-process; a server restart invalidates everything. Multi-host deployments need a shared backend.
 
-`/admin/auth/*` is rate limited per client IP (fixed one-minute window, `429` when exceeded). Admin tokens are bearer tokens: terminate TLS in front of the relay and never expose `/admin/*` over plain HTTP. Behind a TLS-terminating proxy every request shares the proxy's IP unless you opt in to `X-Forwarded-For` handling with `ForwardedHeaders:Enabled=true` — only do that when the relay is reachable exclusively through your trusted proxy, because it trusts the header from any sender.
+`/admin/auth/*` is rate limited per client IP (fixed one-minute window, `429` when exceeded). Admin tokens are bearer tokens: terminate TLS in front of the relay and never expose `/admin/*` over plain HTTP. Behind a TLS-terminating proxy every request shares the proxy's IP unless you opt in to `X-Forwarded-For` handling with `ForwardedHeaders:Enabled=true` only do that when the relay is reachable exclusively through your trusted proxy, because it trusts the header from any sender.
 
 ```jsonc
 {
@@ -208,7 +208,7 @@ Tokens are kept in-process; a server restart invalidates everything. Multi-host 
 | `GET`    | `/admin/apps`             | List active apps with quotas, current storage usage, `deletedAt` and `activeAlerts`. `?includeDeleted=true` also lists soft-deleted apps. |
 | `GET`    | `/admin/apps/{id}`        | App detail including `channelCount`, `encryptedChannels`, storage rollup, `deletedAt` and `activeConnections` (open connections subscribed to the app; best-effort). |
 | `GET`    | `/admin/apps/{id}/usage`  | Current-period usage rollup: `{ id, periodStart, messages, storageBytes, channelCount, encryptedChannels, quotas }`. |
-| `GET`    | `/admin/apps/{id}/usage/history` | `?months=12` (1–36) → `[{ periodStart, messages }]`, oldest first, from `app_usage`. In-memory mode only has the current period. |
+| `GET`    | `/admin/apps/{id}/usage/history` | `?months=12` (1–36) returning `[{ periodStart, messages }]`, oldest first, from `app_usage`. In-memory mode only has the current period. |
 | `GET`    | `/admin/apps/{id}/channels` | Every channel of the app (including deleted) with `encrypted`, `eventCount`, `payloadBytes`, `latestSequence`, busiest first. |
 | `GET`    | `/admin/apps/{id}/alerts` | The app's quota alerts (`?active=true` hides resolved). |
 | `GET`    | `/admin/apps/{id}/export` | Streams the app's data as [JSON Lines](#json-lines-export-format). Works for soft-deleted apps. |
@@ -216,10 +216,10 @@ Tokens are kept in-process; a server restart invalidates everything. Multi-host 
 | `POST`   | `/admin/apps/{id}/restore` | Undo a soft-delete (`200`; `409` if the app is not deleted). |
 | `POST`   | `/admin/apps/{id}/pause`  | Refuse all publishes / channel creation with `APP_PAUSED` (`200 { id, pausedAt }`). See [Pause and throttle](#pause-and-throttle). |
 | `POST`   | `/admin/apps/{id}/resume` | Lift a pause (`200 { id, pausedAt: null }`). |
-| `PATCH`  | `/admin/apps/{id}/throttle` | `{ "perMinute": int \| null }` — cap total publishes per minute for the app; `null` removes it (`400` for ≤ 0). |
-| `PATCH`  | `/admin/apps/{id}/channel-creation` | `{ "ownerOnly": bool }` — when true only the app's owner may create channels in its namespace; see [Owner-only channel creation](#owner-only-channel-creation). |
+| `PATCH`  | `/admin/apps/{id}/throttle` | `{ "perMinute": int \| null }`: cap total publishes per minute for the app; `null` removes it (`400` for 0 or less). |
+| `PATCH`  | `/admin/apps/{id}/channel-creation` | `{ "ownerOnly": bool }`: when true only the app's owner may create channels in its namespace; see [Owner-only channel creation](#owner-only-channel-creation). |
 | `PATCH`  | `/admin/apps/{id}/quotas` | Replace the app's `AppQuotas` body. `409` for a deleted app (same for `owner` and `discoverable`). |
-| `PATCH`  | `/admin/apps/{id}/discoverable` | `{ "discoverable": bool }` — federation opt-in. |
+| `PATCH`  | `/admin/apps/{id}/discoverable` | `{ "discoverable": bool }`: federation opt-in. |
 | `PATCH`  | `/admin/apps/{id}/owner`  | Operator-assisted rebind of the app's recognized owner to a new client id (key rotation / recovery from a lost identity). |
 | `GET`    | `/admin/alerts`           | Quota alerts across apps. `?active=true` (default) hides resolved ones, `?app=<id>` filters. |
 | `POST`   | `/admin/alerts/{id}/ack`  | Mark an alert acknowledged (`204`); it stays open until usage drops. |
@@ -229,7 +229,7 @@ Tokens are kept in-process; a server restart invalidates everything. Multi-host 
 
 ### App deletion
 
-`DELETE /admin/apps/{id}` stamps `apps.deleted_at` and soft-deletes every channel under the app with the **same timestamp**. From then on the app is gone for clients: `ExistsAsync` is false (so registration-gated relays answer `UNKNOWN_APP`) and its channels answer `CHANNEL_DELETED`. Open WebSocket connections subscribed to the app are **closed**: each first receives `ERROR { code: "UNKNOWN_APP" }` and then a close frame (status 1008, "App deleted"); a peer that does not finish the close handshake within 5 s is aborted. The SDK binds one app per connection, so the whole socket is closed; a connection is considered part of the app when it has at least one subscription to one of its channels (a client that only publishes is simply refused on its next publish). The number of closed connections is recorded in the `app.delete` audit entry. Open quota alerts are resolved. The id stays reserved — `REGISTER_APP` answers `DUPLICATE_APP` — until the app is purged.
+`DELETE /admin/apps/{id}` stamps `apps.deleted_at` and soft-deletes every channel under the app with the **same timestamp**. From then on the app is gone for clients: `ExistsAsync` is false (so registration-gated relays answer `UNKNOWN_APP`) and its channels answer `CHANNEL_DELETED`. Open WebSocket connections subscribed to the app are **closed**: each first receives `ERROR { code: "UNKNOWN_APP" }` and then a close frame (status 1008, "App deleted"); a peer that does not finish the close handshake within 5 s is aborted. The SDK binds one app per connection, so the whole socket is closed; a connection is considered part of the app when it has at least one subscription to one of its channels (a client that only publishes is simply refused on its next publish). The number of closed connections is recorded in the `app.delete` audit entry. Open quota alerts are resolved. The id stays reserved (`REGISTER_APP` answers `DUPLICATE_APP`) until the app is purged.
 
 `POST /admin/apps/{id}/restore` clears the tombstone and restores only the channels carrying the app's timestamp, so channels an operator deleted individually *before* the app stay deleted.
 
@@ -239,8 +239,8 @@ The [`AppDeletionPruner`](#appdeletionpruner-postgres-only) purges the data perm
 
 Two operator-level traffic controls, independent of the tier-style [quotas](#app-quotas--rate-limits) so a platform that rewrites quotas does not clobber them:
 
-- **Pause** (`POST /admin/apps/{id}/pause`, `.../resume`) — every `PUBLISH` and `CREATE_CHANNEL` is refused with `ERROR { code: "APP_PAUSED" }` (stamped with `eventId` / `channelId`). Reads, `SUBSCRIBE`, `FETCH` and connections are untouched, so clients stay online and read-only. SDKs treat `APP_PAUSED` as a transient limit: it surfaces through `OnLimited` / `limited` / `on_limited` and unsent events stay in the outbox and are delivered after resume. Pausing is idempotent and keeps the original `pausedAt`.
-- **Throttle** (`PATCH /admin/apps/{id}/throttle` with `{ "perMinute": 600 }`, `null` removes it) — caps the app's **total** publishes per minute across all clients (token bucket, one shared bucket per app; the per-client `publish_rate_per_minute` quota still applies on top). Excess publishes get `ERROR { code: "RATE_LIMITED" }`. In-process like the other rate limits, so it is per relay instance.
+- Pause (`POST /admin/apps/{id}/pause`, `.../resume`): every `PUBLISH` and `CREATE_CHANNEL` is refused with `ERROR { code: "APP_PAUSED" }` (stamped with `eventId` / `channelId`). Reads, `SUBSCRIBE`, `FETCH` and connections are untouched, so clients stay online and read-only. SDKs treat `APP_PAUSED` as a transient limit: it surfaces through `OnLimited` / `limited` / `on_limited` and unsent events stay in the outbox and are delivered after resume. Pausing is idempotent and keeps the original `pausedAt`.
+- Throttle (`PATCH /admin/apps/{id}/throttle` with `{ "perMinute": 600 }`, `null` removes it) caps the app's **total** publishes per minute across all clients (token bucket, one shared bucket per app; the per-client `publish_rate_per_minute` quota still applies on top). Excess publishes get `ERROR { code: "RATE_LIMITED" }`. In-process like the other rate limits, so it is per relay instance.
 
 Both persist in the `apps` table (`paused_at`, `throttle_per_minute`), are returned as `pausedAt` / `throttlePerMinute` by `GET /admin/apps[/{id}]`, are audited (`app.pause`, `app.resume`, `app.throttle`), and return `409` for a soft-deleted app. `GET /admin/metrics` reports `pausedApps`.
 
@@ -263,15 +263,15 @@ Every mutating admin action (`auth.login`, `channel.delete`, `app.quotas`, `app.
 
 ### Web GUI
 
-The static SPA at `/admin/` (served from `wwwroot/admin/`, no build step, all assets vendored — it makes no third-party requests and ships a strict Content-Security-Policy) provides:
+The static SPA at `/admin/` (served from `wwwroot/admin/`, no build step, all assets vendored, so it makes no third-party requests and ships a strict Content-Security-Policy) provides:
 
-- **Overview** — connections, apps, live channels, active alerts.
-- **Apps** — list (with a *show deleted* toggle) and a per-app **dashboard**: active connections, messages / storage / channel utilisation against quotas, a 12-month message chart, top channels, editable limits (blank = no limit), a **Traffic control** card (pause / resume publishing, throttle), owner rebind, discovery toggle, **Export data**, and a *danger zone* with type-to-confirm delete and one-click restore.
-- **Channels** — browser with detail, members and soft-delete.
-- **Alerts** — open quota alerts with acknowledge.
-- **Audit** — the 200 most recent admin actions.
+- An overview of connections, apps, live channels and active alerts.
+- An apps list (with a *show deleted* toggle) and a per-app **dashboard**: active connections, messages / storage / channel utilisation against quotas, a 12-month message chart, top channels, editable limits (blank = no limit), a **Traffic control** card (pause / resume publishing, throttle), owner rebind, discovery toggle, **Export data**, and a *danger zone* with type-to-confirm delete and one-click restore.
+- A channels browser with detail, members and soft-delete.
+- Open quota alerts with acknowledge.
+- An audit view of the 200 most recent admin actions.
 
-The login screen takes a base64url-encoded 32-byte Ed25519 seed and performs the challenge / sign / verify dance entirely in the browser — the seed never leaves the page. Token + expiry are cached in `sessionStorage`. Signing uses the vendored `@noble/ed25519` 2.1.0 (MIT) and WebCrypto, so the page needs a secure context (HTTPS or `localhost`). Fonts (Inter, JetBrains Mono) are bundled under SIL OFL 1.1; licenses sit next to the files in `wwwroot/admin/fonts/` and `wwwroot/admin/vendor/`.
+The login screen takes a base64url-encoded 32-byte Ed25519 seed and performs the challenge / sign / verify dance entirely in the browser; the seed never leaves the page. Token + expiry are cached in `sessionStorage`. Signing uses the vendored `@noble/ed25519` 2.1.0 (MIT) and WebCrypto, so the page needs a secure context (HTTPS or `localhost`). Fonts (Inter, JetBrains Mono) are bundled under SIL OFL 1.1; licenses sit next to the files in `wwwroot/admin/fonts/` and `wwwroot/admin/vendor/`.
 
 ## `AppQuotaPruner` (Postgres only)
 
@@ -290,10 +290,10 @@ If `Enabled` is `false` (the default), the service logs a single info message at
 
 Each sweep iterates every row in `apps` and, per quota:
 
-- `retention_days` → `DELETE FROM events WHERE channel_id IN (<app namespace>) AND received_at < now() - make_interval(days => $)`.
-- `max_events_per_channel` → keeps the most recent N events per channel under the app via `ROW_NUMBER() OVER (PARTITION BY channel_id ORDER BY sequence DESC)`.
-- `total_storage_bytes` → `SUM(pg_column_size(payload))` written to the in-process accountant.
-- `max_messages_per_month` → `COUNT(*)` over events received since the current calendar-month period start, written to the in-process accountant **and** upserted into `app_usage` for durability across restarts. This runs for **every** app (not only those with the quota) so the admin usage history is complete.
+- `retention_days`: `DELETE FROM events WHERE channel_id IN (<app namespace>) AND received_at < now() - make_interval(days => $)`.
+- `max_events_per_channel`: keeps the most recent N events per channel under the app via `ROW_NUMBER() OVER (PARTITION BY channel_id ORDER BY sequence DESC)`.
+- `total_storage_bytes`: `SUM(pg_column_size(payload))` written to the in-process accountant.
+- `max_messages_per_month`: `COUNT(*)` over events received since the current calendar-month period start, written to the in-process accountant **and** upserted into `app_usage` for durability across restarts. This runs for **every** app (not only those with the quota) so the admin usage history is complete.
 
 After measuring, each sweep also evaluates [quota alerts](#appalerts) for the app.
 
@@ -309,7 +309,7 @@ When the `AppQuotaPruner` is enabled, each sweep compares an app's measured usag
 }
 ```
 
-An alert is open until usage drops below the threshold (for example after a quota increase or a month rollover — message alerts belong to one usage period) and is then resolved automatically; at most one open alert exists per (app, metric, threshold). Acknowledging (`POST /admin/alerts/{id}/ack`) only marks it as seen. The relay does not send notifications: operators and platforms such as Atrium poll `GET /admin/alerts` and notify however they like.
+An alert is open until usage drops below the threshold (for example after a quota increase or a month rollover, since message alerts belong to one usage period) and is then resolved automatically; at most one open alert exists per (app, metric, threshold). Acknowledging (`POST /admin/alerts/{id}/ack`) only marks it as seen. The relay does not send notifications: operators and platforms such as Atrium poll `GET /admin/alerts` and notify however they like.
 
 ## `AppDeletionPruner` (Postgres only)
 
@@ -325,7 +325,7 @@ The `AppDeletionPrunerService` permanently purges apps soft-deleted via [`DELETE
 }
 ```
 
-With `Enabled=false` (the default) deleted apps are blocked for clients but their data stays on disk. The [`ChannelDeletionPruner`](#channeldeletionpruner-postgres-only) skips channels belonging to a soft-deleted app, so the app's own grace period governs and a restore within it is lossless. **Purging is irreversible** — export first.
+With `Enabled=false` (the default) deleted apps are blocked for clients but their data stays on disk. The [`ChannelDeletionPruner`](#channeldeletionpruner-postgres-only) skips channels belonging to a soft-deleted app, so the app's own grace period governs and a restore within it is lossless. **Purging is irreversible**, so export first.
 
 ## `ChannelDeletionPruner` (Postgres only)
 
@@ -359,7 +359,7 @@ The `ExpiredEventCleanupService` periodically deletes events whose `expires_at` 
 }
 ```
 
-If `Enabled` is `false` (the default), the service logs a single info message at startup and exits. Expired events are still **excluded from catch-up reads** even when the cleanup service is disabled — they just accumulate on disk until you turn it on.
+If `Enabled` is `false` (the default), the service logs a single info message at startup and exits. Expired events are still **excluded from catch-up reads** even when the cleanup service is disabled; they just accumulate on disk until you turn it on.
 
 A single sweep runs the equivalent of:
 
@@ -377,7 +377,7 @@ Enable the sweep in production deployments where you actually use TTL events (e.
 ## Server-to-server discovery (federation)
 
 Relays can optionally gossip signed self-descriptions to each other so a client whose relays are
-all failing can discover *other* relays hosting the same app — the recovery path when the owner
+all failing can discover *other* relays hosting the same app. This is the recovery path when the owner
 never published a fresh [relay manifest](protocol.md#relay-manifests-server-independence). There is
 **no central hub**: relays pull each other's descriptors by anti-entropy and any one reachable
 relay can answer "who else hosts this app?". See
@@ -405,18 +405,18 @@ Federation is **off by default** and enabled per relay:
 
 **Dual opt-in.** A relay advertises an app only when *both* the operator enabled `Discovery` **and**
 the app owner set the per-app `discoverable` flag (at `REGISTER_APP` or via `PATCH
-/admin/apps/{id}/discoverable`). `discoverable` is relay-side metadata — it is never parsed from an
+/admin/apps/{id}/discoverable`). `discoverable` is relay-side metadata and is never parsed from an
 event payload, so the relay keeps interpreting nothing about app data.
 
 **Relay identity.** Descriptors are self-signed with an Ed25519 relay key. If `SigningKey` is set
 (base64url seed) it is used directly; otherwise the relay loads or generates a key at
 `{ContentRoot}/.vesta/relay-key.json` (a warning is logged when it generates one, since a
 throwaway key changes the relay's advertised identity on each fresh deployment). The relay key is a
-federation identity only — it is unrelated to `Admin:BootstrapPublicKeys` and grants no admin
+federation identity only. It is unrelated to `Admin:BootstrapPublicKeys` and grants no admin
 rights.
 
 **Open-mode hint.** The descriptor's `acceptsUnregisteredApps` field mirrors this relay's own
-`!RequireAppRegistration && AllowedApps.Count == 0` check — operators don't set it directly. It
+`!RequireAppRegistration && AllowedApps.Count == 0` check; operators don't set it directly. It
 lets a client's [relay-recovery picker](relay-recovery.md#adopting-under-a-different-namespace)
 show whether registering a namespace is likely needed before the user adopts a discovered relay.
 
@@ -429,7 +429,7 @@ show whether registering a namespace is likely needed before the user adopts a d
 | `GET /federation/apps/{appId}` | Descriptors (own + peers) that advertise the given app.                |
 
 **Trust.** A descriptor proves only that the relay authored it and *claims* to host an app; a relay
-can lie. Clients therefore treat discovered relays as **show-only** — they verify the signature and
+can lie. Clients therefore treat discovered relays as **show-only**: they verify the signature and
 cross-check the advertised owner against the app's trust anchor, then present survivors for the user
 to adopt manually. Owner-signed manifest relays remain the only **automatic** failover tier.
 
@@ -447,7 +447,7 @@ dotnet ef migrations add <Name> --project src/VestaServer/VestaServer.csproj
 
 | Path      | Protocol  | Purpose                                                                 |
 | --------- | --------- | ----------------------------------------------------------------------- |
-| `/ws`     | WebSocket | Primary protocol endpoint (`HELLO` → `PUBLISH` / `SUBSCRIBE` / `FETCH`) |
+| `/ws`     | WebSocket | Primary protocol endpoint (`HELLO`, then `PUBLISH` / `SUBSCRIBE` / `FETCH`) |
 | `/health` | HTTP GET  | Liveness check (returns `200 OK`)                                       |
 
 ## Example `appsettings.Production.json`
@@ -477,5 +477,5 @@ dotnet ef migrations add <Name> --project src/VestaServer/VestaServer.csproj
 
 ## See also
 
-- [events.md](events.md) — TTL events and the `metadata.ttlSeconds` contract
+- [events.md](events.md): TTL events and the `metadata.ttlSeconds` contract
 - [design.md](design.md): why the relay is built the way it is

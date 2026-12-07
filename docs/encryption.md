@@ -1,6 +1,6 @@
 # Encrypted channels
 
-An **encrypted channel** is a private channel whose payloads the relay cannot read. Members encrypt before publishing and decrypt after receiving; the relay stores and forwards ciphertext, assigns sequences, enforces membership and refuses anything that is not an encrypted envelope. If a user ever fails over to a relay you do not operate, that relay sees nothing either — which is what makes relay fungibility safe for private data.
+An **encrypted channel** is a private channel whose payloads the relay cannot read. Members encrypt before publishing and decrypt after receiving; the relay stores and forwards ciphertext, assigns sequences, enforces membership and refuses anything that is not an encrypted envelope. If a user ever fails over to a relay you do not operate, that relay sees nothing either, which is what makes relay fungibility safe for private data.
 
 Use it for: a household's shared notes, a club committee's minutes, a support group's chat, anything you would not want a relay operator (including a managed one) to be able to read. Do **not** use it for presence or a public noticeboard: encryption costs a key handshake per member and makes payloads opaque to every tool, and the operator may [count and price](server-configuration.md#app-quotas--rate-limits) encrypted channels.
 
@@ -74,7 +74,7 @@ member ◀──(vesta.channel-key { recipient, keys:[{epoch,epk,n,ct}…] })─
 
 ## Removing a member
 
-`RemoveMemberAsync(clientId)` does three things: `REVOKE_ACCESS` on the relay (the relay now refuses the member's publishes and fetches), forgets the member's X25519 key, and `RotateKeyAsync()` — a new epoch sealed to everyone still in the store. The removed member can still decrypt what it already had (it held those keys; there is **no forward secrecy** in this version), but nothing published afterwards.
+`RemoveMemberAsync(clientId)` does three things: `REVOKE_ACCESS` on the relay (the relay now refuses the member's publishes and fetches), forgets the member's X25519 key, and `RotateKeyAsync()`, which creates a new epoch sealed to everyone still in the store. The removed member can still decrypt what it already had (it held those keys; there is **no forward secrecy** in this version), but nothing published afterwards.
 
 Rotate on its own whenever a key may have leaked. Rotation is cheap: one `vesta.channel-key` event per remaining member.
 
@@ -129,13 +129,13 @@ protocol; they are pure functions.
 | Sealed box | `Sealing.Seal` / `Sealing.Open` (`seal` / `open`), `SealedBox` | `seal`, `openSealed`, `SealedBox` | `seal`, `open_sealed`, `SealedBox` |
 | Shamir *k*-of-*n* | `Shamir.Split` / `Shamir.Combine` (`split` / `combine`), `ShamirShare` | `splitSecret`, `combineShares`, `ShamirShare` | `split_secret`, `combine_shares`, `ShamirShare` |
 
-- **Sealed box**: encrypts any bytes to one X25519 public key (`ChannelKeyPair.publicKey`, derived from an identity or
+- A sealed box encrypts any bytes to one X25519 public key (`ChannelKeyPair.publicKey`, derived from an identity or
   from any 32-byte seed). Same construction as channel-key sealing (ephemeral X25519, HKDF-SHA256 with salt
-  `epk ‖ recipientPub`, AES-256-GCM) but with HKDF info `vesta-seal-v1` and **your** associated data. The AAD is not
+  `epk || recipientPub`, AES-256-GCM) but with HKDF info `vesta-seal-v1` and **your** associated data. The AAD is not
   stored in the box: put everything that identifies the context in it (what it is, which object, which recipient), so a
   box cannot be cut out and replayed elsewhere. JSON form `{ "epk", "n", "ct" }`, all base64url.
-- **Shamir over GF(256)** (AES field, polynomial 0x11B): split a secret into *n* ≤ 255 shares, any *k* of which rebuild
-  it; *k* − 1 shares reveal nothing about it. A share's byte form is `index ‖ value` (one index byte 1..255, then one byte
+- Shamir over GF(256) (AES field, polynomial 0x11B) splits a secret into *n* <= 255 shares, any *k* of which rebuild
+  it; *k* - 1 shares reveal nothing about it. A share's byte form is `index || value` (one index byte 1..255, then one byte
   per secret byte), so it fits straight into a sealed box. `combine` **cannot detect too few or wrong shares**: it returns
   a wrong secret, not an error. Split a random key rather than the data itself, and encrypt the data with an
   authenticated cipher under that key, so a bad combination fails loudly.

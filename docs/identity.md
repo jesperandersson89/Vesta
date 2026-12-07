@@ -28,7 +28,7 @@ Turns the identity into a JSON blob that is safe to store anywhere (a file, a cl
 
 A wrong password, a damaged blob or an unsupported version throws `IdentityBackupException` / `IdentityBackupError`.
 
-**Format (v1)** — the same in every SDK, see [IdentityBackup.cs](../src/VestaCore/Identity/IdentityBackup.cs):
+**Format (v1)**, the same in every SDK, see [IdentityBackup.cs](../src/VestaCore/Identity/IdentityBackup.cs):
 
 ```json
 { "format": "vesta-identity-backup", "version": 1, "clientId": "E545QOZLVJFyIIjZoNdBYo",
@@ -40,11 +40,11 @@ A wrong password, a damaged blob or an unsupported version throws `IdentityBacku
 - Argon2id (RFC 9106) derives **64 bytes** from the NFKC-normalised UTF-8 password; the first 32 are the AES-256-GCM key (the rest locate [relay backups](#relay-stored-backup)). Default cost is 64 MiB and 3 passes (about a second); the cost is stored in the blob, so it can be raised later.
 - The `clientId` is authenticated as associated data (`"vesta-identity-backup-v1\n" + clientId`), so a blob cannot be relabelled, and import checks the decrypted seed really derives that id.
 - Blobs are untrusted input: import refuses a cost above 512 MiB / 10 passes before doing any work.
-- Test vector (any SDK must open it): password `correct horse battery staple`, seed `32 × 0x00`, `memoryKiB` 256, `iterations` 1 — the blob in [IdentityBackupTests.cs](../tests/VestaCore.Tests/IdentityBackupTests.cs).
+- Test vector (any SDK must open it): password `correct horse battery staple`, seed 32 bytes of `0x00`, `memoryKiB` 256, `iterations` 1; the blob is in [IdentityBackupTests.cs](../tests/VestaCore.Tests/IdentityBackupTests.cs).
 
 ## Recovery phrase
 
-`identity.ToRecoveryPhrase()` / `toRecoveryPhrase()` / `to_recovery_phrase()` returns 24 words from the BIP-39 English list; `FromRecoveryPhrase` reverses it (case and extra whitespace ignored, a typo is caught by the checksum). It encodes the seed directly (BIP-39 entropy-to-mnemonic: 256 bits plus an 8-bit SHA-256 checksum) and does **not** use BIP-39's PBKDF2 stretching or passphrase, so it is not interchangeable with a crypto-wallet seed. Vectors: 32 × `0x00` → `abandon` ×23 `art`; 32 × `0xFF` → `zoo` ×23 `vote`.
+`identity.ToRecoveryPhrase()` / `toRecoveryPhrase()` / `to_recovery_phrase()` returns 24 words from the BIP-39 English list; `FromRecoveryPhrase` reverses it (case and extra whitespace ignored, a typo is caught by the checksum). It encodes the seed directly (BIP-39 entropy-to-mnemonic: 256 bits plus an 8-bit SHA-256 checksum) and does **not** use BIP-39's PBKDF2 stretching or passphrase, so it is not interchangeable with a crypto-wallet seed. Vectors: 32 bytes of `0x00` give `abandon` 23 times then `art`; 32 bytes of `0xFF` give `zoo` 23 times then `vote`.
 
 The phrase is the identity with no password in front of it. Tell users to write it down offline and never type it into anything but your app.
 
@@ -56,10 +56,10 @@ For the user who lost every device and remembers only a login. The encrypted ide
 backup = RelayBackup.Derive(appId, username, password)     // one Argon2id run
 backup.ChannelId  = "vesta/identity-backup/{32 hex}"      // derived, unguessable
 publish:  backup.CreateEvent(identity)                    // signed, replace: true, type "vesta.identity-backup"
-restore:  FETCH backup.ChannelId (all pages) → backup.Restore(events)
+restore:  FETCH backup.ChannelId (all pages) -> backup.Restore(events)
 ```
 
-The whole restore is one call on a device that has nothing but the login (it connects with a throwaway identity, derives the keys, pages the channel and returns the identity, or `null` when no backup matches — a wrong password looks the same as an unknown username):
+The whole restore is one call on a device that has nothing but the login (it connects with a throwaway identity, derives the keys, pages the channel and returns the identity, or `null` when no backup matches; a wrong password looks the same as an unknown username):
 
 | Language   | One-call recovery                                                                             | On an existing connection                        |
 | ---------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------ |
@@ -77,9 +77,9 @@ The lower-level pieces, for apps that manage their own connection:
 
 How it is built, and why:
 
-- **One derivation, two outputs.** The Argon2id salt is `sha256("vesta-backup-v1\n{appId}\n{username}")[:16]` (username trimmed, NFKC, lower-cased). Bytes 0–31 of the output encrypt, bytes 32–47 (hex) name the channel. Without the password you can neither find the channel nor enumerate users by guessing usernames.
-- **The restoring device has no key.** It connects with a throwaway identity, fetches the channel and decrypts. Fetching is the ordinary `FETCH` (page until the end, see `Protocol:MaxFetchLimit` in [server-configuration.md](server-configuration.md#catch-up-paging)).
-- **Anyone can write to the channel** (it is a public channel in the reserved `vesta/` namespace, so no app quota or registration applies), so junk is expected. `Restore` derives the key once, skips any blob whose salt or cost differs without running another KDF, and accepts only a blob that decrypts and matches its own `clientId`. Someone who learns the channel id can bury the real backup under junk but cannot read or replace it: `replace` is per publisher, and they are not you.
+- One derivation gives two outputs. The Argon2id salt is `sha256("vesta-backup-v1\n{appId}\n{username}")[:16]` (username trimmed, NFKC, lower-cased). Bytes 0–31 of the output encrypt, bytes 32–47 (hex) name the channel. Without the password you can neither find the channel nor enumerate users by guessing usernames.
+- The restoring device has no key. It connects with a throwaway identity, fetches the channel and decrypts. Fetching is the ordinary `FETCH` (page until the end, see `Protocol:MaxFetchLimit` in [server-configuration.md](server-configuration.md#catch-up-paging)).
+- Anyone can write to the channel (it is a public channel in the reserved `vesta/` namespace, so no app quota or registration applies), so junk is expected. `Restore` derives the key once, skips any blob whose salt or cost differs without running another KDF, and accepts only a blob that decrypts and matches its own `clientId`. Someone who learns the channel id can bury the real backup under junk but cannot read or replace it: `replace` is per publisher, and they are not you.
 - **Updating** is publishing again from the same identity: the relay keeps only the latest event per `(channel, client, type)`.
 
 What it does **not** do, deliberately:
@@ -100,15 +100,15 @@ If your app wants a conventional login ("username + password, any device") and y
 sign up:  keys = RelayBackup.Derive(appId, username, password)
           POST /accounts { username, keys.AuthSecret, keys.ExportBlob(identity) }
 log in:   keys = RelayBackup.Derive(appId, username, password)        // same derivation, any device
-          POST /accounts/login { username, keys.AuthSecret }  →  { blob }
+          POST /accounts/login { username, keys.AuthSecret }  ->  { blob }
           identity = keys.ImportBlob(blob)                            // decrypted locally
 ```
 
-- **`AuthSecret`** is `base64url(HMAC-SHA256(material, "vesta-account-auth-v1"))` over the same 64-byte Argon2id output that encrypts the blob (bytes 0–31 key, 32–47 relay channel). It is one-way: the server can check that a login derived the same secret but cannot get the encryption key from it. `ExportBlob` / `ImportBlob` are `RelayBackup`'s account-bound variants of the export format (the salt is derived from app and username, so the blob only opens for that account).
-- **C#** `RelayBackup.AuthSecret`, `ExportBlob`, `ImportBlob`; **TypeScript** `authSecret`, `await exportBlob`, `await importBlob`; **Python** `auth_secret`, `export_blob`, `import_blob`. A shared test vector pins the secret across the three.
-- **Reference server:** [examples/AccountServer](../examples/AccountServer/README.md) is a runnable ASP.NET minimal API with signup, login, blob update, password change and delete, a login throttle, and no Vesta dependency. Its tests ([AccountFlowTests.cs](../tests/AccountServer.Tests/AccountFlowTests.cs)) run the whole flow with the SDK.
-- **Changing the password** re-derives everything: publish the new `AuthSecret` and a blob exported under the new derivation (`POST /accounts/password`). The identity itself does not change.
-- **A leaked account database** equals a leaked exported backup: offline password guessing, each guess an Argon2id run. Enforce strong passwords and keep the 64 MiB default cost.
+- `AuthSecret` is `base64url(HMAC-SHA256(material, "vesta-account-auth-v1"))` over the same 64-byte Argon2id output that encrypts the blob (bytes 0–31 key, 32–47 relay channel). It is one-way: the server can check that a login derived the same secret but cannot get the encryption key from it. `ExportBlob` / `ImportBlob` are `RelayBackup`'s account-bound variants of the export format (the salt is derived from app and username, so the blob only opens for that account).
+- The C# names are `RelayBackup.AuthSecret`, `ExportBlob`, `ImportBlob`; in TypeScript `authSecret`, `await exportBlob`, `await importBlob`; in Python `auth_secret`, `export_blob`, `import_blob`. A shared test vector pins the secret across the three.
+- The reference server is [examples/AccountServer](../examples/AccountServer/README.md), a runnable ASP.NET minimal API with signup, login, blob update, password change and delete, a login throttle, and no Vesta dependency. Its tests ([AccountFlowTests.cs](../tests/AccountServer.Tests/AccountFlowTests.cs)) run the whole flow with the SDK.
+- Changing the password re-derives everything: publish the new `AuthSecret` and a blob exported under the new derivation (`POST /accounts/password`). The identity itself does not change.
+- A leaked account database equals a leaked exported backup: offline password guessing, each guess an Argon2id run. Enforce strong passwords and keep the 64 MiB default cost.
 
 ### If you stop running it
 

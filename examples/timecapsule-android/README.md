@@ -76,7 +76,7 @@ There is no directory and no usernames.
 
 1. A random 32-byte **content key** encrypts the letter (AES-256-GCM).
 2. The key is split with **Shamir's secret sharing** into one share per recipient; any *k* of the *n* recipients
-   rebuild it, and *k* − 1 learn nothing. You choose *k*; it is at least 2 whenever there is more than one recipient,
+   rebuild it, and *k* - 1 learn nothing. You choose *k*; it is at least 2 whenever there is more than one recipient,
    and you are a recipient by default (which keeps a copy and gives you one share, never more).
 3. Each recipient gets an **envelope** (title, opening time, the recipient list, their share) **sealed** to their inbox
    key. The relay sees neither the date nor the title.

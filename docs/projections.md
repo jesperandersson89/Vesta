@@ -16,7 +16,7 @@ The SDK provides four reusable building blocks so you don't have to hand-roll th
 
 | Primitive              | State shape                         | Conflict policy                                 | Use for                                                |
 | ---------------------- | ----------------------------------- | ----------------------------------------------- | ------------------------------------------------------ |
-| `AppendOnlyLog<T>`     | `IReadOnlyList<T>`                  | None — every event adds an item (dedup by `id`) | Chat messages, audit logs, todo items                  |
+| `AppendOnlyLog<T>`     | `IReadOnlyList<T>`                  | None: every event adds an item (dedup by `id`)  | Chat messages, audit logs, todo items                  |
 | `LwwRegister<T>`       | `T?`                                | Latest `timestamp` wins                         | A single shared value (selected color, document title) |
 | `LwwMap<TKey, TValue>` | `IReadOnlyDictionary<TKey, TValue>` | Per-key LWW with tombstones                     | Presence, user preferences, key/value state            |
 | `EventReducer<TState>` | `TState` (you define)               | You decide                                      | Custom projections (e.g. `TodoListState`)              |
@@ -45,7 +45,7 @@ connection.OnEvent += msg => chat.Apply(new SequencedEvent(msg.Event, msg.Sequen
 ```
 
 - Events whose projector returns `null` are skipped (so you can mix event types on one channel).
-- Dedup by `evt.Id` means `ApplyLocal` followed by the server's echo is safe — the item only appears once.
+- Dedup by `evt.Id` means `ApplyLocal` followed by the server's echo is safe, since the item only appears once.
 
 ## `LwwRegister<T>`
 
@@ -77,7 +77,7 @@ LwwMap<string, int> scores = new(evt => evt.EventType switch
 - Tombstones are kept internally; `State` and `TryGetValue` hide them.
 - A genuinely-newer `Set` after a `Remove` reanimates the key with the new value.
 
-This is the canonical pattern for presence — see [examples/Presence.CLI/PresenceState.cs](../examples/Presence.CLI/PresenceState.cs) for a real-world composition that layers TTL-based "is online" derivation on top of `LwwMap<string, Heartbeat>`.
+This is the canonical pattern for presence; see [examples/Presence.CLI/PresenceState.cs](../examples/Presence.CLI/PresenceState.cs) for a real-world composition that layers TTL-based "is online" derivation on top of `LwwMap<string, Heartbeat>`.
 
 ## Custom: subclass `EventReducer<TState>`
 
@@ -97,15 +97,15 @@ public sealed class CounterState : EventReducer<int>
 }
 ```
 
-- `Reduce` is called under `SyncRoot` — your code doesn't need its own locking for the state field.
+- `Reduce` is called under `SyncRoot`, so your code doesn't need its own locking for the state field.
 - Don't advance `LastSequence` yourself; the base class does it after `Reduce` returns successfully (and only for `Apply(SequencedEvent)`, not `ApplyLocal`).
 - See [examples/TodoList.CLI/TodoListState.cs](../examples/TodoList.CLI/TodoListState.cs) for a hand-rolled projection with per-item LWW across multiple fields.
 
 ## Snapshotting
 
-Replaying the full event log on every cold start gets expensive fast. All three SDKs persist projection state via a `ProjectionStore` interface (`IProjectionStore` in C#) so a client can boot, restore, and only fetch events newer than the saved sequence — C# ships `SqliteProjectionStore` by default, TypeScript ships `InMemoryProjectionStore` / `LocalStorageProjectionStore` (browser) / `FileProjectionStore` (Node, via the `vesta-client/node` subpath), and Python ships `InMemoryProjectionStore` / `SqliteProjectionStore`.
+Replaying the full event log on every cold start gets expensive fast. All three SDKs persist projection state via a `ProjectionStore` interface (`IProjectionStore` in C#) so a client can boot, restore, and only fetch events newer than the saved sequence. C# ships `SqliteProjectionStore` by default, TypeScript ships `InMemoryProjectionStore` / `LocalStorageProjectionStore` (browser) / `FileProjectionStore` (Node, via the `vesta-client/node` subpath), and Python ships `InMemoryProjectionStore` / `SqliteProjectionStore`.
 
-The three built-in reducers (`AppendOnlyLog`, `LwwRegister`, `LwwMap`) implement `snapshot()` / `restore(snapshot)` out of the box in all three SDKs. User-defined reducers can opt in by overriding both methods (default throws `SnapshotNotSupportedException` / `SnapshotNotSupportedError`).
+The three built-in reducers (`AppendOnlyLog`, `LwwRegister`, `LwwMap`) implement `snapshot()` / `restore(snapshot)` in all three SDKs. User-defined reducers can opt in by overriding both methods (default throws `SnapshotNotSupportedException` / `SnapshotNotSupportedError`).
 
 ```csharp
 using SqliteProjectionStore store = new("Data Source=projections.db");
@@ -121,38 +121,38 @@ await connection.FetchAsync("presence/myapp", fromSequence: presence.LastSequenc
 await store.SaveAsync("presence/myapp", "presence", presence);
 ```
 
-The store keys snapshots by `(channelId, projectionId)` — a single channel may have multiple projections (e.g. chat history _and_ a presence map) saved independently. The `state_json` blob is opaque to the store; each reducer owns its own serialization format (including timestamps, tombstones, dedup sets — not just the public `State` view).
+The store keys snapshots by `(channelId, projectionId)`, so a single channel may have multiple projections (e.g. chat history _and_ a presence map) saved independently. The `state_json` blob is opaque to the store; each reducer owns its own serialization format (including timestamps, tombstones and dedup sets, not just the public `State` view).
 
-`ProjectionCheckpoint(string ChannelId, long LastSequence)` remains available as a smaller record if you want to track sequence positions without state — but for the common case, `Snapshot()` carries both.
+`ProjectionCheckpoint(string ChannelId, long LastSequence)` remains available as a smaller record if you want to track sequence positions without state, but for the common case `Snapshot()` carries both.
 
 ### Choosing a storage backend
 
-`IProjectionStore` is deliberately storage-agnostic — the SQLite default is just what we ship. Plug in whatever fits your environment:
+`IProjectionStore` is deliberately storage-agnostic, and the SQLite default is just what we ship. Plug in whatever fits your environment:
 
 | Environment                 | Recommended backend                                                 | Why                                                             |
 | --------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------- |
-| .NET desktop / CLI / server | `SqliteProjectionStore` (default)                                   | Embedded, transactional, single file — already there            |
+| .NET desktop / CLI / server | `SqliteProjectionStore` (default)                                   | Embedded, transactional, single file, already there             |
 | .NET AOT / Blazor-WASM      | Custom impl over LiteDB or files                                    | Avoids the native SQLite dependency                             |
 | Browser (TS)                | `LocalStorageProjectionStore`                                       | Ships in the package root; async, persistent, no native deps    |
 | Node (TS)                   | `FileProjectionStore` (`vesta-client/node`)                          | Single JSON file per store; demo-scale, not high-throughput     |
 | Python                      | `SqliteProjectionStore`                                              | Snapshots are small and SQLite is in the stdlib                 |
 | Tests / ephemeral           | `InMemoryProjectionStore` (all three SDKs)                          | Zero setup                                                      |
 
-Anything that can durably store `(channelId, projectionId) → (lastSequence, opaqueJson)` works. Redis, a remote API, or a flat file directory are all valid — implement the store interface and pass it where the default would go.
+Anything that can durably store `(channelId, projectionId) -> (lastSequence, opaqueJson)` works. Redis, a remote API, or a flat file directory are all valid: implement the store interface and pass it where the default would go.
 
 ## Thread safety
 
-The C# and Python implementations are thread-safe via an internal lock (`EventReducer.SyncRoot` / `_lock`). The TypeScript implementation has no lock — JavaScript is single-threaded so it isn't needed. `State` returns a defensive snapshot in C# / Python; in TypeScript it returns a `ReadonlyMap` view backed by the internal map (treat as read-only).
+The C# and Python implementations are thread-safe via an internal lock (`EventReducer.SyncRoot` / `_lock`). The TypeScript implementation has no lock because JavaScript is single-threaded. `State` returns a defensive snapshot in C# / Python; in TypeScript it returns a `ReadonlyMap` view backed by the internal map (treat as read-only).
 
 ## Cross-language parity
 
 The three implementations share identical semantics: `applyLocal` never advances `lastSequence`; `apply` advances only on strict-greater sequence; ties on timestamp preserve the existing value; `LwwMap` tombstones survive stale `set`s. The same channel projected by a C#, TS, and Python client converges to the same state. Worked examples:
 
-- C# — [examples/Presence.CLI/PresenceState.cs](../examples/Presence.CLI/PresenceState.cs) uses `LwwMap<string, Heartbeat>` for presence, with snapshotting.
-- TypeScript — [examples/clipboard-ts/src/main.ts](../examples/clipboard-ts/src/main.ts) uses `LwwMap<string, ClipboardEntry>` for per-author latest paste, with snapshotting via `FileProjectionStore`.
-- Python — [examples/colorwheel-py/main.py](../examples/colorwheel-py/main.py) uses `LwwMap[str, dict]` for per-user color; [examples/collab-edit-py/main.py](../examples/collab-edit-py/main.py) uses `LwwRegister[dict]` for the single shared document. Both snapshot via `SqliteProjectionStore`. See also [clients/vesta-client-py/tests/test_projections.py](../clients/vesta-client-py/tests/test_projections.py) for the full primitive surface in use.
+- C#: [examples/Presence.CLI/PresenceState.cs](../examples/Presence.CLI/PresenceState.cs) uses `LwwMap<string, Heartbeat>` for presence, with snapshotting.
+- TypeScript: [examples/clipboard-ts/src/main.ts](../examples/clipboard-ts/src/main.ts) uses `LwwMap<string, ClipboardEntry>` for per-author latest paste, with snapshotting via `FileProjectionStore`.
+- Python: [examples/colorwheel-py/main.py](../examples/colorwheel-py/main.py) uses `LwwMap[str, dict]` for per-user color; [examples/collab-edit-py/main.py](../examples/collab-edit-py/main.py) uses `LwwRegister[dict]` for the single shared document. Both snapshot via `SqliteProjectionStore`. See also [clients/vesta-client-py/tests/test_projections.py](../clients/vesta-client-py/tests/test_projections.py) for the full primitive surface in use.
 
 ## See also
 
-- [events.md](events.md) — what an event looks like before you project it
+- [events.md](events.md): what an event looks like before you project it
 - [design.md](design.md): the reasoning behind last-writer-wins and append-only as the two built-in policies

@@ -16,12 +16,12 @@ It is not meant for fast-tick real-time games. A relay that stores JSON events o
 
 ## Principles
 
-1. **Data belongs to the client.** The relay stores and forwards signed events and does not look inside payloads. Business rules run in clients.
-2. **The relay is not an authority.** It assigns a sequence number per channel and enforces the operator's policy (access control, quotas). Nothing else.
-3. **The protocol is the product.** The C#, TypeScript, Python and Kotlin clients are peers; the wire format is the contract between them.
-4. **Offline first.** Clients keep a local cache and an outbox, and catch up by sequence number after reconnecting.
-5. **Conflict resolution is the app's decision.** The SDK offers last-writer-wins and append-only building blocks; it does not pick a policy for you.
-6. **Relays are interchangeable.** See above.
+1. Data belongs to the client. The relay stores and forwards signed events and does not look inside payloads. Business rules run in clients.
+2. The relay is not an authority. It assigns a sequence number per channel and enforces the operator's policy (access control, quotas). Nothing else.
+3. The protocol is the product. The C#, TypeScript, Python and Kotlin clients are peers; the wire format is the contract between them.
+4. Offline first: clients keep a local cache and an outbox, and catch up by sequence number after reconnecting.
+5. Conflict resolution is the app's decision. The SDK offers last-writer-wins and append-only building blocks; it does not pick a policy for you.
+6. Relays are interchangeable, as described above.
 
 ## Who runs what
 
@@ -69,8 +69,8 @@ Implicit creation has a catch: anyone who knows a channel id can create it as pr
 
 ## What is left out on purpose
 
-- **No server-side rules.** The relay does not validate payloads. Rules live in clients or in a small service you run that signs the authoritative events ([patterns.md](patterns.md)).
-- **No queries or joins.** A channel is an ordered stream; state is derived on the client.
-- **No large blobs.** Payloads are JSON with a size cap. Keep media elsewhere and sync references.
-- **No forward secrecy in encrypted channels.** A removed member keeps what it already received. Key distribution also relies on X25519, which a large quantum computer would break; see [encryption.md](encryption.md#quantum-computers).
-- **No automatic relay switching to unknown relays.** Choosing where data goes stays a user decision.
+- The relay does not validate payloads. Rules live in clients or in a small service you run that signs the authoritative events ([patterns.md](patterns.md)).
+- There are no queries or joins. A channel is an ordered stream, and state is derived on the client.
+- Large blobs are out. Payloads are JSON with a size cap, so keep media elsewhere and sync references.
+- Encrypted channels have no forward secrecy: a removed member keeps what it already received. Key distribution also relies on X25519, which a large quantum computer would break; see [encryption.md](encryption.md#quantum-computers).
+- Clients never switch automatically to relays they do not know. Choosing where data goes stays a user decision.

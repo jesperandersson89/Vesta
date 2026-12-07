@@ -1,6 +1,6 @@
 # ChatRoom.CLI
 
-A real-time, multi-user chat room built on Vesta — proves fan-out (many writers,
+A real-time, multi-user chat room built on Vesta. It shows fan-out (many writers,
 many subscribers), presence-style join/leave events, offline outbox, relay
 independence, and server-to-server discovery (federation).
 
@@ -16,16 +16,16 @@ You'll be prompted for a username. Optional environment variables / args:
 | --- | --- | --- |
 | `VESTA_RELAY_URL` (or 1st positional arg) | `ws://localhost:5150/ws` | Relay URL. Comma-separate multiple URLs to seed relay failover. |
 | 2nd positional arg | `{appId}/general` | Channel to join. |
-| `VESTA_APP_ID` | `chat` | App namespace — the first channel segment. |
+| `VESTA_APP_ID` | `chat` | App namespace, the first channel segment. |
 | `VESTA_IDENTITY_FILE` | `~/.vesta/chat-{username}-identity.json` | Point at an identity downloaded from Atrium instead of a locally generated one. |
 | `VESTA_APP_OWNER_KEY` | this client's own key | base64url Ed25519 public key that owner-signed relay manifests must match. |
 | `--register` | off | Call `RegisterAppAsync` once after connecting (needed when the relay requires app registration or restricts registration via an allow-list). |
 
 ## Identity & local cache
 
-- **Identity**: `~/.vesta/chat-{username}-identity.json` — an Ed25519 keypair, generated on
+- Identity: `~/.vesta/chat-{username}-identity.json`, an Ed25519 keypair generated on
   first run and reused on every subsequent run for that username.
-- **Local cache**: `~/.vesta/chat-{username}.db` (SQLite) — every event the server has ever
+- Local cache: `~/.vesta/chat-{username}.db` (SQLite) holds every event the server has ever
   sent this client, plus an offline outbox for messages sent while disconnected.
 
 ## Offline behavior
@@ -59,5 +59,5 @@ Type a message and press Enter to send it. Slash commands:
 | `/publish-manifest <url> [url...]` | Sign & publish an owner relay manifest |
 | `/register` | Register this app id with the relay (see `--register` above) |
 
-If no relay is reachable, the SDK opens its own relay picker (a local web page) automatically —
-there's no in-app command for it.
+If no relay is reachable, the SDK opens its own relay picker (a local web page) automatically,
+so there's no in-app command for it.

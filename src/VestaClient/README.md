@@ -1,6 +1,6 @@
 # VestaProtocol.Client
 
-.NET client library for [Vesta](https://github.com/jesperandersson89/Vesta) — a protocol and
+.NET client library for [Vesta](https://github.com/jesperandersson89/Vesta), a protocol and
 runtime for building networked applications without surrendering ownership to a central service.
 
 Connects to a Vesta relay over WebSocket, signs events with an Ed25519 identity, and persists an

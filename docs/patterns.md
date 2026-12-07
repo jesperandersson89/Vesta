@@ -25,20 +25,20 @@ Use this for announcements, a roster or schedule, a booking ledger, confirmation
 ```
 members ──(toolshed.borrow-request)──▶  toolshed/requests   (public: anyone may write)
                                                 │
-                                      librarian service  ← checks its own records: is the tool in, is the deposit paid
+                                      librarian service  <- checks its own records: is the tool in, is the deposit paid
                                                 │
 members ◀─(toolshed.borrow-confirmed)──  toolshed/ledger    (broadcast: only the librarian writes)
 ```
 
 The same shape fits a shop (request a purchase, confirm against a payment provider), a help-desk (open a ticket, an agent answers), a sign-up sheet (request a slot, the organiser confirms) or a moderated noticeboard.
 
-1. **Give the service its own identity.** The librarian is an ordinary Vesta client with a persistent Ed25519 key. Keep the private key on the machine that runs the service only. It can be a tiny always-on script on a Raspberry Pi, a cron job, or a person's laptop running your app in "librarian mode"; the relay does not care.
-2. **Create a `broadcast` channel as that identity**, before the app ships: `CreateChannelAsync("toolshed/ledger", "broadcast")` / `createChannel(id, { visibility: "broadcast" })` / `create_channel(id, visibility="broadcast")`. The creator is the channel admin; extra writers (co-librarians) go in `initialMembers`. Everyone else can subscribe and fetch, and the relay answers `ACCESS_DENIED` to any other `PUBLISH` (volatile included). See [protocol.md](protocol.md#channel-visibility).
-3. **Pin the librarian's public key in the app**, the same way the app owner's key is compiled into `VestaAppConfig`. Reducers then accept a ledger event only if it passes both checks (never just one, and never trust the relay for it):
+1. Give the service its own identity. The librarian is an ordinary Vesta client with a persistent Ed25519 key. Keep the private key on the machine that runs the service only. It can be a tiny always-on script on a Raspberry Pi, a cron job, or a person's laptop running your app in "librarian mode"; the relay does not care.
+2. Create a `broadcast` channel as that identity, before the app ships: `CreateChannelAsync("toolshed/ledger", "broadcast")` / `createChannel(id, { visibility: "broadcast" })` / `create_channel(id, visibility="broadcast")`. The creator is the channel admin; extra writers (co-librarians) go in `initialMembers`. Everyone else can subscribe and fetch, and the relay answers `ACCESS_DENIED` to any other `PUBLISH` (volatile included). See [protocol.md](protocol.md#channel-visibility).
+3. Pin the librarian's public key in the app, the same way the app owner's key is compiled into `VestaAppConfig`. Reducers then accept a ledger event only if it passes both checks (never just one, and never trust the relay for it):
    - `event.clientId == deriveClientId(librarianPublicKey)`
    - the signature verifies against that key: `EventSigner.VerifyEvent` (C#), `verifyEvent` (TS), `verify_event` (Python).
-4. **Members ask, the service decides.** A member publishes a signed request to a public inbox channel. The librarian checks its own source of truth (is the tool on the shelf, is the deposit paid, a payment webhook for real money) and, only if it holds, publishes a `confirmed` event naming the member's `clientId` and the request's event id. Dedupe on that id: events are idempotent on `event.id`, but your service must not confirm twice.
-5. **Derive state, don't store it.** "Who has which tool" is a fold over the confirmed events from the pinned signer (`EventReducer` / `LwwMap` in [projections.md](projections.md)). Snapshot it like any projection.
+4. Members ask and the service decides. A member publishes a signed request to a public inbox channel. The librarian checks its own source of truth (is the tool on the shelf, is the deposit paid, a payment webhook for real money) and, only if it holds, publishes a `confirmed` event naming the member's `clientId` and the request's event id. Dedupe on that id: events are idempotent on `event.id`, but your service must not confirm twice.
+5. Derive state rather than storing it. "Who has which tool" is a fold over the confirmed events from the pinned signer (`EventReducer` / `LwwMap` in [projections.md](projections.md)). Snapshot it like any projection.
 
 ```ts
 const trusted = (e: VestaEvent) =>
@@ -53,8 +53,8 @@ connection.on("event", (msg) => {
 
 The `broadcast` write rule is spam and quota protection: strangers can't fill the channel and burn your message allowance. The client-side signer check is the actual trust anchor, because it keeps working if a user fails over to a different relay or a relay misbehaves. Two caveats:
 
-- **Create the channel first.** Unless the operator has turned on [owner-only channel creation](server-configuration.md#owner-only-channel-creation) for your app, the relay lets any client create a channel under any app namespace, so a stranger could register `toolshed/ledger` as their own broadcast channel before you do. Your client-side check still rejects their events, but your service could not claim the name. Create channels at deploy time, and on a relay you do not operate ask the operator to enable owner-only creation.
-- **Run production relays with `Protocol:RequireSignedEvents = true` and `Protocol:RequireHelloProof = true`** ([server-configuration.md](server-configuration.md#signature-verification)). Write control relies on publishes being signed; private-channel reads (for example a per-member receipt inbox) rely on the connection having proven its key.
+- Create the channel first. Unless the operator has turned on [owner-only channel creation](server-configuration.md#owner-only-channel-creation) for your app, the relay lets any client create a channel under any app namespace, so a stranger could register `toolshed/ledger` as their own broadcast channel before you do. Your client-side check still rejects their events, but your service could not claim the name. Create channels at deploy time, and on a relay you do not operate ask the operator to enable owner-only creation.
+- Run production relays with `Protocol:RequireSignedEvents = true` and `Protocol:RequireHelloProof = true` ([server-configuration.md](server-configuration.md#signature-verification)). Write control relies on publishes being signed; private-channel reads (for example a per-member receipt inbox) rely on the connection having proven its key.
 
 ## Durable state and live signals: separate channels
 
@@ -63,7 +63,7 @@ Most apps send two very different kinds of traffic. Keep them on different chann
 | Kind         | Examples                                                        | How to publish                                                                                                                       | Channel (example)                 |
 | ------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- |
 | **Durable**  | list items, bookings, messages, document edits, the ledger      | Ordinary events: stored, ordered, replayed to late joiners                                                                           | `toolshed/ledger`, `club/notices` |
-| **Live**     | "typing", live cursors, "online now", a sensor's current value  | [`volatile: true`](events.md#volatile) for streams nobody needs later, [`replace: true`](events.md#replace) for "last known value", [`metadata.ttlSeconds`](events.md#metadatattlseconds--ephemeral-events) for "online now" | `club/room-7/presence`            |
+| **Live**     | "typing", live cursors, "online now", a sensor's current value  | [`volatile: true`](events.md#volatile) for streams nobody needs later, [`replace: true`](events.md#replace) for "last known value", [`metadata.ttlSeconds`](events.md#metadatattlseconds-ephemeral-events) for "online now" | `club/room-7/presence`            |
 
 Why not one channel:
 
@@ -73,9 +73,9 @@ Why not one channel:
 
 ### Snapshotting
 
-- **Snapshot the durable projections.** Restore, then fetch only what is newer: `store.RestoreAsync(...)`, then `FetchAsync(channel, fromSequence: projection.LastSequence + 1)` (see [projections.md](projections.md#snapshotting)). Save at shutdown and every few hundred events. Use `FetchAll` / `fetchAll` / `fetch_all` for a gap longer than the relay's per-page limit (`Protocol:MaxFetchLimit`).
-- **Do not snapshot live signals.** Start empty and let the next updates or heartbeats fill it in; a restored cursor position from last week is wrong anyway.
-- **A snapshot only helps a returning client.** The relay prunes old events when the operator sets `retention_days` (one window for every channel in the app) or `max_events_per_channel` (a cap on each channel), so a first-time join, or a client offline longer than the retention window, cannot rebuild from history. For state that must outlive that, have the trusted writer publish a periodic checkpoint event carrying the full state, signed by the pinned key and republished more often than the retention window; new clients start from the latest checkpoint and verify it like any other event.
+- Snapshot the durable projections. Restore, then fetch only what is newer: `store.RestoreAsync(...)`, then `FetchAsync(channel, fromSequence: projection.LastSequence + 1)` (see [projections.md](projections.md#snapshotting)). Save at shutdown and every few hundred events. Use `FetchAll` / `fetchAll` / `fetch_all` for a gap longer than the relay's per-page limit (`Protocol:MaxFetchLimit`).
+- Do not snapshot live signals. Start empty and let the next updates or heartbeats fill it in; a restored cursor position from last week is wrong anyway.
+- A snapshot only helps a returning client. The relay prunes old events when the operator sets `retention_days` (one window for every channel in the app) or `max_events_per_channel` (a cap on each channel), so a first-time join, or a client offline longer than the retention window, cannot rebuild from history. For state that must outlive that, have the trusted writer publish a periodic checkpoint event carrying the full state, signed by the pinned key and republished more often than the retention window; new clients start from the latest checkpoint and verify it like any other event.
 
 ## What the relay will never validate
 

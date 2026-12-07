@@ -78,43 +78,43 @@ VestaConnection(
 
 #### Methods
 
-- `await connect()` — Open connection and handshake
-- `await disconnect()` — Gracefully close
-- `await dispose()` — Permanently dispose
-- `await publish(event)` — Publish a VestaEvent
-- `await subscribe(channel_id, from_sequence=None)` — Subscribe
-- `await unsubscribe(channel_id)` — Unsubscribe
-- `await fetch(channel_id, from_sequence, to_sequence=None, limit=None)` — Fetch history (one page, answered through `on_events_batch`)
-- `await fetch_all(channel_id, from_sequence=0, to_sequence=None, page_size=1000, page_timeout=10.0)` — Fetch a channel's whole history by paging until the relay returns an empty page; returns the `SequencedEvent`s, raises `RuntimeError` if the relay refuses and `TimeoutError` if a page never arrives. Don't run it while a catch-up `subscribe` for the same channel is in flight
-- `await restore_identity(backup)` / `await VestaConnection.recover_identity(app_config, username, password)` — Get a lost identity back from a relay-stored backup (`RelayBackup`); `recover_identity` does the whole thing in one call and returns `None` when no backup matches. See [identity.md](../../docs/identity.md#relay-stored-backup)
-- `update_sequence(channel_id, sequence)` — Update catch-up position
-- `await delete_channel(channel_id)` — Soft-delete a channel
-- `await register_app(app_id)` — Register an app namespace (needed when the relay requires app registration)
-- `set_user_relay_override(url)` / `clear_user_relay_override()` — Persist or clear the user's manual relay choice (requires `relay_directory`)
-- `await switch_relay(url)` — Switch to a specific relay from the current candidate list and reconnect
-- `await discover_relays(include_all=False)` — Ask a reachable relay which relays host this app (or every relay it knows); show-only
-- `await publish_relay_manifest(relays)` — Sign and publish an owner relay manifest (`identity` must be the app owner)
+- `await connect()`: open the connection and handshake
+- `await disconnect()`: gracefully close
+- `await dispose()`: permanently dispose
+- `await publish(event)`: publish a VestaEvent
+- `await subscribe(channel_id, from_sequence=None)`: subscribe to a channel
+- `await unsubscribe(channel_id)`: unsubscribe from a channel
+- `await fetch(channel_id, from_sequence, to_sequence=None, limit=None)`: fetch history (one page, answered through `on_events_batch`)
+- `await fetch_all(channel_id, from_sequence=0, to_sequence=None, page_size=1000, page_timeout=10.0)`: fetch a channel's whole history by paging until the relay returns an empty page. It returns the `SequencedEvent`s, raises `RuntimeError` if the relay refuses and `TimeoutError` if a page never arrives. Don't run it while a catch-up `subscribe` for the same channel is in flight
+- `await restore_identity(backup)` / `await VestaConnection.recover_identity(app_config, username, password)`: get a lost identity back from a relay-stored backup (`RelayBackup`). `recover_identity` does the whole thing in one call and returns `None` when no backup matches. See [identity.md](../../docs/identity.md#relay-stored-backup)
+- `update_sequence(channel_id, sequence)`: update the catch-up position
+- `await delete_channel(channel_id)`: soft-delete a channel
+- `await register_app(app_id)`: register an app namespace (needed when the relay requires app registration)
+- `set_user_relay_override(url)` / `clear_user_relay_override()`: persist or clear the user's manual relay choice (requires `relay_directory`)
+- `await switch_relay(url)`: switch to a specific relay from the current candidate list and reconnect
+- `await discover_relays(include_all=False)`: ask a reachable relay which relays host this app (or every relay it knows); show-only
+- `await publish_relay_manifest(relays)`: sign and publish an owner relay manifest (`identity` must be the app owner)
 
 **Device group helpers** (require `identity` in constructor):
 
-- `await create_device_group(device_name=None)` — Create a new group, publish an announce, return `group_id`
-- `await link_device(group_id, target_public_key, reason=None)` — Vouch for another device
-- `await join_device_group(group_id, device_name=None)` — Announce this device joining an existing group
-- `await unlink_device(group_id, target_public_key, reason=None)` — Remove a device from the group
-- `await get_device_group_members(group_id, timeout=10.0)` — Fetch the whole identity channel (all pages) and return current membership as `DeviceGroup`; a snapshot, it does not subscribe
+- `await create_device_group(device_name=None)`: create a new group, publish an announce and return `group_id`
+- `await link_device(group_id, target_public_key, reason=None)`: vouch for another device
+- `await join_device_group(group_id, device_name=None)`: announce this device joining an existing group
+- `await unlink_device(group_id, target_public_key, reason=None)`: remove a device from the group
+- `await get_device_group_members(group_id, timeout=10.0)`: fetch the whole identity channel (all pages) and return current membership as `DeviceGroup`. It is a snapshot and does not subscribe
 
 #### Event callbacks
 
-- `on_event(callback)` — Real-time event received
-- `on_events_batch(callback)` — Batch of events received
-- `on_ack(callback)` — Publish acknowledged
-- `on_error(callback)` — Raw server error
-- `on_limited(callback)` — Semantic "your app is being limited" signal — see "Limit notices" below
-- `on_connected(callback)` — Connection established
-- `on_reconnected(callback)` — Fired instead of/alongside `on_connected` on a *subsequent* WELCOME
-- `on_disconnected(callback)` — Connection lost
-- `on_relay_switched(callback)` — The active relay changed
-- `on_manifest_applied(callback)` — A newer owner-signed relay manifest was adopted
+- `on_event(callback)`: real-time event received
+- `on_events_batch(callback)`: batch of events received
+- `on_ack(callback)`: publish acknowledged
+- `on_error(callback)`: raw server error
+- `on_limited(callback)`: semantic "your app is being limited" signal, see "Limit notices" below
+- `on_connected(callback)`: connection established
+- `on_reconnected(callback)`: fired instead of/alongside `on_connected` on a *subsequent* WELCOME
+- `on_disconnected(callback)`: connection lost
+- `on_relay_switched(callback)`: the active relay changed
+- `on_manifest_applied(callback)`: a newer owner-signed relay manifest was adopted
 
 ### Limit notices
 
@@ -126,7 +126,7 @@ whether it's worth surfacing to the user and whether retrying can ever succeed:
 conn.on_limited(lambda notice: print(notice.code, notice.message, "transient:", notice.is_transient))
 ```
 
-When `local_store` is configured and the limit is **not transient** (e.g. `QUOTA_EXCEEDED`,
+When `local_store` is configured and the limit is not transient (e.g. `QUOTA_EXCEEDED`,
 `UNKNOWN_APP`, `ACCESS_DENIED`), the matching outbox entry is automatically marked `"rejected"`
 via `mark_outbox_rejected` so it is dead-lettered instead of retried forever.
 
@@ -148,7 +148,7 @@ conn = VestaConnection(server_url="ws://localhost:5150/ws", client_id=client_id,
 
 Every built-in reducer (`AppendOnlyLog`, `LwwRegister`, `LwwMap`) supports `snapshot()` /
 `restore()` so a projection can resume from its last sequence instead of replaying the whole
-channel on cold start. Persist snapshots with a `ProjectionStore` — `InMemoryProjectionStore` or
+channel on cold start. Persist snapshots with a `ProjectionStore`: `InMemoryProjectionStore` or
 `SqliteProjectionStore`:
 
 ```python
@@ -164,7 +164,7 @@ await conn.fetch(channel_id, presence.last_sequence + 1)
 await save_projection(store, channel_id, "presence", presence)
 ```
 
-A reducer that hasn't opted in raises `SnapshotNotSupportedError` — override `snapshot()` /
+A reducer that hasn't opted in raises `SnapshotNotSupportedError`. Override `snapshot()` /
 `_restore_state()` on a custom `EventReducer` subclass to add support.
 
 ### Relay independence
@@ -203,13 +203,13 @@ relays = await federation.discover_relays_for_app(base)
 ```
 
 Every descriptor is verified (self-signature) and cross-checked against the app's owner
-(`owner_client_id` must match `derive_client_id(app_config.owner_public_key)`) — a relay cannot
-spoof hosting your app under a different owner. Uses the stdlib `urllib.request` internally — no
-extra dependency.
+(`owner_client_id` must match `derive_client_id(app_config.owner_public_key)`), so a relay cannot
+spoof hosting your app under a different owner. It uses the stdlib `urllib.request` internally, so
+there is no extra dependency.
 
 ### Encrypted channels
 
-A channel created with `encrypted=True` is private **and** end-to-end encrypted: the relay stores only
+A channel created with `encrypted=True` is private and end-to-end encrypted: the relay stores only
 ciphertext and cannot read it. Members hold the keys; an admin hands them out over the channel itself.
 
 ```python
@@ -231,13 +231,13 @@ channel = await conn.open_encrypted_channel(
 await channel.wait_for_key()  # an admin must be online the first time
 await channel.publish("app.note", {"text": "done"})
 
-# Admin: remove someone — REVOKE_ACCESS + forget + rotate to a new epoch
+# Admin: remove someone (REVOKE_ACCESS + forget + rotate to a new epoch)
 await channel.remove_member(partner_client_id)
 ```
 
 Requires a relay that advertises `encrypted-channels` in `WELCOME` (`conn.supports_feature(RelayFeatures.ENCRYPTED_CHANNELS)`);
 `create_channel(..., encrypted=True)` raises `NotSupportedError` otherwise so an old relay never stores plaintext
-by mistake. The primitives (`ChannelKeyPair`, `encrypt_payload`, `seal_key`, …) are exported too. Full guide:
+by mistake. The primitives (`ChannelKeyPair`, `encrypt_payload`, `seal_key`, and so on) are exported too. Full guide:
 `docs/encryption.md` in the Vesta repo.
 
 ### `create_event(channel_id, client_id, event_type, payload, **kwargs)`

@@ -53,61 +53,61 @@ The main class for managing a WebSocket connection to a Vesta server.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `appConfig` | `VestaAppConfig` | — | App id, owner public key and default relays. Builds a default `RelayDirectory` and resolves relays from it. |
-| `serverUrl` | `string` | — | WebSocket URL (alternative to `appConfig`) |
-| `relays` | `string[]` | — | Explicit ordered relay list (overrides `serverUrl` / `appConfig` defaults) |
+| `appConfig` | `VestaAppConfig` | none | App id, owner public key and default relays. Builds a default `RelayDirectory` and resolves relays from it. |
+| `serverUrl` | `string` | none | WebSocket URL (alternative to `appConfig`) |
+| `relays` | `string[]` | none | Explicit ordered relay list (overrides `serverUrl` / `appConfig` defaults) |
 | `clientId` | `string` | `identity.clientId` | Unique client identifier |
-| `channels` | `string[]` | — | Channels to subscribe on connect |
+| `channels` | `string[]` | none | Channels to subscribe on connect |
 | `createSocket` | `(url: string) => VestaSocket` | global `WebSocket` | WebSocket factory |
 | `autoReconnect` | `boolean` | `true` | Auto-reconnect on disconnect |
 | `initialReconnectDelay` | `number` | `1000` | Initial backoff in ms |
 | `maxReconnectDelay` | `number` | `30000` | Max backoff in ms |
 | `lastSequences` | `Record<string, number>` | `{}` | Catch-up positions |
-| `publicKey` | `string` | — | Ed25519 public key (base64url) |
-| `identity` | `VestaIdentity` | — | Full Ed25519 identity. Enables device-group helpers; `publicKey` is derived from it automatically. |
-| `localStore` | `ClientEventStore` | — | Local event cache + offline outbox. See "Offline & persistence" below. |
-| `relayDirectory` | `RelayDirectory` | — | Owner-signed manifest verification + relay failover. See "Relay independence" below. |
+| `publicKey` | `string` | none | Ed25519 public key (base64url) |
+| `identity` | `VestaIdentity` | none | Full Ed25519 identity. Enables device-group helpers; `publicKey` is derived from it automatically. |
+| `localStore` | `ClientEventStore` | none | Local event cache + offline outbox. See "Offline & persistence" below. |
+| `relayDirectory` | `RelayDirectory` | none | Owner-signed manifest verification + relay failover. See "Relay independence" below. |
 
 #### Methods
 
-- `connect()` — Open the connection
-- `disconnect()` — Gracefully close
-- `dispose()` — Permanently dispose (cannot reuse)
-- `publish(event)` — Publish a VestaEvent
-- `subscribe(channelId, fromSequence?)` — Subscribe to a channel
-- `unsubscribe(channelId)` — Unsubscribe from a channel
-- `fetch(channelId, fromSequence, options?)` — Fetch one page of historical events (answered through the `eventsBatch` event)
-- `fetchAll(channelId, options?)` — Fetch a channel's whole history by paging until the relay returns an empty page (`options`: `fromSequence`, `toSequence`, `pageSize`, `pageTimeoutMs`); resolves with the `SequencedEvent`s and rejects if the relay refuses or a page never arrives. Don't run it while a catch-up `subscribe` for the same channel is in flight
-- `restoreIdentity(backup)` / `VestaConnection.recoverIdentity({ username, password, connection })` — Get a lost identity back from a relay-stored backup (`RelayBackup`); `recoverIdentity` does the whole thing in one call and resolves `null` when no backup matches. See [identity.md](../../docs/identity.md#relay-stored-backup)
-- `updateSequence(channelId, sequence)` — Update catch-up position
-- `deleteChannel(channelId)` — Soft-delete a channel
-- `registerApp(appId)` — Register an app namespace (needed when the relay runs with `Protocol:RequireAppRegistration=true`)
-- `setUserRelayOverride(url)` / `clearUserRelayOverride()` — Persist or clear the user's manual relay choice (requires `relayDirectory`)
-- `switchRelay(url)` — Switch to a specific relay from the current candidate list and reconnect
-- `discoverRelays({ all? })` — Ask a reachable relay which relays host this app (or, with `all`, every relay it knows); show-only
-- `publishRelayManifest(relays)` — Sign and publish an owner relay manifest (the connection's `identity` must be the app owner)
+- `connect()`: open the connection
+- `disconnect()`: gracefully close
+- `dispose()`: permanently dispose (cannot reuse)
+- `publish(event)`: publish a VestaEvent
+- `subscribe(channelId, fromSequence?)`: subscribe to a channel
+- `unsubscribe(channelId)`: unsubscribe from a channel
+- `fetch(channelId, fromSequence, options?)`: fetch one page of historical events (answered through the `eventsBatch` event)
+- `fetchAll(channelId, options?)`: fetch a channel's whole history by paging until the relay returns an empty page (`options`: `fromSequence`, `toSequence`, `pageSize`, `pageTimeoutMs`). It resolves with the `SequencedEvent`s and rejects if the relay refuses or a page never arrives. Don't run it while a catch-up `subscribe` for the same channel is in flight
+- `restoreIdentity(backup)` / `VestaConnection.recoverIdentity({ username, password, connection })`: get a lost identity back from a relay-stored backup (`RelayBackup`). `recoverIdentity` does the whole thing in one call and resolves `null` when no backup matches. See [identity.md](../../docs/identity.md#relay-stored-backup)
+- `updateSequence(channelId, sequence)`: update the catch-up position
+- `deleteChannel(channelId)`: soft-delete a channel
+- `registerApp(appId)`: register an app namespace (needed when the relay runs with `Protocol:RequireAppRegistration=true`)
+- `setUserRelayOverride(url)` / `clearUserRelayOverride()`: persist or clear the user's manual relay choice (requires `relayDirectory`)
+- `switchRelay(url)`: switch to a specific relay from the current candidate list and reconnect
+- `discoverRelays({ all? })`: ask a reachable relay which relays host this app (or, with `all`, every relay it knows); show-only
+- `publishRelayManifest(relays)`: sign and publish an owner relay manifest (the connection's `identity` must be the app owner)
 
 **Device group helpers** (require `identity` in constructor options):
 
-- `createDeviceGroup(deviceName?)` — Create a new group, publish an announce, return `groupId`
-- `linkDevice(groupId, targetPublicKey, reason?)` — Vouch for another device
-- `joinDeviceGroup(groupId, deviceName?)` — Announce this device joining an existing group
-- `unlinkDevice(groupId, targetPublicKey, reason?)` — Remove a device from the group
-- `getDeviceGroupMembers(groupId, timeoutMs?)` — Fetch the whole identity channel (all pages) and return current membership as `DeviceGroup`; a snapshot, it does not subscribe
+- `createDeviceGroup(deviceName?)`: create a new group, publish an announce and return `groupId`
+- `linkDevice(groupId, targetPublicKey, reason?)`: vouch for another device
+- `joinDeviceGroup(groupId, deviceName?)`: announce this device joining an existing group
+- `unlinkDevice(groupId, targetPublicKey, reason?)`: remove a device from the group
+- `getDeviceGroupMembers(groupId, timeoutMs?)`: fetch the whole identity channel (all pages) and return current membership as `DeviceGroup`. It is a snapshot and does not subscribe
 
 #### Events
 
-- `connected(welcome)` — Connection established
-- `reconnected(welcome)` — Fired instead of/alongside `connected` when this is a *subsequent* WELCOME after the connection had already reached one before
-- `event(msg)` — Real-time event received
-- `eventsBatch(msg)` — Batch of events received
-- `ack(msg)` — Publish acknowledged
-- `error(msg)` — Raw server error
-- `limited(notice)` — Semantic "your app is being limited" signal — see "Limit notices" below
-- `disconnected(reason)` — Connection lost
-- `reconnecting(attempt)` — Reconnection attempt starting
-- `relaySwitched(url)` — The active relay changed
-- `manifestApplied(manifest)` — A newer owner-signed relay manifest was adopted
+- `connected(welcome)`: connection established
+- `reconnected(welcome)`: fired instead of/alongside `connected` when this is a *subsequent* WELCOME after the connection had already reached one before
+- `event(msg)`: real-time event received
+- `eventsBatch(msg)`: batch of events received
+- `ack(msg)`: publish acknowledged
+- `error(msg)`: raw server error
+- `limited(notice)`: semantic "your app is being limited" signal, see "Limit notices" below
+- `disconnected(reason)`: connection lost
+- `reconnecting(attempt)`: reconnection attempt starting
+- `relaySwitched(url)`: the active relay changed
+- `manifestApplied(manifest)`: a newer owner-signed relay manifest was adopted
 
 ### Limit notices
 
@@ -121,7 +121,7 @@ connection.on("limited", (notice) => {
 });
 ```
 
-When a `localStore` is configured and the limit is **not transient** (e.g. `QUOTA_EXCEEDED`,
+When a `localStore` is configured and the limit is not transient (e.g. `QUOTA_EXCEEDED`,
 `UNKNOWN_APP`, `ACCESS_DENIED`), the matching outbox entry is automatically marked `"rejected"` so
 it is dead-lettered instead of retried forever.
 
@@ -142,7 +142,7 @@ const localStore = new FileClientEventStore("./my-app-cache.json");
 
 Every built-in reducer (`AppendOnlyLog`, `LwwRegister`, `LwwMap`) supports `snapshot()` /
 `restore()` so a projection can resume from its last sequence instead of replaying the whole
-channel on cold start. Persist snapshots with a `ProjectionStore` — `InMemoryProjectionStore` or
+channel on cold start. Persist snapshots with a `ProjectionStore`: `InMemoryProjectionStore` or
 `LocalStorageProjectionStore` from the package root, or `FileProjectionStore` from
 `vesta-client/node`:
 
@@ -158,7 +158,7 @@ connection.fetch(channelId, presence.lastSequence + 1);
 await saveProjection(store, channelId, "presence", presence);
 ```
 
-A reducer that hasn't opted in throws `SnapshotNotSupportedError` — override `snapshot()` /
+A reducer that hasn't opted in throws `SnapshotNotSupportedError`. Override `snapshot()` /
 `restore()` on a custom `EventReducer` subclass to add support.
 
 ### Relay independence
@@ -198,12 +198,12 @@ const relays = await federation.discoverRelaysForApp(base);
 ```
 
 Every descriptor is verified (self-signature) and cross-checked against the app's owner
-(`ownerClientId` must match `deriveClientId(appConfig.ownerPublicKey)`) — a relay cannot spoof
+(`ownerClientId` must match `deriveClientId(appConfig.ownerPublicKey)`), so a relay cannot spoof
 hosting your app under a different owner.
 
 ### Encrypted channels
 
-A channel created with `encrypted: true` is private **and** end-to-end encrypted: the relay stores only
+A channel created with `encrypted: true` is private and end-to-end encrypted: the relay stores only
 ciphertext and cannot read it. Members hold the keys; an admin hands them out over the channel itself.
 
 ```typescript
@@ -220,13 +220,13 @@ const channel = await connection.openEncryptedChannel("household/notes", { admin
 await channel.waitForKey(); // an admin must be online the first time
 await channel.publish("app.note", { text: "done" });
 
-// Admin: remove someone — REVOKE_ACCESS + forget + rotate to a new epoch
+// Admin: remove someone (REVOKE_ACCESS + forget + rotate to a new epoch)
 await channel.removeMember(partnerClientId);
 ```
 
 Requires a relay that advertises `encrypted-channels` in `WELCOME` (`connection.supportsFeature(RelayFeatures.EncryptedChannels)`);
 `createChannel({ encrypted: true })` throws otherwise so an old relay never stores plaintext by mistake.
-The primitives (`ChannelKeyPair`, `encryptPayload`, `sealKey`, …) are exported too. Full guide: `docs/encryption.md`
+The primitives (`ChannelKeyPair`, `encryptPayload`, `sealKey`, and so on) are exported too. Full guide: `docs/encryption.md`
 in the Vesta repo.
 
 ### `createEvent(channelId, clientId, eventType, payload, options?)`

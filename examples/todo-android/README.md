@@ -105,8 +105,8 @@ payloads are in [`TodoProtocol.kt`](app/src/main/kotlin/io/github/jesperandersso
    list channel (`GRANT_ACCESS`), announces them in the list, and drops an approval in their inbox. The list appears
    on the invitee's devices and they can read the history and write.
 
-If the invitee cannot send a request, the owner can paste their **member id** (account menu → copy) under *People
-→ Add by member id*; the invitee gets an invitation to accept.
+If the invitee cannot send a request, the owner can paste their **member id** (account menu -> copy) under *People
+-> Add by member id*; the invitee gets an invitation to accept.
 
 Trust rules, because the relay never looks at payloads:
 
