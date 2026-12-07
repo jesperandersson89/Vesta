@@ -1,6 +1,6 @@
 // restoreIdentity / recoverIdentity: one-call identity recovery from a relay-stored backup.
 // Mirrors tests/VestaClient.Tests/RecoverIdentityTests.cs and clients/vesta-client-py/tests/test_recover_identity.py.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

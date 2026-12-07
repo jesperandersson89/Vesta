@@ -7,7 +7,7 @@ namespace VestaCore.Tests.Storage;
 /// Idempotent-append regression tests for <see cref="InMemoryEventStore"/>.
 /// Part of reconnect and outbox correctness: a client that retries
 /// a publish after a dropped ACK must get the original sequence back, not a
-/// fresh one — otherwise the server stores duplicates and the broadcast feed
+/// fresh one, otherwise the server stores duplicates and the broadcast feed
 /// is corrupted with phantom sequences.
 /// </summary>
 public class InMemoryEventStoreDedupTests
@@ -35,7 +35,7 @@ public class InMemoryEventStoreDedupTests
 
     SequencedEvent r1 = await store.AppendAsync(a);
     SequencedEvent r2 = await store.AppendAsync(b);
-    // Retry a — must not bump the sequence forward to 3.
+    // Retry a: must not bump the sequence forward to 3.
     SequencedEvent r1Retry = await store.AppendAsync(a);
 
     Assert.Equal(1L, r1.Sequence);

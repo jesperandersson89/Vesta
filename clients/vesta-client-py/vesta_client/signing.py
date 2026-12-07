@@ -105,7 +105,7 @@ def build_signing_input(event: VestaEvent) -> bytes:
         "channelId": event.channel_id,
         "clientId": event.client_id,
         "id": event.id,
-        "parentId": event.parent_id,            # may be None → "null"
+        "parentId": event.parent_id,            # may be None, serialized as "null"
         "payload": event.payload,
         "timestamp": normalize_timestamp_for_signing(event.timestamp),
         "type": event.event_type,

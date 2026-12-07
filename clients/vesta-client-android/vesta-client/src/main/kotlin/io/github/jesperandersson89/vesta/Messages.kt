@@ -28,7 +28,7 @@ public enum class ChannelRole(public val wire: String) {
     READER("reader"),
 }
 
-/** Client → relay messages. The wire discriminator is the top-level `type` field. */
+/** Client to relay messages. The wire discriminator is the top-level `type` field. */
 public sealed interface ClientMessage {
     public val type: String
 
@@ -36,7 +36,7 @@ public sealed interface ClientMessage {
     public fun toJson(): JsonObject
 }
 
-/** Server → client messages. */
+/** Server to client messages. */
 public sealed interface ServerMessage
 
 private fun obj(type: String, vararg fields: Pair<String, JsonElement?>): JsonObject {

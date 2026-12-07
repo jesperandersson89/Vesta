@@ -1,5 +1,5 @@
 /*
- * Vesta relay admin — plain CSS component kit (no build step).
+ * Vesta relay admin: plain CSS component kit (no build step).
  * Dark-only. Same design rules as the Atrium site, inverted: ember accent over a warm stone
  * scale, square corners, a 2px ember rule on cards, coloured left rules on alerts, no shadows.
  */
@@ -147,7 +147,7 @@ code {
   font-size: 0.8125rem;
 }
 
-/* ── Layout ─────────────────────────────────────────────────────────── */
+/* Layout */
 
 .page {
   width: 100%;
@@ -295,7 +295,7 @@ code {
   white-space: nowrap;
 }
 
-/* ── Buttons ────────────────────────────────────────────────────────── */
+/* Buttons */
 
 .btn {
   display: inline-flex;
@@ -358,7 +358,7 @@ code {
   font-size: 1rem;
 }
 
-/* ── Cards ──────────────────────────────────────────────────────────── */
+/* Cards */
 
 .card {
   border: 1px solid var(--border);
@@ -411,7 +411,7 @@ code {
   color: var(--text-muted);
 }
 
-/* ── Forms ──────────────────────────────────────────────────────────── */
+/* Forms */
 
 .field {
   display: flex;
@@ -463,7 +463,7 @@ textarea.input {
   accent-color: var(--ember-500);
 }
 
-/* ── Alerts: a coloured left rule carries the meaning ───────────────── */
+/* Alerts: a coloured left rule carries the meaning */
 
 .alert-info,
 .alert-success,
@@ -539,7 +539,7 @@ textarea.input {
   color: var(--emerald-200);
 }
 
-/* ── Progress ───────────────────────────────────────────────────────── */
+/* Progress */
 
 .progress {
   width: 100%;
@@ -569,7 +569,7 @@ textarea.input {
   font-size: 0.875rem;
 }
 
-/* ── Tabs ───────────────────────────────────────────────────────────── */
+/* Tabs */
 
 .tabs {
   display: flex;
@@ -596,7 +596,7 @@ textarea.input {
   color: var(--text-strong);
 }
 
-/* ── Tables ─────────────────────────────────────────────────────────── */
+/* Tables */
 
 .table {
   width: 100%;
@@ -639,7 +639,7 @@ textarea.input {
   color: var(--text-muted);
 }
 
-/* ── Misc ───────────────────────────────────────────────────────────── */
+/* Misc */
 
 .code-block {
   overflow-x: auto;

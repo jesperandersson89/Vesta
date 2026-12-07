@@ -1,6 +1,6 @@
 namespace VestaServer.Data.Entities;
 
-/// <summary>EF Core entity for "admin_audit" — durable record of every mutating admin action.</summary>
+/// <summary>EF Core entity for "admin_audit": durable record of every mutating admin action.</summary>
 public sealed class AdminAuditEntity
 {
   public long Id { get; set; }

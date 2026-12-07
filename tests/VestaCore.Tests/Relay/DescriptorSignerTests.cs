@@ -92,7 +92,7 @@ public class DescriptorSignerTests
     public void Verify_ReturnsFalseWhenSignatureSwappedToDifferentKey()
     {
         // A descriptor signed by one relay, then re-labelled with another relay's public key,
-        // must not verify — the signature no longer matches the declared key.
+        // must not verify: the signature no longer matches the declared key.
         using VestaIdentity relay = VestaIdentity.Generate();
         using VestaIdentity attacker = VestaIdentity.Generate();
         ServerDescriptor signed = DescriptorSigner.Sign(CreateDescriptor(), relay);

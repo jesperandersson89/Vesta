@@ -15,9 +15,9 @@ public sealed record DiscoverableApp(string AppId, string OwnerClientId);
 /// A relay's self-asserted, signed advertisement of itself for server-to-server discovery
 /// (federation). A discovery-enabled relay publishes this at <c>GET /federation/descriptor</c>;
 /// peers gossip it by anti-entropy pull so a client reaching any relay in the mesh can learn
-/// which relays host a given app — without a central hub.
+/// which relays host a given app, without a central hub.
 ///
-/// Trust model: the descriptor is <b>self-signed</b> — the relay declares its own
+/// Trust model: the descriptor is <b>self-signed</b>: the relay declares its own
 /// <see cref="RelayPublicKey"/> and signs with the matching private key, so a descriptor relayed
 /// through untrusted peers cannot be tampered with in flight. The relay key is just an identity;
 /// a relay can still <i>lie</i> about which apps it hosts, which is why discovered relays are

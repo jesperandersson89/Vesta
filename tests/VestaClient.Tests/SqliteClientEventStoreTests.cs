@@ -4,7 +4,7 @@ using Vesta;
 namespace VestaClient.Tests;
 
 /// <summary>
-/// Tests for <see cref="SqliteClientEventStore"/> — local event cache and outbox.
+/// Tests for <see cref="SqliteClientEventStore"/>: local event cache and outbox.
 /// Uses in-memory SQLite for isolation and speed.
 /// </summary>
 public sealed class SqliteClientEventStoreTests : IDisposable
@@ -34,7 +34,7 @@ public sealed class SqliteClientEventStoreTests : IDisposable
         SequencedEvent evt = CreateSequencedEvent("test/idem", sequence: 1);
 
         await _store.StoreEventAsync(evt);
-        await _store.StoreEventAsync(evt); // duplicate — should not throw
+        await _store.StoreEventAsync(evt); // duplicate, should not throw
 
         IReadOnlyList<SequencedEvent> events = await _store.GetEventsAsync("test/idem", fromSequence: 1);
         Assert.Single(events);
@@ -186,7 +186,7 @@ public sealed class SqliteClientEventStoreTests : IDisposable
     [Fact]
     public async Task GetPendingOutboxAsync_ReturnsPendingAndSent()
     {
-        // Both 'pending' and 'sent' entries must be re-flushed on reconnect —
+        // Both 'pending' and 'sent' entries must be re-flushed on reconnect:
         // server-side dedup on event id makes re-sending 'sent' entries safe and
         // recovers from a process that died between SEND and ACK.
         VestaEvent evt1 = CreateEvent("test/outbox-filter");

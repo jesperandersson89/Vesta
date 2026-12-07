@@ -87,7 +87,7 @@ public sealed class AppQuotaPrunerServiceTests : IAsyncLifetime
     for (int i = 0; i < 7; i++)
       await _eventStore.AppendAsync(CreateEvent("capapp/log"));
 
-    // Different channel under the same app — also capped at 3.
+    // Different channel under the same app, also capped at 3.
     for (int i = 0; i < 5; i++)
       await _eventStore.AppendAsync(CreateEvent("capapp/other"));
 

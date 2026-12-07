@@ -1,7 +1,7 @@
 // Vesta relay admin GUI. No build step; Ed25519 comes from the vendored noble module.
 import * as ed from "./vendor/noble-ed25519-2.1.0.js";
 
-// ── Helpers ──────────────────────────────────────────────────────────────
+// Helpers
 const $ = (id) => document.getElementById(id);
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -24,12 +24,12 @@ const b64url = {
     },
 };
 
-const fmtNum = (n) => (n == null ? "—" : Number(n).toLocaleString());
-const fmtDate = (d) => (d ? new Date(d).toLocaleString() : "—");
-const fmtDay = (d) => (d ? new Date(d).toLocaleDateString() : "—");
+const fmtNum = (n) => (n == null ? "-" : Number(n).toLocaleString());
+const fmtDate = (d) => (d ? new Date(d).toLocaleString() : "-");
+const fmtDay = (d) => (d ? new Date(d).toLocaleDateString() : "-");
 
 function fmtBytes(n) {
-    if (n == null) return "—";
+    if (n == null) return "-";
     const units = ["B", "KB", "MB", "GB", "TB"];
     let v = Number(n);
     let i = 0;
@@ -69,7 +69,7 @@ function fmtMetric(metric, value) {
     return metric === "storage" ? fmtBytes(value) : fmtNum(value);
 }
 
-// ── Auth state ───────────────────────────────────────────────────────────
+// Auth state
 let token = sessionStorage.getItem("vesta_admin_token");
 let tokenExpires = sessionStorage.getItem("vesta_admin_token_expires");
 let config = null;
@@ -153,7 +153,7 @@ async function api(path, opts = {}) {
         } catch {
             /* body is not JSON */
         }
-        throw new Error(detail || `${path} → ${resp.status}`);
+        throw new Error(detail || `${path} returned ${resp.status}`);
     }
     if (resp.status === 204) return null;
     return resp.json();
@@ -166,7 +166,7 @@ const sendJson = (path, method, body) =>
         body: JSON.stringify(body),
     });
 
-// ── Router ───────────────────────────────────────────────────────────────
+// Router
 const content = $("content");
 let handlers = {};
 let renderSeq = 0;
@@ -254,7 +254,7 @@ const pageTitle = (title, actionsHtml = "") =>
 
 const notice = `<div id="notice" hidden></div>`;
 
-// ── Overview ─────────────────────────────────────────────────────────────
+// Overview
 function tile(label, value, hint = "") {
     return `<div class="card stat-tile"><div class="stat-label">${esc(label)}</div>
         <div class="stat-value">${value}</div>${hint ? `<div class="stat-hint">${hint}</div>` : ""}</div>`;
@@ -285,7 +285,7 @@ async function viewOverview() {
     };
 }
 
-// ── Apps ─────────────────────────────────────────────────────────────────
+// Apps
 let showDeletedApps = false;
 
 async function viewApps() {
@@ -300,7 +300,7 @@ async function viewApps() {
                     (a) => `<tr>
                 <td>${appLink(a.id)}</td>
                 <td><code class="muted" title="${esc(a.ownerClientId)}">${esc(shortKey(a.ownerClientId, 16))}</code></td>
-                <td>${a.storageBytes == null ? '<span class="muted">—</span>' : fmtBytes(a.storageBytes)}</td>
+                <td>${a.storageBytes == null ? '<span class="muted">-</span>' : fmtBytes(a.storageBytes)}</td>
                 <td class="muted">${fmtDay(a.createdAt)}</td>
                 <td class="row">
                     ${a.deletedAt ? '<span class="badge badge-danger">deleted</span>' : ""}
@@ -444,7 +444,7 @@ async function viewApp(id) {
     ).join("");
 
     const html = `
-    <p class="small"><a href="#/apps">← Apps</a></p>
+    <p class="small"><a href="#/apps">Back to Apps</a></p>
     ${pageTitle(
         `<span class="mono">${esc(app.id)}</span> ${deleted ? '<span class="badge badge-danger">deleted</span>' : ""}${paused ? ' <span class="badge badge-warning">paused</span>' : ""}`,
         `<button class="btn btn-secondary" data-action="export">Export data</button>
@@ -632,7 +632,7 @@ async function downloadExport(appId) {
     showNotice("Export downloaded: " + name);
 }
 
-// ── Channels ─────────────────────────────────────────────────────────────
+// Channels
 async function viewChannels() {
     const rows = await api("/admin/channels?includeDeleted=true");
     rows.sort((a, b) => a.id.localeCompare(b.id));
@@ -675,7 +675,7 @@ async function viewChannel(id) {
         : `<div class="card-body muted small">No explicit grants.</div>`;
     const appId = c.id.split("/")[0];
     return {
-        html: `<p class="small"><a href="#/channels">← Channels</a> · app ${appLink(appId)}</p>
+        html: `<p class="small"><a href="#/channels">Back to Channels</a> · app ${appLink(appId)}</p>
         ${pageTitle(
             `<span class="mono">${esc(c.id)}</span> ${c.deletedAt ? '<span class="badge badge-danger">deleted</span>' : ""}`,
             c.deletedAt ? "" : '<button class="btn btn-danger" data-action="delete-channel">Delete channel</button>',
@@ -699,7 +699,7 @@ async function viewChannel(id) {
     };
 }
 
-// ── Alerts ───────────────────────────────────────────────────────────────
+// Alerts
 let showResolvedAlerts = false;
 
 async function viewAlerts() {
@@ -748,7 +748,7 @@ async function viewAlerts() {
     };
 }
 
-// ── Audit ────────────────────────────────────────────────────────────────
+// Audit
 async function viewAudit() {
     const rows = await api("/admin/audit?limit=200");
     const body = rows.length
@@ -774,7 +774,7 @@ async function viewAudit() {
     return { html: `${pageTitle("Audit log")}<p class="small muted mb-4">Most recent 200 admin actions.</p>${body}` };
 }
 
-// ── Bootstrap ────────────────────────────────────────────────────────────
+// Bootstrap
 async function start() {
     showSignedIn(true);
     config = null;

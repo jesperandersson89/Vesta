@@ -1,5 +1,5 @@
 // Shared vectors, identical to ChannelCryptoTests.cs and test_channel_crypto.py.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

@@ -1,5 +1,5 @@
 """
-Client-side classification of server ``ErrorMessage`` codes — the Python mirror of the C#
+Client-side classification of server ``ErrorMessage`` codes, the Python mirror of the C#
 ``VestaClient.VestaLimitNotice`` / ``VestaErrorCodes``. Centralizes "is this a limit the app
 should hear about?" and "can the offending event ever succeed on retry, or should it be
 dead-lettered?" so ``VestaConnection`` stays declarative.
@@ -75,5 +75,5 @@ def classify_error_code(code: str) -> ErrorClassification:
         # Doomed events that are client/protocol errors, not "limits": still dead-letter so
         # the offline outbox doesn't re-send them on every reconnect.
         return ErrorClassification(is_limit=False, is_transient=False, is_event_fatal=True)
-    # Unknown codes: be conservative — don't dead-letter, don't claim it's a limit.
+    # Unknown codes: be conservative, don't dead-letter, don't claim it's a limit.
     return ErrorClassification(is_limit=False, is_transient=True, is_event_fatal=False)

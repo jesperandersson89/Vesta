@@ -2,9 +2,8 @@
 using System.Text.Json;
 using Vesta;
 
-// ─── Configuration ───────────────────────────────────────────────────────────
 // Relay URLs: VESTA_RELAY_URL (e.g. your Atrium-managed relay) > positional arg > local default.
-// Supply a COMMA-SEPARATED list to enable failover — the client tries each in order and
+// Supply a COMMA-SEPARATED list to enable failover. The client tries each in order and
 // automatically switches to the next reachable relay if the active one goes away.
 string relayConfig = Environment.GetEnvironmentVariable("VESTA_RELAY_URL")
     ?? (args.Length > 0 ? args[0] : "ws://localhost:5150/ws");
@@ -19,12 +18,11 @@ string appId = Environment.GetEnvironmentVariable("VESTA_APP_ID") ?? "chat";
 string channel = args.Length > 1 ? args[1] : $"{appId}/general";
 
 // --register: call RegisterAppAsync(appId) once after connecting and report the outcome.
-// Opt-in because REGISTER_APP fails with DUPLICATE_APP if the app is already registered —
-// it must not run unconditionally on every start. Needed when the relay runs with
+// Opt-in because REGISTER_APP fails with DUPLICATE_APP if the app is already registered,
+// so it must not run unconditionally on every start. Needed when the relay runs with
 // Protocol:RequireAppRegistration=true or restricts registration via Protocol:AllowedApps.
 bool registerOnStart = args.Contains("--register", StringComparer.OrdinalIgnoreCase);
 
-// ─── Username Prompt ─────────────────────────────────────────────────────────
 Console.Write("Enter your username: ");
 string? username = Console.ReadLine()?.Trim();
 if (string.IsNullOrWhiteSpace(username))
@@ -42,7 +40,6 @@ string identityPath = Environment.GetEnvironmentVariable("VESTA_IDENTITY_FILE")
     ?? Path.Combine(vestaDir, $"chat-{username}-identity.json");
 string dbPath = Path.Combine(vestaDir, $"chat-{username}.db");
 
-// ─── Identity ────────────────────────────────────────────────────────────────
 VestaIdentity identity = VestaIdentity.LoadOrCreate(identityPath);
 string clientId = identity.ClientId;
 
@@ -50,19 +47,17 @@ Console.ForegroundColor = ConsoleColor.DarkGray;
 Console.WriteLine($"Identity: {Path.GetFileName(identityPath)} ({clientId[..16]}...)");
 Console.ResetColor();
 
-// ─── App config (relay-independence trust anchor) ────────────────────────────
+// App config (relay-independence trust anchor).
 // Every Vesta app declares a trust anchor: the owner's Ed25519 public key. Only relay
 // manifests signed by this key are ever adopted, so the owner can move the swarm to a new
 // relay without the relay's cooperation. VESTA_APP_OWNER_KEY (base64url) overrides it; with
-// no env set we use THIS client's own public key so the demo is self-signing — you can publish
+// no env set we use THIS client's own public key so the demo is self-signing, so you can publish
 // a manifest with /publish-manifest and watch it get adopted.
 string ownerKey = Environment.GetEnvironmentVariable("VESTA_APP_OWNER_KEY") ?? Base64Url.Encode(identity.PublicKey);
 VestaAppConfig appConfig = new(appId, ownerKey, relays);
 
-// ─── Local Store (SQLite) ────────────────────────────────────────────────────
 using SqliteClientEventStore localStore = new($"Data Source={dbPath}");
 
-// ─── Banner ──────────────────────────────────────────────────────────────────
 Console.WriteLine("╔══════════════════════════════════════════╗");
 Console.WriteLine("║         Vesta Chat Room Example          ║");
 Console.WriteLine("╠══════════════════════════════════════════╣");
@@ -78,13 +73,12 @@ long lastSeq = await localStore.GetLatestSequenceAsync(channel);
 if (lastSeq > 0)
 {
     Console.ForegroundColor = ConsoleColor.DarkGray;
-    Console.WriteLine($"  [{lastSeq} messages cached locally — requesting catch-up from server]");
+    Console.WriteLine($"  [{lastSeq} messages cached locally, requesting catch-up from server]");
     Console.ResetColor();
 }
 
 Console.WriteLine("Connecting...");
 
-// ─── Input State ─────────────────────────────────────────────────────────────
 // We use a char-by-char input loop so incoming messages can be printed above
 // the prompt without corrupting the typing area.
 StringBuilder inputBuffer = new();
@@ -122,7 +116,6 @@ void PrintAboveInput(Action printAction)
     }
 }
 
-// ─── Connect ─────────────────────────────────────────────────────────────────
 await using VestaConnection connection = new(identity, appConfig, localStore)
 {
     AutoReconnect = true
@@ -175,7 +168,7 @@ connection.OnEventsBatch += (EventsBatchMessage batch) =>
     PrintAboveInput(() =>
     {
         Console.ForegroundColor = ConsoleColor.DarkGray;
-        Console.WriteLine($"  ─── {batch.Events.Count} new message(s) from server ───");
+        Console.WriteLine($"  --- {batch.Events.Count} new message(s) from server ---");
         Console.ResetColor();
 
         foreach (SequencedEvent seq in batch.Events)
@@ -198,14 +191,14 @@ connection.OnEventsBatch += (EventsBatchMessage batch) =>
         }
 
         Console.ForegroundColor = ConsoleColor.DarkGray;
-        Console.WriteLine("  ─── end catch-up ───");
+        Console.WriteLine("  --- end catch-up ---");
         Console.ResetColor();
     });
 };
 
 connection.OnAck += (AckMessage ack) =>
 {
-    // Silent — message confirmed persisted on server
+    // Silent: the message is confirmed as persisted on the server
 };
 
 connection.OnError += (ErrorMessage error) =>
@@ -223,7 +216,7 @@ connection.OnLimited += (VestaLimitNotice notice) =>
     PrintAboveInput(() =>
     {
         Console.ForegroundColor = ConsoleColor.Red;
-        string kind = notice.IsTransient ? "transient — will retry" : "permanent — not retried";
+        string kind = notice.IsTransient ? "transient, will retry" : "permanent, not retried";
         Console.WriteLine($"  [LIMITED] {notice.Code}: {notice.Message} ({kind})");
         Console.ResetColor();
     });
@@ -257,7 +250,7 @@ connection.OnManifestApplied += (RelayManifest manifest) =>
     {
         Console.ForegroundColor = ConsoleColor.Cyan;
         Console.WriteLine($"  [MANIFEST] adopted owner-signed relay manifest v{manifest.Version} " +
-            $"({manifest.Relays.Count} relay(s)) — takes effect on next reconnect/failover");
+            $"({manifest.Relays.Count} relay(s)); takes effect on next reconnect/failover");
         Console.ResetColor();
     });
 };
@@ -296,7 +289,7 @@ async Task RegisterAppAsync()
     PrintAboveInput(() =>
     {
         Console.ForegroundColor = ConsoleColor.DarkCyan;
-        Console.WriteLine($"  Requested registration of app '{appId}' \u2014 watch for ACK/ERROR above.");
+        Console.WriteLine($"  Requested registration of app '{appId}'; watch for ACK/ERROR above.");
         Console.ResetColor();
     });
 }
@@ -333,7 +326,7 @@ catch (RelaysExhaustedException ex)
     Console.ForegroundColor = ConsoleColor.Red;
     Console.WriteLine($"Failed to connect to any relay ({ex.Info.Attempts.Count} tried).");
     Console.ForegroundColor = ConsoleColor.Yellow;
-    Console.WriteLine("Running in offline mode — will try to reconnect on next message.\n");
+    Console.WriteLine("Running in offline mode; will try to reconnect on next message.\n");
     Console.ResetColor();
 }
 catch (Exception ex)
@@ -341,11 +334,10 @@ catch (Exception ex)
     Console.ForegroundColor = ConsoleColor.Red;
     Console.WriteLine($"Failed to connect: {ex.Message}");
     Console.ForegroundColor = ConsoleColor.Yellow;
-    Console.WriteLine("Running in offline mode — will try to reconnect on next message.\n");
+    Console.WriteLine("Running in offline mode; will try to reconnect on next message.\n");
     Console.ResetColor();
 }
 
-// ─── Relay commands ──────────────────────────────────────────────────────────
 async Task HandleCommandAsync(string input)
 {
     string[] parts = input.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -395,8 +387,8 @@ async Task HandleCommandAsync(string input)
                 {
                     Console.ForegroundColor = ConsoleColor.DarkCyan;
                     Console.WriteLine(ok
-                        ? "  Override cleared — reconnected on resolved relays."
-                        : "  Override cleared — but could not reconnect to any relay.");
+                        ? "  Override cleared; reconnected on resolved relays."
+                        : "  Override cleared, but could not reconnect to any relay.");
                     Console.ResetColor();
                 });
             }
@@ -470,11 +462,10 @@ async Task PublishManifestAsync(string[] parts)
     });
 }
 
-// ─── Federation discovery ────────────────────────────────────────────────────
 // Ask a reachable relay which OTHER relays host this app (or browse them all). This is the
 // recovery path for when your home relay is dying but the owner never published a fresh
 // manifest: relays gossip signed self-descriptors, so any one of them can point you at peers.
-// Discovered relays are SHOW-ONLY — we verify each descriptor's signature and that the
+// Discovered relays are SHOW-ONLY: we verify each descriptor's signature and that the
 // advertised owner matches this app's trust anchor. The user doesn't adopt one directly here;
 // owner-signed manifests stay the only automatic failover tier, and if those are ever exhausted
 // the SDK's built-in relay-recovery picker (docs/relay-recovery.md) opens with these same
@@ -525,7 +516,7 @@ async Task DiscoverRelaysAsync(string[] parts)
     });
 }
 
-// ─── Message Loop (char-by-char) ─────────────────────────────────────────────
+// Message loop (char-by-char)
 using CancellationTokenSource cts = new();
 Console.CancelKeyPress += (_, e) =>
 {
@@ -579,7 +570,7 @@ try
                 {
                     await HandleCommandAsync(input);
 
-                    // Redraw prompt and continue — commands are not chat messages.
+                    // Redraw the prompt and continue; commands are not chat messages.
                     lock (consoleLock)
                     {
                         Console.ForegroundColor = isConnected ? ConsoleColor.Green : ConsoleColor.Yellow;
@@ -676,7 +667,6 @@ if (isConnected)
 }
 Console.WriteLine("Goodbye!");
 
-// ─── Helper Functions ────────────────────────────────────────────────────────
 
 static void DisplayMessage(VestaEvent evt, bool live)
 {

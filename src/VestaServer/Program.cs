@@ -22,7 +22,6 @@ builder.Host.ConfigureHostOptions(options =>
     options.ShutdownTimeout = TimeSpan.FromSeconds(shutdownSeconds);
 });
 
-// Register services
 string? connectionString = builder.Configuration.GetConnectionString("Vesta");
 bool useInMemory = builder.Configuration.GetValue<bool>("UseInMemoryStore", false);
 
@@ -104,7 +103,7 @@ builder.Services.Configure<ProtocolOptions>(builder.Configuration.GetSection("Pr
 builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection("Admin"));
 builder.Services.AddSingleton<IAdminStore, ConfigAdminStore>();
 
-// Admin HTTP API (challenge → bearer token).
+// Admin HTTP API (challenge, then bearer token).
 builder.Services.Configure<AdminApiOptions>(builder.Configuration.GetSection("AdminApi"));
 builder.Services.AddSingleton<AdminAuthService>();
 

@@ -64,7 +64,7 @@ public class DeviceGroupProjectionTests
         DeviceGroupProjection projection = new(groupId);
 
         projection.ApplyLocal(IdentityLinkBuilder.BuildAnnounce(founder, groupId));
-        // Outsider tries to link a new device — this must NOT propagate trust.
+        // Outsider tries to link a new device; this must NOT propagate trust.
         projection.ApplyLocal(IdentityLinkBuilder.BuildLink(outsider, groupId, newDevice.PublicKey));
 
         DeviceGroup state = projection.State;
@@ -118,7 +118,7 @@ public class DeviceGroupProjectionTests
         DeviceGroupProjection projection = new(groupA);
 
         projection.ApplyLocal(IdentityLinkBuilder.BuildAnnounce(founder, groupA));
-        // Link for a different group is published into THIS channel by mistake — ignore it.
+        // Link for a different group is published into THIS channel by mistake; ignore it.
         VestaEvent crossLink = IdentityLinkBuilder.BuildLink(founder, groupB, newDevice.PublicKey);
         // Force the channel ID to match (the projection has no way to know what channel it came from
         // other than via reduce, which keys on payload.groupId).

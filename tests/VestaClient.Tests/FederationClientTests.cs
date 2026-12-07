@@ -6,7 +6,7 @@ using Vesta;
 namespace VestaClient.Tests;
 
 /// <summary>
-/// Tests for <see cref="FederationClient"/> — descriptor parsing, signature verification, and the
+/// Tests for <see cref="FederationClient"/>: descriptor parsing, signature verification, and the
 /// owner-key cross-check that makes discovered relays trustworthy enough to *show* (but never to
 /// auto-adopt). A stub <see cref="HttpMessageHandler"/> serves canned <c>/federation/*</c> JSON.
 /// </summary>
@@ -73,7 +73,7 @@ public sealed class FederationClientTests : IDisposable
     [Fact]
     public async Task DiscoverRelaysForApp_DropsRelayAdvertisingWrongOwner()
     {
-        // Relay claims to host "chess" but under a DIFFERENT owner client id — must be rejected
+        // Relay claims to host "chess" but under a DIFFERENT owner client id; must be rejected
         // even though its signature is valid (a relay can lie about which apps it carries).
         using VestaIdentity relay = VestaIdentity.Generate();
         ServerDescriptor descriptor = SignDescriptor(relay, new DiscoverableApp("chess", "some-other-owner-id"));

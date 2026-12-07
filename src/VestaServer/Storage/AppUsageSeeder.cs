@@ -2,7 +2,7 @@ using Npgsql;
 
 namespace VestaServer.Storage;
 
-/// <summary>Synchronously seeds <see cref="IAppUsageAccountant"/> from the durable <c>app_usage</c> table at startup so the message-quota cache is never cold on a fresh boot (only a brand-new calendar period is cold, which is safe — zero usage is correct there).</summary>
+/// <summary>Synchronously seeds <see cref="IAppUsageAccountant"/> from the durable <c>app_usage</c> table at startup so the message-quota cache is never cold on a fresh boot (only a brand-new calendar period is cold, which is safe: zero usage is correct there).</summary>
 public static class AppUsageSeeder
 {
     public static async Task SeedAsync(

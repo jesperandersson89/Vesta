@@ -1,11 +1,11 @@
 """
-Server-to-server discovery (federation) — the Python mirror of the C#
+Server-to-server discovery (federation), the Python mirror of the C#
 ``VestaCore.Relay.ServerDescriptor`` / ``VestaCore.Relay.DescriptorSigner`` /
 ``VestaClient.Federation.FederationClient``.
 
 A discovery-enabled relay self-signs and publishes a ``ServerDescriptor`` advertising itself
 and the discoverable apps it hosts. Peers gossip these by anti-entropy pull, so a client
-reaching any relay in the mesh can learn which relays host a given app — without a central
+reaching any relay in the mesh can learn which relays host a given app, without a central
 hub. Discovered relays are always show-only: verified but never auto-adopted.
 """
 
@@ -71,7 +71,7 @@ class ServerDescriptor:
 
 @dataclass
 class DiscoveredRelay:
-    """A relay discovered through federation — verified but never auto-adopted."""
+    """A relay discovered through federation, verified but never auto-adopted."""
 
     relay_public_key: str
     urls: list[str]
@@ -118,8 +118,8 @@ class FederationClient:
     Pulls signed ``ServerDescriptor`` records from a relay's public ``/federation/*`` HTTP
     surface so a client whose relays are failing can discover other relays in the mesh.
 
-    Every descriptor is verified two ways before being surfaced: (1) signature — proves the
-    relay key authored it; (2) ownership — the advertised ``owner_client_id`` is compared
+    Every descriptor is verified two ways before being surfaced: (1) signature, which proves the
+    relay key authored it; (2) ownership: the advertised ``owner_client_id`` is compared
     against the client id derived from the app's compiled-in ``owner_public_key``; a relay
     claiming to host the app under a different owner is dropped as a spoof.
     """
@@ -198,8 +198,8 @@ class FederationClient:
     @staticmethod
     def to_federation_base_url(relay_url: str) -> str | None:
         """
-        Derive the HTTP(S) federation base URL from a relay's WebSocket URL: ``ws`` → ``http``,
-        ``wss`` → ``https``, with any path/query stripped.
+        Derive the HTTP(S) federation base URL from a relay's WebSocket URL: ``ws`` becomes ``http``,
+        ``wss`` becomes ``https``, with any path/query stripped.
         """
         parsed = urllib.parse.urlparse(relay_url)
         scheme = {"ws": "http", "http": "http", "wss": "https", "https": "https"}.get(parsed.scheme)

@@ -13,7 +13,7 @@ namespace Vesta;
 /// <para>
 /// <b>Unsigned transport fields</b> (NOT signed; safe for the server to inspect or
 /// strip): Signature itself, <see cref="Volatile"/>, <see cref="Replace"/>, and
-/// <see cref="Metadata"/>. These are wire-level hints — the server may act on them
+/// <see cref="Metadata"/>. These are wire-level hints: the server may act on them
 /// (e.g. compute <c>expires_at</c> from <c>metadata.ttlSeconds</c>) but they are
 /// not part of the cryptographic identity of the event.
 /// </para>
@@ -29,7 +29,7 @@ public sealed record VestaEvent(
     string? Signature = null,   // base64url Ed25519 signature (null when unsigned)
     bool? Volatile = null,      // Transport hint: don't store in DB, just relay to current subscribers
     bool Replace = false,       // Transport hint: replace previous event of same (channelId, clientId, eventType)
-                                // Not signed — stripped from storage after processing
+                                // Not signed; stripped from storage after processing
     JsonElement? Metadata = null // Transport-level hints (e.g. { "ttlSeconds": 30 }). NOT signed.
-                                 // Read by the server (TTL → expires_at) but not persisted.
+                                 // Read by the server (TTL becomes expires_at) but not persisted.
 );

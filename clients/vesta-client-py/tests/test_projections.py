@@ -1,4 +1,4 @@
-"""Tests for vesta_client.projections — mirrors VestaCore.Tests.Projections."""
+"""Tests for vesta_client.projections, mirroring VestaCore.Tests.Projections."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _seq(evt: VestaEvent, sequence: int) -> SequencedEvent:
     return SequencedEvent(event=evt, sequence=sequence, received_at="2026-01-01T00:00:00.000Z")
 
 
-# ── EventReducer base contract ───────────────────────────────────────────────
+# EventReducer base contract
 
 
 class _Counter(EventReducer[int]):
@@ -74,7 +74,7 @@ class EventReducerTests(unittest.TestCase):
         self.assertEqual(r.last_sequence, 3)
 
 
-# ── AppendOnlyLog ────────────────────────────────────────────────────────────
+# AppendOnlyLog
 
 
 class AppendOnlyLogTests(unittest.TestCase):
@@ -107,7 +107,7 @@ class AppendOnlyLogTests(unittest.TestCase):
         self.assertEqual(log.last_sequence, 1)
 
 
-# ── LwwRegister ──────────────────────────────────────────────────────────────
+# LwwRegister
 
 
 class LwwRegisterTests(unittest.TestCase):
@@ -130,7 +130,7 @@ class LwwRegisterTests(unittest.TestCase):
         self.assertEqual(reg.last_modified, "")
 
 
-# ── LwwMap ───────────────────────────────────────────────────────────────────
+# LwwMap
 
 
 def _score_map() -> LwwMap[str, int]:

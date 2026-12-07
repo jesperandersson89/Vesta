@@ -125,7 +125,6 @@ public sealed class NpgsqlEventStoreTests : IAsyncLifetime
             await _store.AppendAsync(CreateEvent("test/range"));
         }
 
-        // Fetch from sequence 3
         IReadOnlyList<SequencedEvent> events = await _store.GetEventsAsync("test/range", fromSequence: 3);
 
         Assert.Equal(3, events.Count);
@@ -237,7 +236,7 @@ public sealed class NpgsqlEventStoreTests : IAsyncLifetime
     public async Task AppendAsync_DuplicateEventId_IsIdempotent()
     {
         // Re-appending the same event id (e.g. client retried after a dropped ACK)
-        // must NOT throw and must NOT allocate a new sequence \u2014 the original
+        // must NOT throw and must NOT allocate a new sequence; the original
         // SequencedEvent is returned.
         Guid id = Guid.NewGuid();
         VestaEvent evt1 = new(id, "test/dup", DateTimeOffset.UtcNow, "client-001", "test.dup",
@@ -275,7 +274,6 @@ public sealed class NpgsqlEventStoreTests : IAsyncLifetime
         await using NpgsqlCommand listenCmd = new("LISTEN vesta_events", listener);
         await listenCmd.ExecuteNonQueryAsync();
 
-        // Set up notification tracking
         string? receivedPayload = null;
         TaskCompletionSource<string> tcs = new();
         listener.Notification += (_, args) => tcs.TrySetResult(args.Payload);
@@ -283,7 +281,6 @@ public sealed class NpgsqlEventStoreTests : IAsyncLifetime
         // Append an event (from a different connection)
         await _store.AppendAsync(CreateEvent("test/notify"));
 
-        // Wait for the notification (with timeout)
         await listener.WaitAsync(CancellationToken.None);
         Task<string> completed = await Task.WhenAny(tcs.Task, Task.Delay(5000).ContinueWith<string>(_ => "TIMEOUT"));
         receivedPayload = completed == tcs.Task ? await tcs.Task : null;

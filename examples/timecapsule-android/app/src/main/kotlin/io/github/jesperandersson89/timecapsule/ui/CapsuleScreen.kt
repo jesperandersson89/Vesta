@@ -72,7 +72,7 @@ fun CapsuleScreen(capsule: CapsuleView?, me: Person, onBack: () -> Unit) {
             for (person: Person in capsule.recipients) {
                 val name: String = if (person.groupId == me.groupId) "${person.name} (you)" else person.name
                 val released: String = if (person.groupId in capsule.releasedBy) "  ✓ added their piece" else ""
-                Text("• $name$released", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                Text("- $name$released", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }

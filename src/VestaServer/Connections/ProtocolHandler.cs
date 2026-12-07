@@ -15,7 +15,7 @@ public sealed class ProtocolOptions
     /// <summary>
     /// When true, HELLO must include a PublicKey and every PUBLISH must carry a valid Ed25519
     /// signature over the event. When false (default), unsigned events are accepted from
-    /// connections that did not register a public key — but events that ARE signed (because
+    /// connections that did not register a public key, but events that ARE signed (because
     /// a key was registered) are still verified.
     /// </summary>
     public bool RequireSignedEvents { get; set; }
@@ -30,7 +30,7 @@ public sealed class ProtocolOptions
 
     /// <summary>
     /// An optional operator allow-list of app IDs the server has acknowledged. When non-empty,
-    /// only these app namespaces may be used or registered — every other PUBLISH / SUBSCRIBE /
+    /// only these app namespaces may be used or registered; every other PUBLISH / SUBSCRIBE /
     /// FETCH / CREATE_CHANNEL / REGISTER_APP is rejected with <c>APP_NOT_ALLOWED</c>. This is the
     /// simple "flip a flag in appsettings" admission gate for self-hosters who don't want any app
     /// connecting to their relay without prior acknowledgement; it applies independently of
@@ -115,7 +115,7 @@ public sealed class ProtocolHandler(
         }
         catch (WebSocketException)
         {
-            // Client disconnected without completing close handshake — not an error
+            // Client disconnected without completing close handshake; not an error
             logger.LogDebug("Client {ConnectionId} disconnected abruptly", connection.ConnectionId);
         }
         catch (Exception ex)
@@ -367,7 +367,6 @@ public sealed class ProtocolHandler(
             connection.Subscriptions.Add(channelId);
         }
 
-        // Send WELCOME
         await connection.SendAsync(
             new WelcomeMessage(_serverId, connection.Subscriptions.ToList(), SupportedFeatures),
             cancellationToken);
@@ -401,7 +400,7 @@ public sealed class ProtocolHandler(
         }
 
         // Reserved-namespace enforcement: any channel under "vesta/" may only carry events
-        // whose type also begins with "vesta." — this prevents apps from co-opting the
+        // whose type also begins with "vesta.". This prevents apps from co-opting the
         // protocol-reserved channel space (e.g. injecting app data into identity channels).
         if (ChannelId.IsProtocolChannel(publish.ChannelId) &&
             !publish.Event.EventType.StartsWith("vesta.", StringComparison.Ordinal))
@@ -451,7 +450,7 @@ public sealed class ProtocolHandler(
         // Anti-impersonation: the event's clientId must match this connection's clientId.
         // Without this check, a connection could publish events claiming to be from another
         // client (the signature check below would still pass because it verifies against the
-        // connection's own registered key — so a malicious client could otherwise sign-as-self
+        // connection's own registered key, so a malicious client could otherwise sign-as-self
         // but stamp the event with someone else's clientId).
         if (!string.IsNullOrEmpty(connection.ClientId) &&
             !string.Equals(publish.Event.ClientId, connection.ClientId, StringComparison.Ordinal))
@@ -498,7 +497,7 @@ public sealed class ProtocolHandler(
         if (!await EnforcePublishQuotasAsync(connection, publish, cancellationToken))
             return;
 
-        // If volatile, skip DB storage — just relay to current subscribers
+        // Volatile events skip DB storage and are only relayed to current subscribers
         if (publish.Event.Volatile is true)
         {
             EventMessage volatileMessage = new(
@@ -516,7 +515,6 @@ public sealed class ProtocolHandler(
             return;
         }
 
-        // Store the event
         SequencedEvent sequenced = await eventStore.AppendAsync(publish.Event, cancellationToken);
 
         // Record the implicit-create so the access store knows about this channel
@@ -542,12 +540,10 @@ public sealed class ProtocolHandler(
                 usageAccountant.IncrementMessages(appId);
         }
 
-        // ACK back to the publisher
         await connection.SendAsync(
             new AckMessage(publish.ChannelId, sequenced.Event.Id, sequenced.Sequence),
             cancellationToken);
 
-        // Broadcast to other subscribers
         EventMessage eventMessage = new(
             publish.ChannelId,
             sequenced.Event,
@@ -788,7 +784,7 @@ public sealed class ProtocolHandler(
             return;
         }
 
-        // Apps must not explicitly create channels in the reserved 'vesta/' namespace —
+        // Apps must not explicitly create channels in the reserved 'vesta/' namespace;
         // protocol channels (e.g. vesta/identity/{group}) are auto-created on first PUBLISH.
         if (ChannelId.IsProtocolChannel(create.ChannelId))
         {
@@ -814,7 +810,7 @@ public sealed class ProtocolHandler(
             return;
         }
 
-        // max_channels quota — checked before attempting to create the row.
+        // max_channels quota, checked before attempting to create the row.
         if (!await EnforceMaxChannelsAsync(connection, create.ChannelId, cancellationToken))
             return;
 
@@ -855,7 +851,6 @@ public sealed class ProtocolHandler(
             return;
         }
 
-        // Auto-subscribe the creator
         connection.Subscriptions.Add(create.ChannelId);
 
         await connection.SendAsync(
@@ -1064,7 +1059,7 @@ public sealed class ProtocolHandler(
     /// <summary>
     /// Returns false (and sends a <c>CHANNEL_DELETED</c> ERROR frame) if the channel has
     /// been soft-deleted. Returns true otherwise (including for channels that don't exist
-    /// yet \u2014 implicit creation is still allowed for active namespaces).
+    /// yet; implicit creation is still allowed for active namespaces).
     /// </summary>
     private async Task<bool> EnsureChannelNotDeletedAsync(
         ClientConnection connection,
@@ -1090,14 +1085,14 @@ public sealed class ProtocolHandler(
         string channelId,
         CancellationToken cancellationToken)
     {
-        // Protocol-reserved channels (vesta/*) are not an "app" — they are part of the SDK
+        // Protocol-reserved channels (vesta/*) are not an "app"; they are part of the SDK
         // surface itself (e.g. vesta/identity/{group}). Skip both gates so device-group
         // bootstrap works on servers that otherwise restrict apps.
         if (ChannelId.IsProtocolChannel(channelId))
             return true;
 
         // Operator allow-list gate (acknowledgement). When configured, only listed app
-        // namespaces may be used at all — independent of RequireAppRegistration / appStore.
+        // namespaces may be used at all, independent of RequireAppRegistration / appStore.
         if (_options.AllowedApps.Count > 0)
         {
             string? allowedAppId = AppId.ExtractFromChannelId(channelId);
@@ -1216,7 +1211,7 @@ public sealed class ProtocolHandler(
                     return false;
                 }
             }
-            // Cold cache: allow — the next pruner sweep will populate it.
+            // Cold cache: allow, the next pruner sweep will populate it.
         }
 
         if (quotas.MaxMessagesPerMonth is long maxMessages && usageAccountant is not null)
@@ -1233,7 +1228,7 @@ public sealed class ProtocolHandler(
                     cancellationToken);
                 return false;
             }
-            // Cold cache: allow — the next pruner sweep will populate it.
+            // Cold cache: allow, the next pruner sweep will populate it.
         }
 
         if (rateLimiter is not null && app?.ThrottlePerMinute is int throttle &&
@@ -1387,12 +1382,12 @@ public sealed class ProtocolHandler(
         // GetRawText() is the JSON text as it sits in the message buffer.
         int total = 0;
         try { total += System.Text.Encoding.UTF8.GetByteCount(evt.Payload.GetRawText()); }
-        catch (InvalidOperationException) { /* default JsonElement — counts as 0 */ }
+        catch (InvalidOperationException) { /* default JsonElement counts as 0 */ }
 
         if (evt.Metadata is { } md)
         {
             try { total += System.Text.Encoding.UTF8.GetByteCount(md.GetRawText()); }
-            catch (InvalidOperationException) { /* default — 0 */ }
+            catch (InvalidOperationException) { /* default, counts as 0 */ }
         }
 
         return total;

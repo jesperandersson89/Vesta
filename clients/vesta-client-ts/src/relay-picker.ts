@@ -38,7 +38,7 @@ button { padding: 4px 10px; cursor: pointer; }
 `;
 
 /**
- * `<vesta-relay-picker>` — set `.session` to a {@link RelayRecoverySession}. The element is
+ * `<vesta-relay-picker>`: set `.session` to a {@link RelayRecoverySession}. The element is
  * hidden while the connection is healthy (or the prompt was dismissed) and shown once the
  * session reports a recoverable outage. All relay-derived text is inserted via `textContent`.
  */

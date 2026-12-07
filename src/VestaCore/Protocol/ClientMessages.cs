@@ -1,7 +1,7 @@
 namespace Vesta;
 
 /// <summary>
-/// CLIENT → SERVER: Initial handshake. Identifies the client and declares
+/// Client to server: Initial handshake. Identifies the client and declares
 /// which channels it wants to subscribe to with last-seen positions.
 /// PublicKey is the base64url-encoded Ed25519 public key (32 bytes) for signature verification.
 /// ProofSupported advertises that the client can answer a <see cref="ChallengeMessage"/> with a
@@ -16,7 +16,7 @@ public sealed record HelloMessage(
 ) : ProtocolMessage;
 
 /// <summary>
-/// CLIENT → SERVER: Explicitly create a new channel.
+/// Client to server: Explicitly create a new channel.
 /// The issuing client becomes the channel admin. <see cref="InitialMembers"/>
 /// are added as members in addition to the creator.
 /// When <see cref="Visibility"/> is "private", only members can subscribe/publish/fetch; when it is
@@ -34,7 +34,7 @@ public sealed record CreateChannelMessage(
 ) : ProtocolMessage;
 
 /// <summary>
-/// CLIENT → SERVER: Grant access to a private or broadcast channel. Admin-only. The "reader" role
+/// Client to server: Grant access to a private or broadcast channel. Admin-only. The "reader" role
 /// may read a private channel but never publish; unrecognised roles are treated as "member".
 /// </summary>
 public sealed record GrantAccessMessage(
@@ -44,7 +44,7 @@ public sealed record GrantAccessMessage(
 ) : ProtocolMessage;
 
 /// <summary>
-/// CLIENT → SERVER: Remove a client's access entry from a private or broadcast channel. Admin-only.
+/// Client to server: Remove a client's access entry from a private or broadcast channel. Admin-only.
 /// Idempotent: revoking a client that has no entry still answers with an <see cref="AckMessage"/>.
 /// An admin cannot revoke itself (<c>ACCESS_DENIED</c>) so a channel is never left without an admin.
 /// On an encrypted channel the admin is expected to rotate the channel key afterwards.
@@ -55,7 +55,7 @@ public sealed record RevokeAccessMessage(
 ) : ProtocolMessage;
 
 /// <summary>
-/// CLIENT → SERVER: Register an app namespace. The first slug segment of any
+/// Client to server: Register an app namespace. The first slug segment of any
 /// channel ID belongs to an app namespace; when the server is configured with
 /// <c>Vesta:RequireAppRegistration=true</c>, all channel-creating operations
 /// (PUBLISH, SUBSCRIBE, CREATE_CHANNEL) reject channels whose app namespace
@@ -69,7 +69,7 @@ public sealed record RegisterAppMessage(
 ) : ProtocolMessage;
 
 /// <summary>
-/// CLIENT → SERVER: Soft-delete a channel. Admin-only — the connection must
+/// Client to server: Soft-delete a channel. Admin-only: the connection must
 /// have been promoted to admin during HELLO (its public key matched an entry
 /// in <c>Admin:BootstrapPublicKeys</c>). The channel is marked deleted; any
 /// subsequent PUBLISH, SUBSCRIBE, FETCH, or CREATE_CHANNEL for that ID is
@@ -82,7 +82,7 @@ public sealed record DeleteChannelMessage(
 
 
 /// <summary>
-/// CLIENT → SERVER: Answer to a <see cref="ChallengeMessage"/>. <see cref="Signature"/> is the
+/// Client to server: Answer to a <see cref="ChallengeMessage"/>. <see cref="Signature"/> is the
 /// base64url Ed25519 signature over <see cref="HelloProof.BuildMessage"/> using the key announced in
 /// HELLO, proving the client holds the private key for the claimed client id.
 /// </summary>

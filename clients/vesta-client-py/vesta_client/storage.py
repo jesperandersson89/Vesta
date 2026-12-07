@@ -7,13 +7,13 @@ disconnected.
 
 Ships two implementations:
 
-- :class:`InMemoryClientEventStore` — non-persistent, suitable for tests and
+- :class:`InMemoryClientEventStore`: non-persistent, suitable for tests and
   transient sessions.
-- :class:`SqliteClientEventStore` — sqlite-backed (stdlib :mod:`sqlite3`),
+- :class:`SqliteClientEventStore`: sqlite-backed (stdlib :mod:`sqlite3`),
   persists across process restarts.
 
 The outbox returns both ``"pending"`` (never sent) AND ``"sent"`` (sent but the
-process died before the ACK landed) entries from :meth:`get_pending_outbox` —
+process died before the ACK landed) entries from :meth:`get_pending_outbox`;
 server-side appends are idempotent on event id, so re-sending a ``"sent"``
 entry on reconnect is safe and is what recovers the crash case.
 """
@@ -36,7 +36,7 @@ OutboxStatus = Literal["pending", "sent", "confirmed", "rejected"]
 
 @dataclass
 class OutboxEntry:
-    """An entry in the client outbox — an event created offline pending sync."""
+    """An entry in the client outbox: an event created offline pending sync."""
 
     event: VestaEvent
     created_at: str  # ISO-8601
@@ -62,7 +62,7 @@ class ClientEventStore(Protocol):
     async def mark_outbox_rejected(self, event_id: str, code: str) -> None: ...
 
 
-# ── In-memory implementation ────────────────────────────────────────────────
+# In-memory implementation
 
 
 class InMemoryClientEventStore:
@@ -150,7 +150,7 @@ class InMemoryClientEventStore:
         del code  # recorded for parity with C#/TS; not surfaced by this in-memory store
 
 
-# ── SQLite implementation ──────────────────────────────────────────────────
+# SQLite implementation
 
 
 class SqliteClientEventStore:

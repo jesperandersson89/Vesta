@@ -1,6 +1,6 @@
 // Relay-recovery tests: the headless RelayRecoverySession state machine, the peer cache, and the
 // console picker. Mirrors tests/VestaClient.Tests/RelayRecoveryTests.cs.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

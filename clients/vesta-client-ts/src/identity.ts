@@ -1,5 +1,5 @@
 /**
- * Vesta client identity — Ed25519 keypair + derived clientId.
+ * Vesta client identity: Ed25519 keypair + derived clientId.
  *
  * Identity creation/serialization is runtime-agnostic. Persistence
  * helpers (loadOrCreateIdentity) require Node.js fs; in the browser,
@@ -96,10 +96,10 @@ export class VestaIdentity {
     }
 }
 
-// ─── Node-only persistence helper ─────────────────────────────────────────
+// Node-only persistence helper
 
 /**
- * Load an identity from a JSON file — e.g. the `{appId}.identity.json` downloaded from Atrium.
+ * Load an identity from a JSON file, e.g. the `{appId}.identity.json` downloaded from Atrium.
  * Node-only.
  */
 export async function loadIdentityFile(path: string): Promise<VestaIdentity> {
@@ -109,7 +109,7 @@ export async function loadIdentityFile(path: string): Promise<VestaIdentity> {
 
 /**
  * Load (or generate + save) an identity from `~/.vesta/{prefix}-identity.json`.
- * Node-only — for browser usage, persist via localStorage manually.
+ * Node-only; for browser usage, persist via localStorage manually.
  */
 export async function loadOrCreateIdentity(
     prefix: string,
@@ -130,7 +130,7 @@ export async function loadOrCreateIdentity(
         if (data.privateKey && data.publicKey && data.clientId) {
             return VestaIdentity.fromJSON(data as SerializedIdentity);
         }
-        // Legacy file (clientId only) — rotate to a full identity.
+        // Legacy file (clientId only), rotate to a full identity.
     }
 
     const identity = VestaIdentity.generate();

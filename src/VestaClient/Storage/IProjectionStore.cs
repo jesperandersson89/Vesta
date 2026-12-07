@@ -6,7 +6,7 @@ namespace Vesta;
 /// from the last known sequence on cold start instead of replaying the entire
 /// channel log.
 ///
-/// Snapshots are keyed by <c>(channelId, projectionId)</c> — a single channel may have
+/// Snapshots are keyed by <c>(channelId, projectionId)</c>, so a single channel may have
 /// multiple projections (e.g. chat history + presence map), each persisted independently.
 /// </summary>
 public interface IProjectionStore

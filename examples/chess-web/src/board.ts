@@ -84,7 +84,7 @@ export class BoardView {
 
     get statusText(): string {
         if (this.chess.isCheckmate())
-            return `Checkmate — ${this.turn === "w" ? "Black" : "White"} wins`;
+            return `Checkmate: ${this.turn === "w" ? "Black" : "White"} wins`;
         if (this.chess.isStalemate()) return "Stalemate";
         if (this.chess.isDraw()) return "Draw";
         if (this.chess.isCheck())

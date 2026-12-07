@@ -68,7 +68,7 @@ NAMESPACE_ERROR_CODES = frozenset(
 RELAY_ADOPT_PROBATION = 1.5  # seconds
 NIL_EVENT_ID = "00000000-0000-0000-0000-000000000000"
 
-# ── Built-in relay picker wiring ─────────────────────────────────────────────
+# Built-in relay picker wiring
 # The picker is part of the connection: when every relay is exhausted the connection prompts
 # the user itself via a loopback web page. No app wiring is required.
 
@@ -271,7 +271,7 @@ class VestaConnection:
             except Exception:
                 logger.exception("Listener for %s raised", event)
 
-    # ── Event registration ────────────────────────────────────────────────────
+    # Event registration
 
     def on_event(self, callback: Callable[[EventMessage], None]) -> None:
         self._on_event = callback
@@ -286,7 +286,7 @@ class VestaConnection:
         self._on_error = callback
 
     def on_limited(self, callback: Callable[[VestaLimitNotice], None]) -> None:
-        """Register a callback for the semantic "your app is being limited" signal —
+        """Register a callback for the semantic "your app is being limited" signal;
         see :func:`vesta_client.limits.classify_error_code`."""
         self._on_limited = callback
 
@@ -312,7 +312,7 @@ class VestaConnection:
         ``relay_exhaustion_passes`` full passes while ``auto_reconnect`` is on."""
         self._on_relays_exhausted = callback
 
-    # ── Relay directory / failover ────────────────────────────────────────────
+    # Relay directory / failover
 
     def attach_relay_directory(self, directory: RelayDirectory) -> None:
         """
@@ -369,7 +369,7 @@ class VestaConnection:
         """
         directory: RelayDirectory | None = self._relay_directory
         if directory is None:
-            raise RuntimeError("No relay_directory attached — cannot set a relay override.")
+            raise RuntimeError("No relay_directory attached; cannot set a relay override.")
 
         probation_reason: str | None = None
         failure_event: asyncio.Event = asyncio.Event()
@@ -426,20 +426,20 @@ class VestaConnection:
     async def clear_relay_override(self) -> bool:
         """Clear the user relay override and reconnect using the freshly resolved candidates."""
         if self._relay_directory is None:
-            raise RuntimeError("No relay_directory attached — cannot clear a relay override.")
+            raise RuntimeError("No relay_directory attached; cannot clear a relay override.")
         self._relay_directory.clear_user_override()
         self.update_relay_candidates(self._relay_directory.resolve_candidates())
         return await self.reconnect()
 
     async def discover_relays(self, include_all: bool = False) -> list[DiscoveredRelay]:
         """
-        Ask a reachable relay which relays host this app (federation gossip), or — with
-        ``include_all`` — which relays it knows about at all. Show-only: descriptors are
+        Ask a reachable relay which relays host this app (federation gossip), or, with
+        ``include_all``, which relays it knows about at all. Show-only: descriptors are
         signature-checked and owner-matched, but never adopted automatically.
         """
         directory = self._relay_directory
         if directory is None:
-            raise RuntimeError("No relay_directory attached — pass app_config or relay_directory.")
+            raise RuntimeError("No relay_directory attached; pass app_config or relay_directory.")
         base: str | None = FederationClient.to_federation_base_url(self.active_relay)
         if base is None:
             raise RuntimeError("The active relay URL cannot be used for federation discovery.")
@@ -453,11 +453,11 @@ class VestaConnection:
         """
         Sign and publish a new owner relay manifest steering every client of this app to
         ``relays`` (in preference order). Requires the connection's ``identity`` to be the app
-        owner — the key matching ``app_config.owner_public_key``.
+        owner (the key matching ``app_config.owner_public_key``).
         """
         directory = self._relay_directory
         if directory is None:
-            raise RuntimeError("No relay_directory attached — pass app_config or relay_directory.")
+            raise RuntimeError("No relay_directory attached; pass app_config or relay_directory.")
         identity = self._identity
         if identity is None or identity.public_key_b64 != directory.config.owner_public_key:
             raise RuntimeError("Only the app owner's identity can publish a relay manifest.")
@@ -486,7 +486,7 @@ class VestaConnection:
         )
         return manifest
 
-    # ── Connection lifecycle ──────────────────────────────────────────────────
+    # Connection lifecycle
 
     async def connect(self) -> None:
         """Connect to the first reachable relay candidate and perform the HELLO handshake."""
@@ -773,7 +773,7 @@ class VestaConnection:
             self._picker.dispose()
             self._picker = None
 
-    # ── Publishing ────────────────────────────────────────────────────────────
+    # Publishing
 
     async def publish(self, event: VestaEvent) -> None:
         """
@@ -803,7 +803,7 @@ class VestaConnection:
             "Not connected and no local_store configured for offline publishing"
         )
 
-    # ── Subscriptions ─────────────────────────────────────────────────────────
+    # Subscriptions
 
     async def subscribe(self, channel_id: str, from_sequence: int | None = None) -> None:
         """Subscribe to a new channel."""
@@ -942,7 +942,7 @@ class VestaConnection:
         finally:
             await connection.disconnect()
 
-    # ── Channel management (ACL) ──────────────────────────────────────────────
+    # Channel management (ACL)
 
     async def create_channel(
         self,
@@ -1011,7 +1011,7 @@ class VestaConnection:
             "clientId": client_id,
         })
 
-    # ── Encrypted channels ────────────────────────────────────────────────────
+    # Encrypted channels
 
     async def create_encrypted_channel(
         self,
@@ -1108,7 +1108,7 @@ class VestaConnection:
             "channelId": channel_id,
         })
 
-    # ── Device group convenience methods ────────────────────────────────────
+    # Device group convenience methods
 
     async def create_device_group(
         self,
@@ -1196,13 +1196,13 @@ class VestaConnection:
             )
         return self._identity
 
-    # ── Sequence tracking ─────────────────────────────────────────────────────
+    # Sequence tracking
 
     def update_sequence(self, channel_id: str, sequence: int) -> None:
         """Update the last known sequence for a channel."""
         self._last_sequences[channel_id] = sequence
 
-    # ── Internals ─────────────────────────────────────────────────────────────
+    # Internals
 
     async def _send(self, msg: dict[str, Any]) -> None:
         if not self._ws or not self._is_connected:

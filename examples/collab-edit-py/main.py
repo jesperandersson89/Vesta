@@ -2,7 +2,6 @@
 # -*- coding: utf-8 -*-
 """
 Vesta Collaborative Editor
-───────────────────────────
 A tkinter GUI where multiple users edit the same text document in real time.
 Uses last-writer-wins on the full document text, with debounced publishing.
 
@@ -23,7 +22,7 @@ Env:  VESTA_RELAY_URL, VESTA_APP_ID, VESTA_IDENTITY_FILE (for Atrium-managed rel
       VESTA_APP_OWNER_KEY (manifest trust anchor; defaults to your own public key)
 
 Relay picker: if every relay is unreachable, the SDK opens its own relay picker (a local
-web page) in your browser — no app UI needed. The choice is remembered in
+web page) in your browser, no app UI needed. The choice is remembered in
 ~/.vesta/relays/{appId}.override.json.
 
 Local cache: ~/.vesta/collab-edit-{room}-{username}-cache.db (offline outbox + event cache)
@@ -58,7 +57,7 @@ from vesta_client import (
     save_projection,
 )
 
-# ── Configuration ────────────────────────────────────────────────────────────
+# Configuration
 DEFAULT_SERVER = "ws://localhost:5150/ws"
 DEFAULT_ROOM = "main"
 VESTA_DIR = Path.home() / ".vesta"
@@ -66,7 +65,7 @@ VESTA_DIR = Path.home() / ".vesta"
 DEBOUNCE_MS = 150          # Publish after 150ms of no typing
 DEFER_REMOTE_MS = 300      # Ignore remote updates while actively typing
 
-# ── Theme ─────────────────────────────────────────────────────────────────────
+# Theme
 BG = "#1e1e1e"
 BG_CARD = "#252526"
 BG_EDITOR = "#1e1e1e"
@@ -76,7 +75,7 @@ ACCENT = "#0e639c"
 CURSOR_COLOR = "#aeafad"
 
 
-# ── Document State ────────────────────────────────────────────────────────────
+# Document state
 def document_projector(event: VestaEvent) -> dict | None:
     """Single shared document: last-writer-wins on the full text (see LwwRegister)."""
     if event.event_type != "app.collab.document-update":
@@ -89,7 +88,7 @@ def document_projector(event: VestaEvent) -> dict | None:
     }
 
 
-# ── GUI ───────────────────────────────────────────────────────────────────────
+# GUI
 class App:
     def __init__(
         self,
@@ -115,7 +114,7 @@ class App:
         self._last_local_edit_ms = 0
         self._applying_remote = False  # Guard against recursive change events
 
-        root.title(f"Vesta Collab Edit — {username}")
+        root.title(f"Vesta Collab Edit - {username}")
         root.configure(bg=BG)
         root.geometry("700x500")
         root.minsize(500, 300)
@@ -130,7 +129,7 @@ class App:
         self._poll_queue()
 
     def _build_ui(self):
-        # ── Header ────────────────────────────────────────────────────────────
+        # Header
         header = tk.Frame(self.root, bg=BG)
         header.pack(fill="x", padx=12, pady=(10, 0))
 
@@ -141,7 +140,7 @@ class App:
         tk.Label(header, textvariable=self.status_var, bg=BG, fg=FG_DIM,
                  font=("Segoe UI", 8)).pack(side="right")
 
-        # ── Info bar ──────────────────────────────────────────────────────────
+        # Info bar
         info_bar = tk.Frame(self.root, bg=BG)
         info_bar.pack(fill="x", padx=12, pady=(4, 0))
 
@@ -157,7 +156,7 @@ class App:
         tk.Label(info_bar, textvariable=self.limit_var, bg=BG, fg="#e66",
                  font=("Segoe UI", 8)).pack(side="right", padx=(0, 10))
 
-        # ── Editor ────────────────────────────────────────────────────────────
+        # Editor
         editor_frame = tk.Frame(self.root, bg="#333333", bd=0)
         self.editor_frame = editor_frame
         editor_frame.pack(fill="both", expand=True, padx=12, pady=8)
@@ -179,7 +178,7 @@ class App:
         self.editor.bind("<<Modified>>", self._on_modified)
         self.editor.bind("<Key>", self._on_keypress)
 
-    # ── Edit handling ─────────────────────────────────────────────────────────
+    # Edit handling
     def _on_keypress(self, event):
         """Track that the user is actively typing."""
         # Ignore modifier-only keys
@@ -233,7 +232,7 @@ class App:
         text_before = self.editor.get("1.0", pos)
         return len(text_before)
 
-    # ── Remote update application ─────────────────────────────────────────────
+    # Remote update application
     def _apply_remote_update(self, sequenced: SequencedEvent):
         """Apply a remote document update, preserving cursor position."""
         # Don't apply while user is actively typing
@@ -277,7 +276,7 @@ class App:
 
         self.chars_var.set(f"{len(new_text)} chars")
 
-    # ── Queue polling ─────────────────────────────────────────────────────────
+    # Queue polling
     def _poll_queue(self):
         try:
             while True:
@@ -291,17 +290,17 @@ class App:
 
                 elif kind == "connected":
                     self._connected = True
-                    self.status_var.set(f"●  Connected — {item['server_id']}")
+                    self.status_var.set(f"●  Connected: {item['server_id']}")
                     self.limit_var.set("")
 
                 elif kind == "unreachable":
-                    self.status_var.set("○  Can't reach any relay — check your browser for the relay picker…")
+                    self.status_var.set("○  Can't reach any relay, check your browser for the relay picker…")
                     self.limit_var.set(item["detail"])
 
                 elif kind == "disconnected":
                     self._connected = False
                     self.publish_cb = None
-                    self.status_var.set("○  Disconnected — retrying…")
+                    self.status_var.set("○  Disconnected, retrying…")
 
                 elif kind == "limited":
                     notice: VestaLimitNotice = item["notice"]
@@ -318,7 +317,7 @@ class App:
         return int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
-# ── WebSocket background task ─────────────────────────────────────────────────
+# WebSocket background task
 async def vesta_loop(app: App, loop: asyncio.AbstractEventLoop, local_store: SqliteClientEventStore):
     app_id: str = app.channel.split("/", 1)[0]
     # The relay-independence trust anchor is VESTA_APP_OWNER_KEY if set, else this client's own key.
@@ -400,7 +399,7 @@ def start_ws_thread(app: App, local_store: SqliteClientEventStore):
     threading.Thread(target=run, daemon=True).start()
 
 
-# ── Username prompt ───────────────────────────────────────────────────────────
+# Username prompt
 def prompt_username() -> str | None:
     result = [None]
 
@@ -438,7 +437,7 @@ def prompt_username() -> str | None:
     return result[0]
 
 
-# ── Entry point ───────────────────────────────────────────────────────────────
+# Entry point
 if __name__ == "__main__":
     import os
 

@@ -6,7 +6,7 @@ namespace Vesta;
 
 /// <summary>
 /// The information one device needs to deliver to another in order to bootstrap
-/// a device-group link. Exchanged out-of-band — QR code, deep link, paste,
+/// a device-group link. Exchanged out-of-band (QR code, deep link, paste,
 /// numeric short code (future).
 ///
 /// <para>

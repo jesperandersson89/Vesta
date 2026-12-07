@@ -1,7 +1,7 @@
 namespace Vesta;
 
 /// <summary>
-/// The current materialized state of a device group — the set of public keys
+/// The current materialized state of a device group: the set of public keys
 /// (and their derived client IDs) that are trusted as members of the group.
 ///
 /// <para>

@@ -8,7 +8,7 @@ using Vesta;
 namespace VestaServer.Tests;
 
 /// <summary>
-/// Integration tests for the <c>/admin/*</c> HTTP API: challenge → bearer
+/// Integration tests for the <c>/admin/*</c> HTTP API: challenge, then bearer
 /// auth flow plus the read endpoints. Uses the same bootstrap admin pattern
 /// as <see cref="DeleteChannelTests"/>.
 /// </summary>
@@ -41,7 +41,7 @@ public class AdminApiTests : IClassFixture<AdminApiTests.Fixture>
     }
   }
 
-  // ── Auth ───────────────────────────────────────────────────────────────
+  // Auth
 
   [Fact]
   public async Task Challenge_ReturnsNonceAndExpiry()
@@ -135,7 +135,7 @@ public class AdminApiTests : IClassFixture<AdminApiTests.Fixture>
     Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
   }
 
-  // ── Channels / Apps / Metrics ─────────────────────────────────────────
+  // Channels / Apps / Metrics
 
   [Fact]
   public async Task ListChannels_WithToken_Returns200()
@@ -238,7 +238,7 @@ public class AdminApiTests : IClassFixture<AdminApiTests.Fixture>
     Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
   }
 
-  // ── Helpers ────────────────────────────────────────────────────────────
+  // Helpers
 
   private async Task<string> GetTokenAsync()
   {

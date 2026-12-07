@@ -1,5 +1,5 @@
 /**
- * Vesta Chess — browser entry point.
+ * Vesta Chess: browser entry point.
  *
  * Channels:
  *   - `chess/lobby` (public): presence + invitations
@@ -45,7 +45,7 @@ const ROSTER_KEY = "vesta-chess-roster";
 const MATCHES_KEY = "vesta-chess-matches";
 const DECLINED_KEY = "vesta-chess-declined";
 
-// ─── DOM refs ──────────────────────────────────────────────────────────────
+// DOM refs
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T =>
     document.getElementById(id) as T;
@@ -68,7 +68,7 @@ const usernameInput = $<HTMLInputElement>("username");
 const connectBtn = $<HTMLButtonElement>("connect-btn");
 const logoutBtn = $<HTMLButtonElement>("logout-btn");
 
-// ─── State ─────────────────────────────────────────────────────────────────
+// State
 
 const identity = loadOrCreateBrowserIdentity();
 if (ENV.VITE_VESTA_RELAY_URL) {
@@ -114,7 +114,7 @@ let username: string = usernameInput.value;
 let presenceTimer: number | null = null;
 let pruneTimer: number | null = null;
 
-// ─── Roster persistence ────────────────────────────────────────────────────
+// Roster persistence
 
 function loadRoster(): void {
     try {
@@ -170,7 +170,7 @@ function upsertPlayer(
     saveRoster();
 }
 
-// ─── Match / decline persistence ─────────────────────────────────────────────────
+// Match / decline persistence
 
 interface PersistedMatch {
     matchId: string;
@@ -240,7 +240,7 @@ function saveDeclined(): void {
     }
 }
 
-// ─── Wire helpers ──────────────────────────────────────────────────────────
+// Wire helpers
 
 function matchChannel(matchId: string): string {
     return `${APP_ID}/match/${matchId}`;
@@ -272,7 +272,7 @@ function publishMatch(matchId: string, type: string, payload: object): void {
     connection.publish(event);
 }
 
-// ─── Presence ──────────────────────────────────────────────────────────────
+// Presence
 
 function broadcastPresence(): void {
     publishLobby(
@@ -299,7 +299,7 @@ function pruneStalePresence(): void {
     if (changed) renderLobby();
 }
 
-// ─── Rendering ─────────────────────────────────────────────────────────────
+// Rendering
 
 function renderLobby(): void {
     playersListEl.innerHTML = "";
@@ -355,7 +355,7 @@ function renderLobby(): void {
         activeListEl.appendChild(li);
     }
 
-    // Sort: my turn → opponent's turn → waiting acceptance → finished/resigned.
+    // Sort: my turn, opponent's turn, waiting acceptance, finished/resigned.
     type MatchBucket = 0 | 1 | 2 | 3;
     const bucketOf = (m: ActiveMatch): MatchBucket => {
         if (m.resignedBy || (m.isStarted && m.chess.isGameOver())) return 3;
@@ -366,7 +366,7 @@ function renderLobby(): void {
         if (m.resignedBy) {
             return m.resignedBy === identity.clientId
                 ? "You resigned"
-                : "Opponent resigned — you won";
+                : "Opponent resigned: you won";
         }
         if (m.isStarted && m.chess.isGameOver()) return "Finished";
         if (!m.isStarted) return "Waiting for opponent…";
@@ -398,7 +398,7 @@ function renderMatch(): void {
     const m = activeMatches.get(currentMatchId);
     if (!m) return;
 
-    matchTitleEl.textContent = `vs ${m.opponentName} — ${m.myColor === "w" ? "White" : "Black"}`;
+    matchTitleEl.textContent = `vs ${m.opponentName}, ${m.myColor === "w" ? "White" : "Black"}`;
 
     if (!m.board) {
         m.board = new BoardView(boardEl, {
@@ -461,7 +461,7 @@ function setConnectedUi(connected: boolean): void {
     logoutBtn.classList.toggle("hidden", !connected);
 }
 
-// ─── Local actions ─────────────────────────────────────────────────────────
+// Local actions
 
 function onLocalMove(
     m: ActiveMatch,
@@ -596,7 +596,7 @@ function resign(): void {
     renderMatch();
 }
 
-// ─── Inbound events ────────────────────────────────────────────────────────
+// Inbound events
 
 function handleLobbyEvent(ev: VestaEvent): void {
     const payload = ev.payload as Record<string, unknown>;
@@ -702,7 +702,7 @@ function handleMatchEvent(channelId: string, ev: VestaEvent): void {
             break;
         }
         case "app.chess.move": {
-            // Use the event's FEN as authoritative — this lets backlog replay
+            // Use the event's FEN as authoritative; this lets backlog replay
             // (including our own past moves) restore state correctly after reconnect.
             const cur = activeMatches.get(matchId);
             if (!cur) return;
@@ -739,7 +739,7 @@ function handleMatchEvent(channelId: string, ev: VestaEvent): void {
     }
 }
 
-// ─── Connection setup ──────────────────────────────────────────────────────
+// Connection setup
 
 async function connect(): Promise<void> {
     if (connection) {
@@ -750,7 +750,7 @@ async function connect(): Promise<void> {
         usernameInput.value.trim() || `player-${identity.clientId.slice(0, 6)}`;
     saveUsername(username);
 
-    // Parse the comma-separated relay list — the app's compiled-in/default candidates.
+    // Parse the comma-separated relay list: the app's compiled-in/default candidates.
     const relays = serverInput.value
         .split(",")
         .map((u) => u.trim())
@@ -773,12 +773,12 @@ async function connect(): Promise<void> {
     });
 
     connection.on("limited", (notice) => {
-        const kind = notice.isTransient ? "transient — will retry" : "permanent — not retried";
+        const kind = notice.isTransient ? "transient, will retry" : "permanent, not retried";
         console.warn(`[LIMITED] ${notice.code}: ${notice.message} (${kind})`);
     });
 
     connection.on("relayAttemptFailed", (attempt) => {
-        connStatusEl.textContent = "offline — can't reach relay, retrying…";
+        connStatusEl.textContent = "offline: can't reach relay, retrying…";
         connStatusEl.title = `${attempt.relay}: ${attempt.reason}`;
         // The SDK opens its own relay picker (a loopback overlay) when every relay is exhausted.
     });
@@ -816,7 +816,7 @@ async function connect(): Promise<void> {
     });
 
     connection.on("disconnected", () => {
-        connStatusEl.textContent = "offline — reconnecting…";
+        connStatusEl.textContent = "offline: reconnecting…";
         connStatusEl.classList.replace("online", "offline");
         setConnectedUi(false);
         // Flip every remote player to offline; pruning will catch up once reconnected.
@@ -843,7 +843,7 @@ async function connect(): Promise<void> {
     await connection.connect();
 }
 
-// ─── UI wiring ─────────────────────────────────────────────────────────────
+// UI wiring
 
 connectBtn.addEventListener("click", () => {
     connect().catch((err) => {

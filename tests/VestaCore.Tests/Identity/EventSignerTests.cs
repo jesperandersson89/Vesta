@@ -158,7 +158,7 @@ public class EventSignerTests
         VestaEvent signed1 = EventSigner.SignEvent(unsigned, identity);
         VestaEvent signed2 = EventSigner.SignEvent(unsigned, identity);
 
-        // Ed25519 is deterministic — same input + same key = same signature
+        // Ed25519 is deterministic: same input + same key = same signature
         Assert.Equal(signed1.Signature, signed2.Signature);
     }
 

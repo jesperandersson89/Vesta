@@ -22,7 +22,7 @@ public sealed class AdminOptions
 /// <summary>
 /// Server-side abstraction for deciding whether a connection holds admin
 /// privileges. Implementations look up a verified public key against an
-/// allow-list. There is no per-channel admin concept here \u2014 this is the
+/// allow-list. There is no per-channel admin concept here; this is the
 /// global "server operator" role, separate from the per-channel admin role
 /// stored in <c>channel_access</c>.
 /// </summary>
@@ -62,7 +62,7 @@ public sealed class ConfigAdminStore : IAdminStore
       }
       catch (FormatException)
       {
-        // Skip malformed entries silently \u2014 they would otherwise crash startup.
+        // Skip malformed entries silently; they would otherwise crash startup.
         // Operators see them only if they grep the config or hit logs.
       }
     }

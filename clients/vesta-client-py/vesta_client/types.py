@@ -75,7 +75,7 @@ class SequencedEvent:
         )
 
 
-# ── Server messages ───────────────────────────────────────────────────────────
+# Server messages
 
 
 @dataclass

@@ -27,11 +27,11 @@ public sealed record ShamirShare(int Index, byte[] Value)
 
 /// <summary>
 /// Shamir secret sharing over GF(256): split a secret into <c>n</c> shares so that any
-/// <c>k</c> of them rebuild it and <c>k − 1</c> reveal nothing. Byte-compatible with <c>shamir.py</c>,
+/// <c>k</c> of them rebuild it and <c>k - 1</c> reveal nothing. Byte-compatible with <c>shamir.py</c>,
 /// <c>shamir.ts</c> and the Kotlin <c>Shamir</c>; the shared vectors live in the four test suites.
 /// <list type="bullet">
 /// <item>Field GF(2^8) with the AES polynomial x^8 + x^4 + x^3 + x + 1 (0x11B).</item>
-/// <item>Each secret byte s gets its own polynomial f(x) = s + c1·x + … + c(k−1)·x^(k−1); share x (1..n) holds f(x).</item>
+/// <item>Each secret byte s gets its own polynomial f(x) = s + c1*x + ... + c(k-1)*x^(k-1); share x (1..n) holds f(x).</item>
 /// <item>A share's byte form is <c>index || value</c>.</item>
 /// </list>
 /// <see cref="Combine"/> cannot tell whether it got enough shares: fewer than <c>k</c> give a wrong secret, not an
@@ -57,8 +57,8 @@ public static class Shamir
     }
 
     /// <summary>
-    /// Deterministic variant for tests and vectors: <paramref name="coefficients"/> is <c>secret.Length * (threshold − 1)</c>
-    /// bytes, and secret byte i uses <c>coefficients[i*(k−1) .. (i+1)*(k−1))</c> as c1..c(k−1).
+    /// Deterministic variant for tests and vectors: <paramref name="coefficients"/> is <c>secret.Length * (threshold - 1)</c>
+    /// bytes, and secret byte i uses <c>coefficients[i*(k-1) .. (i+1)*(k-1))</c> as c1..c(k-1).
     /// </summary>
     public static IReadOnlyList<ShamirShare> Split(ReadOnlySpan<byte> secret, int shares, int threshold, ReadOnlySpan<byte> coefficients)
     {

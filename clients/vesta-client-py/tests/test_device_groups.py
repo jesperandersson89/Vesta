@@ -1,4 +1,4 @@
-"""Tests for vesta_client.device_groups — mirrors VestaCore.Tests.Identity.DeviceGroupProjectionTests."""
+"""Tests for vesta_client.device_groups, mirroring VestaCore.Tests.Identity.DeviceGroupProjectionTests."""
 
 from __future__ import annotations
 

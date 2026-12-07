@@ -17,7 +17,7 @@ public interface IAppUsageAccountant
 
   /// <summary>
   /// Returns the cached message count for <paramref name="appId"/> in the current period,
-  /// or <c>null</c> if unmeasured for this period (cold cache — callers should allow the PUBLISH).
+  /// or <c>null</c> if unmeasured for this period (cold cache: callers should allow the PUBLISH).
   /// </summary>
   long? GetMessages(string appId);
 

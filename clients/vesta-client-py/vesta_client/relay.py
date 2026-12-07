@@ -1,6 +1,6 @@
 """
 Relay independence: owner-signed relay manifests, candidate resolution, and the
-per-user override — the Python mirror of the C# ``VestaCore.Relay`` /
+per-user override, the Python mirror of the C# ``VestaCore.Relay`` /
 ``VestaClient.Relay`` types and the TypeScript ``relay.ts`` module.
 
 The manifest signing input MUST match the C# ``ManifestSigner.BuildSigningInput``
@@ -33,7 +33,7 @@ def manifest_channel_for(app_id: str) -> str:
     return f"{app_id}/vesta/relays"
 
 
-# ── Types ──────────────────────────────────────────────────────────────────────
+# Types
 
 
 @dataclass
@@ -99,7 +99,7 @@ class VestaAppConfig:
     """App-level config compiled into the app for relay-independent coordination."""
 
     app_id: str
-    owner_public_key: str  # base64url — the manifest trust anchor
+    owner_public_key: str  # base64url; the manifest trust anchor
     default_relays: list[str]
     # Extra relay URLs to ask for peers when recovery runs; never adopted directly.
     discovery_seeds: list[str] = field(default_factory=list)
@@ -129,7 +129,7 @@ class RelaysExhaustedError(RuntimeError):
         self.info: RelaysExhaustedInfo = info
 
 
-# ── Manifest signing / verification ─────────────────────────────────────────────
+# Manifest signing / verification
 
 
 def build_manifest_signing_input(manifest: RelayManifest) -> bytes:
@@ -167,7 +167,7 @@ def sign_manifest(manifest: RelayManifest, identity: VestaIdentity) -> RelayMani
 
 def verify_manifest(manifest: RelayManifest, expected_owner_public_key_b64: str) -> bool:
     """
-    Verify a manifest against the expected owner public key (base64url) — the app's
+    Verify a manifest against the expected owner public key (base64url), the app's
     compiled-in trust anchor. True only if the declared owner matches AND the signature verifies.
     """
     if not manifest.signature:
@@ -183,7 +183,7 @@ def verify_manifest(manifest: RelayManifest, expected_owner_public_key_b64: str)
         return False
 
 
-# ── Candidate resolution ─────────────────────────────────────────────────────────
+# Candidate resolution
 
 
 def resolve_relay_candidates(
@@ -193,7 +193,7 @@ def resolve_relay_candidates(
 ) -> list[str]:
     """
     Merge override + manifest relays + defaults into one ordered, de-duplicated candidate list.
-    Precedence: user override → manifest relays → app defaults.
+    Precedence: user override, then manifest relays, then app defaults.
     """
     ordered: list[str] = []
 
@@ -209,7 +209,7 @@ def resolve_relay_candidates(
         add(url)
 
     if not ordered:
-        raise ValueError("No relay candidates could be resolved — defaults were empty.")
+        raise ValueError("No relay candidates could be resolved: defaults were empty.")
     return ordered
 
 
@@ -225,7 +225,7 @@ def _extract_manifest_relays(manifest: RelayManifest) -> list[str]:
     return urls
 
 
-# ── Override + manifest stores ───────────────────────────────────────────────────
+# Override + manifest stores
 
 
 @dataclass(frozen=True)
@@ -271,7 +271,7 @@ def parse_relay_override(raw: Any) -> RelayOverride | None:
 
 
 class RelayOverrideStore(Protocol):
-    """Persists the user's local relay override — the individual escape hatch."""
+    """Persists the user's local relay override, the individual escape hatch."""
 
     def get_override(self) -> RelayOverride | None: ...
     def set_override(self, override: RelayOverride) -> None: ...
@@ -413,13 +413,13 @@ class FilePeerCacheStore:
         self._path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
-# ── RelayDirectory ───────────────────────────────────────────────────────────────
+# RelayDirectory
 
 
 class RelayDirectory:
     """
     Turns an app config, the user override, and the latest owner-signed manifest into an
-    ordered relay candidate list — and decides whether to trust an incoming manifest.
+    ordered relay candidate list, and decides whether to trust an incoming manifest.
     """
 
     def __init__(
@@ -447,7 +447,7 @@ class RelayDirectory:
     @classmethod
     def create_default(cls, config: VestaAppConfig) -> "RelayDirectory":
         """
-        A directory wired to the default file-backed stores — the user override, manifest cache
+        A directory wired to the default file-backed stores: the user override, manifest cache
         and peer cache persist under ``~/.vesta/relays/``, keyed by the app id.
         """
         base = Path.home() / ".vesta" / "relays"

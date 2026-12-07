@@ -1,13 +1,13 @@
 // Limit-notice classification + outbox dead-letter tests.
 // Mirrors the C# tests around VestaClient.VestaErrorCodes.Classify / VestaConnection.OnLimited.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { classifyErrorCode, InMemoryClientEventStore, VestaConnection } from "../dist/index.js";
 
-// ── classifyErrorCode ─────────────────────────────────────────────────────────
+// classifyErrorCode
 
 test("classifyErrorCode: RATE_LIMITED is a transient limit, not event-fatal", () => {
     const c = classifyErrorCode("RATE_LIMITED");
@@ -68,7 +68,7 @@ test("classifyErrorCode: unknown codes are conservative (not a limit, not fatal,
     assert.equal(c.isEventFatal, false);
 });
 
-// ── Connection wiring ──────────────────────────────────────────────────────────
+// Connection wiring
 
 class FakeSocket {
     constructor() {
@@ -127,7 +127,7 @@ test("ERROR with a fatal limit code dead-letters the matching outbox entry after
         localStore: store,
     });
 
-    // Publish while offline — enqueues to the outbox.
+    // Publish while offline: enqueues to the outbox.
     conn.publish(makeEvent("doomed-1"));
 
     let notice;

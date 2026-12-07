@@ -3,7 +3,7 @@
  * sequence on cold start instead of replaying the entire channel log. Mirrors the C#
  * `VestaClient.Storage.IProjectionStore`.
  *
- * Snapshots are keyed by `(channelId, projectionId)` — a single channel may have multiple
+ * Snapshots are keyed by `(channelId, projectionId)`, so a single channel may have multiple
  * projections (e.g. chat history + presence map), each persisted independently.
  */
 

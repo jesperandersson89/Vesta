@@ -48,7 +48,7 @@ def _snapshot(**overrides: object) -> RelayRecoverySnapshot:
     return RelayRecoverySnapshot(**base)
 
 
-# ── render_relay_picker_page ─────────────────────────────────────────────────
+# render_relay_picker_page
 
 
 class RenderRelayPickerPageTests(unittest.TestCase):
@@ -131,7 +131,7 @@ class RenderRelayPickerPageTests(unittest.TestCase):
         self.assertIn("/tok/clear", html)
 
 
-# ── WebRelayPicker (loopback server) ─────────────────────────────────────────
+# WebRelayPicker (loopback server)
 
 
 class FakeHost:

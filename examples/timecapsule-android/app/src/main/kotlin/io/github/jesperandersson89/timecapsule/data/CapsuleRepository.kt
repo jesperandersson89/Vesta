@@ -75,7 +75,7 @@ class CapsuleRepository(
     private val lifecycle: Mutex = Mutex()
     private val random: SecureRandom = SecureRandom()
 
-    // ── Account ──────────────────────────────────────────────────────────────
+    // Account
 
     /** Resumes the account saved on this phone, if any. Works offline: cached capsules show straight away. */
     suspend fun restoreSession(): Boolean = lifecycle.withLock {
@@ -175,7 +175,7 @@ class CapsuleRepository(
         }
     }
 
-    // ── Contacts ─────────────────────────────────────────────────────────────
+    // Contacts
 
     /** Adds a friend from their card. Kept as a sealed note in my own mailbox, so my phrase restores it. */
     suspend fun addContact(code: String): Person {
@@ -190,7 +190,7 @@ class CapsuleRepository(
         return person
     }
 
-    // ── Capsules ─────────────────────────────────────────────────────────────
+    // Capsules
 
     /**
      * Seals and sends a capsule: a random content key encrypts the letter, the key is split into one Shamir share per
@@ -238,7 +238,7 @@ class CapsuleRepository(
         return capsuleId
     }
 
-    // ── Internals ────────────────────────────────────────────────────────────
+    // Internals
 
     /** Re-evaluates dates now (the app came to the foreground): due shares are released, open capsules open. */
     fun refresh() {

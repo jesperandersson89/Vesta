@@ -4,7 +4,7 @@ namespace Vesta;
 
 /// <summary>
 /// Remembers relays learned from federation while the app was healthy, so recovery can offer
-/// choices even when every relay the app knows about is dead. Entries are hints only — they are
+/// choices even when every relay the app knows about is dead. Entries are hints only: they are
 /// never auto-adopted and are not re-verified against descriptor TTLs.
 /// </summary>
 public interface IPeerCacheStore

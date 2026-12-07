@@ -3,7 +3,7 @@ using Vesta;
 namespace VestaClient.Tests;
 
 /// <summary>
-/// Tests for <see cref="VestaErrorCodes.Classify"/> — the client's policy mapping server error
+/// Tests for <see cref="VestaErrorCodes.Classify"/>: the client's policy mapping server error
 /// codes to limit / retry semantics.
 /// </summary>
 public sealed class VestaErrorCodesTests

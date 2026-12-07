@@ -3,7 +3,7 @@ namespace VestaServer.Federation;
 /// <summary>
 /// Configuration for opt-in server-to-server discovery (federation), bound from the
 /// <c>Discovery</c> configuration section. When <see cref="Enabled"/> is false (the default)
-/// the relay exposes no <c>/federation/*</c> surface and never gossips — it stays a private relay.
+/// the relay exposes no <c>/federation/*</c> surface and never gossips, so it stays a private relay.
 /// </summary>
 public sealed class DiscoveryOptions
 {
@@ -18,7 +18,7 @@ public sealed class DiscoveryOptions
 
     /// <summary>
     /// This relay's publicly reachable WebSocket URLs (e.g. <c>wss://relay.example/ws</c>), advertised
-    /// in its descriptor. Required when <see cref="Enabled"/> — a relay behind NAT cannot infer this.
+    /// in its descriptor. Required when <see cref="Enabled"/>, since a relay behind NAT cannot infer this.
     /// </summary>
     public List<string> PublicUrls { get; set; } = [];
 

@@ -6,34 +6,29 @@ namespace Vesta;
 /// Client-side reducer that materializes the current membership of a device
 /// group by replaying its <c>vesta/identity/{groupId}</c> channel.
 ///
-/// <para>
-/// Trust rules:
-/// </para>
+/// <para>Trust rules:</para>
 /// <list type="bullet">
 ///   <item>
-///     The <b>founder</b> — the author of the first <c>vesta.identity.announce</c>
-///     event seen on the channel — is self-trusted. They are the seed of the
-///     trust graph.
+///     The <b>founder</b> (the author of the first <c>vesta.identity.announce</c>
+///     event seen on the channel) is self-trusted and seeds the trust graph.
 ///   </item>
 ///   <item>
 ///     A <c>vesta.identity.link</c> event is honored only if its signer (the
-///     event's <c>ClientId</c>) is already a trusted member. The link adds
-///     <c>targetClientId</c> to the trusted set.
+///     event's <c>ClientId</c>) is already trusted. It adds <c>targetClientId</c>
+///     to the trusted set.
 ///   </item>
 ///   <item>
-///     A subsequent <c>vesta.identity.announce</c> event is honored only if
-///     the signer was already added via a prior link.
+///     A later <c>vesta.identity.announce</c> is honored only if the signer
+///     was already added via a prior link.
 ///   </item>
 ///   <item>
-///     A <c>vesta.identity.unlink</c> event is honored only if signed by a
-///     trusted member, and removes <c>targetClientId</c> from the trusted set.
-///     (Resolving mutual revocation, two members unlinking each other, is not handled.)
+///     A <c>vesta.identity.unlink</c> is honored only if signed by a trusted
+///     member, and removes <c>targetClientId</c>. Mutual revocation (two members
+///     unlinking each other) is not resolved.
 ///   </item>
 ///   <item>
-///     Signature verification of the event itself is the caller's
-///     responsibility — typically performed by the server (when server-side
-///     verification is enabled) or by the client before applying. This
-///     projection assumes events handed to it are already signature-valid.
+///     Signature verification is the caller's job (the server or the client before
+///     applying). Events handed to this projection must already be signature-valid.
 ///   </item>
 /// </list>
 /// </summary>
@@ -89,7 +84,7 @@ public sealed class DeviceGroupProjection : EventReducer<DeviceGroup>
             return;
 
         // Founder bootstrap: if the group is empty, the first announce establishes the founder.
-        // We cannot recover the founder's public key from the event alone — store empty string
+        // We cannot recover the founder's public key from the event alone, so store an empty string
         // as a placeholder. A reciprocal link event from the founder, or a verifiable public-key
         // lookup, can fill this in later. That is acceptable here: the trust set keys
         // on clientId, the public key is informational.
@@ -128,7 +123,7 @@ public sealed class DeviceGroupProjection : EventReducer<DeviceGroup>
         }
         catch (FormatException)
         {
-            // Malformed base64url — ignore the link.
+            // Malformed base64url, ignore the link.
         }
     }
 

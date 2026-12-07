@@ -9,12 +9,12 @@
  * - `encryptPayload` / `decryptPayload`: AES-256-GCM over the RFC 8785 canonical JSON of the app
  *   payload, 96-bit nonce, AAD `"vesta-enc-v1\n{channelId}\n{eventId}\n{eventType}"`, carried as the
  *   `{ enc: 1, kid, n, ct }` envelope the relay enforces.
- * - `sealKey` / `openKey`: a channel key sealed to one recipient — ephemeral X25519 × recipient
- *   X25519 → HKDF-SHA256(salt = epk ‖ recipientPub, info = "vesta-channel-key-seal-v1") → AES-256-GCM
- *   over the 32-byte key, AAD `"vesta-channel-key-v1\n{channelId}\n{epoch}\n{recipientClientId}"`.
+ * - `sealKey` / `openKey`: a channel key sealed to one recipient. An ephemeral X25519 key is combined with the
+ *   recipient's X25519 key, run through HKDF-SHA256(salt = epk || recipientPub, info = "vesta-channel-key-seal-v1"),
+ *   then used for AES-256-GCM over the 32-byte key, AAD `"vesta-channel-key-v1\n{channelId}\n{epoch}\n{recipientClientId}"`.
  *
  * Signing is unchanged: the Ed25519 signature covers the envelope. AES-GCM goes through WebCrypto
- * (async, available in Node ≥ 22 and every browser); X25519 and HKDF are `@noble` (sync).
+ * (async, available in Node 22 and later and every browser); X25519 and HKDF are `@noble` (sync).
  */
 
 import { x25519 } from "@noble/curves/ed25519";
@@ -115,7 +115,7 @@ export function generateChannelKey(epoch: number): ChannelKey {
     return { epoch, key: globalThis.crypto.getRandomValues(new Uint8Array(KEY_BYTES)) };
 }
 
-/** Mirror of the relay's shape check: exactly `{ enc: 1, kid: int ≥ 0, n: b64url(12), ct: b64url(≥ 1) }`. */
+/** Mirror of the relay's shape check: exactly `{ enc: 1, kid: int >= 0, n: b64url(12), ct: b64url(>= 1) }`. */
 export function isEnvelope(payload: unknown): payload is EncryptedEnvelope {
     if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return false;
     const keys: string[] = Object.keys(payload).sort();

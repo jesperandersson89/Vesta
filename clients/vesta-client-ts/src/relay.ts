@@ -1,6 +1,6 @@
 /**
  * Relay independence: owner-signed relay manifests, candidate resolution, and the
- * per-user override — the TypeScript mirror of the C# `VestaCore.Relay` /
+ * per-user override, the TypeScript mirror of the C# `VestaCore.Relay` /
  * `VestaClient.Relay` types. Manifest signing input MUST match the C#
  * `ManifestSigner.BuildSigningInput` byte-for-byte (RFC 8785 JCS + Ed25519).
  */
@@ -16,7 +16,7 @@ import {
 import type { VestaIdentity } from "./identity.js";
 import type { DiscoveredRelay } from "./federation.js";
 
-// ─── Types ───────────────────────────────────────────────────────────────────
+// Types
 
 /** The reserved event type used for relay manifest events. */
 export const RELAY_MANIFEST_EVENT_TYPE = "vesta.relay-manifest";
@@ -44,13 +44,13 @@ export interface EscapeFallback {
 
 export interface RelayManifest {
     appId: string;
-    /** Monotonic version counter — newest valid wins, lower is rejected (anti-rollback). */
+    /** Monotonic version counter: newest valid wins, lower is rejected (anti-rollback). */
     version: number;
     /** Informational issue time (ISO 8601). */
     issuedAt: string;
     relays: RelayEndpoint[];
     escapeFallbacks?: EscapeFallback[];
-    /** base64url Ed25519 public key of the owner — the trust anchor. */
+    /** base64url Ed25519 public key of the owner, the trust anchor. */
     ownerPublicKey: string;
     /** base64url Ed25519 signature. Absent until signed. */
     signature?: string;
@@ -59,7 +59,7 @@ export interface RelayManifest {
 /** App-level config compiled into the app for relay-independent coordination. */
 export interface VestaAppConfig {
     appId: string;
-    /** The owner's Ed25519 public key (base64url) — the manifest trust anchor. */
+    /** The owner's Ed25519 public key (base64url), the manifest trust anchor. */
     ownerPublicKey: string;
     /** Compiled-in default relays, in preference order. */
     defaultRelays: string[];
@@ -67,7 +67,7 @@ export interface VestaAppConfig {
     discoverySeeds?: string[];
 }
 
-// ─── Manifest signing / verification ─────────────────────────────────────────
+// Manifest signing / verification
 
 /** Canonical signing-input bytes for a manifest (matches C# ManifestSigner.BuildSigningInput). */
 export function buildManifestSigningInput(manifest: RelayManifest): Uint8Array {
@@ -114,7 +114,7 @@ export function signManifest(
 }
 
 /**
- * Verify a manifest against the expected owner public key (base64url) — the app's
+ * Verify a manifest against the expected owner public key (base64url), the app's
  * compiled-in trust anchor. True only if the declared owner matches AND the signature verifies.
  */
 export function verifyManifest(
@@ -134,11 +134,11 @@ export function verifyManifest(
     }
 }
 
-// ─── Candidate resolution ────────────────────────────────────────────────────
+// Candidate resolution
 
 /**
  * Merge override + manifest relays + defaults into one ordered, de-duplicated candidate list.
- * Precedence: user override → manifest relays → app defaults.
+ * Precedence: user override, then manifest relays, then app defaults.
  */
 export function resolveRelayCandidates(
     defaults: readonly string[],
@@ -155,7 +155,7 @@ export function resolveRelayCandidates(
     for (const url of defaults) add(url);
 
     if (ordered.length === 0) {
-        throw new Error("No relay candidates could be resolved — defaults were empty.");
+        throw new Error("No relay candidates could be resolved: defaults were empty.");
     }
     return ordered;
 }
@@ -172,7 +172,7 @@ function extractManifestRelays(manifest: RelayManifest): string[] {
     return urls;
 }
 
-// ─── Override + manifest stores ──────────────────────────────────────────────
+// Override + manifest stores
 
 /**
  * The user's local relay choice: the relay, plus the per-relay inputs the app runs with there.
@@ -209,7 +209,7 @@ export function parseRelayOverride(raw: unknown): RelayOverride | null {
     };
 }
 
-/** Persists the user's local relay override — the individual escape hatch. */
+/** Persists the user's local relay override, the individual escape hatch. */
 export interface RelayOverrideStore {
     getOverride(): RelayOverride | null;
     setOverride(override: RelayOverride): void;
@@ -323,7 +323,7 @@ export class LocalStorageManifestStore implements ManifestStore {
     }
 }
 
-// ─── RelayDirectory ──────────────────────────────────────────────────────────
+// RelayDirectory
 
 type RelayDirectoryFactory = (config: VestaAppConfig) => RelayDirectory;
 
@@ -348,7 +348,7 @@ export function setDefaultRelayDirectoryFactory(factory: RelayDirectoryFactory |
 
 /**
  * Turns an app config, the user override, and the latest owner-signed manifest into an
- * ordered relay candidate list — and decides whether to trust an incoming manifest.
+ * ordered relay candidate list, and decides whether to trust an incoming manifest.
  */
 export class RelayDirectory {
     private current: RelayManifest | null = null;

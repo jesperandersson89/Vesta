@@ -10,7 +10,7 @@ import type { VestaIdentity } from "./identity.js";
 import { base64UrlToBytes, bytesToBase64Url, deriveClientId } from "./signing.js";
 import type { SequencedEvent, VestaEvent } from "./types.js";
 
-// ─── Constants ────────────────────────────────────────────────────────────
+// Constants
 
 /** Channel-ID prefix reserved for protocol-level channels. */
 export const PROTOCOL_CHANNEL_PREFIX = "vesta/";
@@ -24,7 +24,7 @@ export const LINK_EVENT_TYPE = "vesta.identity.link";
 /** Event type for a device removing another public key from a group. */
 export const UNLINK_EVENT_TYPE = "vesta.identity.unlink";
 
-// ─── Payload shapes ───────────────────────────────────────────────────────
+// Payload shapes
 
 export interface DeviceAnnouncePayload {
     groupId: string;
@@ -38,7 +38,7 @@ export interface DeviceLinkPayload {
     reason?: string;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────
+// Helpers
 
 /** Canonical channel ID for a device group: `vesta/identity/{groupId}`. */
 export function deviceGroupChannel(groupId: string): string {
@@ -77,7 +77,7 @@ function validateGroupId(groupId: string): void {
     }
 }
 
-// ─── Event builders ───────────────────────────────────────────────────────
+// Event builders
 
 /**
  * Build and sign a `vesta.identity.announce` event from `identity` into `groupId`'s channel.
@@ -154,11 +154,11 @@ export function buildUnlink(
     );
 }
 
-// ─── PairingPayload ──────────────────────────────────────────────────────
+// PairingPayload
 
 /**
  * The information one device delivers to another out-of-band to bootstrap a
- * device-group link. Not secret — contains only public information.
+ * device-group link. Not secret, it contains only public information.
  */
 export interface PairingPayload {
     groupId: string;
@@ -185,7 +185,7 @@ export const PairingPayload = {
     },
 };
 
-// ─── DeviceGroup view ────────────────────────────────────────────────────
+// DeviceGroup view
 
 /**
  * The current materialized state of a device group. Produced by
@@ -193,11 +193,11 @@ export const PairingPayload = {
  */
 export interface DeviceGroup {
     groupId: string;
-    /** Map of trusted clientId → base64url public key (empty string for the founder until they're cross-linked). */
+    /** Map of trusted clientId -> base64url public key (empty string for the founder until they're cross-linked). */
     members: Record<string, string>;
 }
 
-// ─── DeviceGroupProjection ───────────────────────────────────────────────
+// DeviceGroupProjection
 
 /**
  * Client-side reducer that materializes the current membership of a device
@@ -290,7 +290,7 @@ export class DeviceGroupProjection {
             if (derived !== payload.targetClientId) return;
             this.members.set(payload.targetClientId, payload.targetPublicKey);
         } catch {
-            // Malformed base64url — ignore.
+            // Malformed base64url, ignore.
         }
     }
 

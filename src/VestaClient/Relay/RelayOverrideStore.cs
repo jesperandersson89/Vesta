@@ -11,7 +11,7 @@ namespace Vesta;
 public sealed record RelayOverride(Uri Relay, string? AppId = null, bool RegisterApp = false);
 
 /// <summary>
-/// Persists the user's local relay override — the individual escape hatch that lets an
+/// Persists the user's local relay override, the individual escape hatch that lets an
 /// end-user point an app at a different relay regardless of what the app ships with or
 /// what the owner's manifest advertises. The override always wins locally.
 /// </summary>

@@ -1,6 +1,6 @@
 // getDeviceGroupMembers pages through a group channel larger than one relay page.
 // Mirrors tests/VestaClient.Tests/DeviceGroupMembersTests.cs and clients/vesta-client-py/tests/test_device_group_members.py.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

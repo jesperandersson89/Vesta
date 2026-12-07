@@ -2,7 +2,6 @@
 # -*- coding: utf-8 -*-
 """
 Vesta Color Wheel
-─────────────────
 A tkinter GUI where each user picks a color from a wheel and sees
 all other connected users' current colors update in real time.
 
@@ -18,7 +17,7 @@ Env:  VESTA_RELAY_URL, VESTA_APP_ID, VESTA_IDENTITY_FILE (for Atrium-managed rel
       VESTA_APP_OWNER_KEY (manifest trust anchor; defaults to your own public key)
 
 Relay picker: if every relay is unreachable, the SDK opens its own relay picker (a local
-web page) in your browser — no app UI needed. The choice is remembered in
+web page) in your browser, no app UI needed. The choice is remembered in
 ~/.vesta/relays/{appId}.override.json.
 
 Local cache: ~/.vesta/colorwheel-{room}-{username}-cache.db (offline outbox + event cache)
@@ -53,12 +52,12 @@ from vesta_client import (
     save_projection,
 )
 
-# ── Configuration ─────────────────────────────────────────────────────────────
+# Configuration
 DEFAULT_SERVER = "ws://localhost:5150/ws"
 DEFAULT_ROOM   = "main"
 VESTA_DIR = Path.home() / ".vesta"
 
-# ── Theme ─────────────────────────────────────────────────────────────────────
+# Theme
 BG       = "#1e1e1e"
 BG_CARD  = "#252526"
 BG_ENTRY = "#2d2d2d"
@@ -70,7 +69,7 @@ WHEEL_SIZE = 240          # Canvas width/height for the color wheel
 WHEEL_R    = WHEEL_SIZE // 2 - 6
 
 
-# ── State (LWW projection) ────────────────────────────────────────────────────
+# State (LWW projection)
 def colorwheel_projector(event: VestaEvent) -> LwwMapUpdate[str, dict] | None:
     """Each ``app.colorwheel.update`` event sets that author's current color/username."""
     if event.event_type != "app.colorwheel.update":
@@ -88,7 +87,7 @@ def sorted_users(state: "LwwMap[str, dict]") -> list[dict]:
     return sorted(state.state.values(), key=lambda u: u["username"].lower())
 
 
-# ── Color wheel math ──────────────────────────────────────────────────────────
+# Color wheel math
 def pick_color(x: int, y: int, cx: int, cy: int) -> str | None:
     """Convert a canvas coordinate to an HSV-derived hex color, or None if outside wheel."""
     dx, dy = x - cx, y - cy
@@ -123,7 +122,7 @@ def render_wheel(size: int, radius: int, bg: str) -> tk.PhotoImage:
     return img
 
 
-# ── GUI ───────────────────────────────────────────────────────────────────────
+# GUI
 class App:
     def __init__(
         self,
@@ -146,9 +145,9 @@ class App:
         self.incoming: queue.Queue = queue.Queue()
         self.publish_cb    = None   # set by the WS thread once connected
         self._connected    = False
-        self._user_widgets: dict[str, tuple[tk.Frame, tk.Canvas, int, tk.Label]] = {}  # clientId → (row, dot_canvas, oval_id, label)
+        self._user_widgets: dict[str, tuple[tk.Frame, tk.Canvas, int, tk.Label]] = {}  # clientId -> (row, dot_canvas, oval_id, label)
 
-        root.title(f"Vesta Color Wheel — {username}")
+        root.title(f"Vesta Color Wheel - {username}")
         root.configure(bg=BG)
         root.resizable(False, False)
 
@@ -157,12 +156,12 @@ class App:
         self._apply_local(self.current_color)  # Show self immediately
         self._poll_queue()
 
-    # ── Build UI ──────────────────────────────────────────────────────────────
+    # Build UI
     def _build_ui(self):
         outer = tk.Frame(self.root, bg=BG)
         outer.pack(fill="both", expand=True, padx=14, pady=14)
 
-        # ── Left: wheel + preview + status ───────────────────────────────────
+        # Left: wheel, preview and status
         left = tk.Frame(outer, bg=BG)
         left.pack(side="left", anchor="n", padx=(0, 14))
 
@@ -193,7 +192,7 @@ class App:
                  font=("Segoe UI", 8), wraplength=WHEEL_SIZE,
                  justify="left").pack(pady=(2, 0), anchor="w")
 
-        # ── Right: user list ──────────────────────────────────────────────────
+        # Right: user list
         right = tk.Frame(outer, bg=BG_CARD, width=230)
         right.pack(side="left", fill="y")
         right.pack_propagate(False)
@@ -207,7 +206,7 @@ class App:
         self.users_frame = tk.Frame(right, bg=BG_CARD)
         self.users_frame.pack(fill="both", expand=True, padx=8)
 
-    # ── Color wheel rendering ─────────────────────────────────────────────────
+    # Color wheel rendering
     def _render_wheel(self):
         cx = cy = WHEEL_SIZE // 2
         self._wheel_img = render_wheel(WHEEL_SIZE, WHEEL_R, BG)
@@ -218,7 +217,7 @@ class App:
             outline="white", width=2, fill="",
         )
 
-    # ── Wheel interactions ────────────────────────────────────────────────────
+    # Wheel interactions
     def _on_drag(self, event):
         cx = cy = WHEEL_SIZE // 2
         color = pick_color(event.x, event.y, cx, cy)
@@ -247,7 +246,7 @@ class App:
         self.state.apply_local(evt)
         self._redraw_users()
 
-    # ── Message queue polling ─────────────────────────────────────────────────
+    # Message queue polling
     def _poll_queue(self):
         try:
             while True:
@@ -263,13 +262,13 @@ class App:
                     self.limit_var.set("")
 
                 elif kind == "unreachable":
-                    self.status_var.set("○  Can't reach any relay — check your browser for the relay picker…")
+                    self.status_var.set("○  Can't reach any relay, check your browser for the relay picker…")
                     self.limit_var.set(item["detail"])
 
                 elif kind == "disconnected":
                     self._connected = False
                     self.publish_cb = None
-                    self.status_var.set("○  Disconnected — retrying…")
+                    self.status_var.set("○  Disconnected, retrying…")
 
                 elif kind == "limited":
                     notice: VestaLimitNotice = item["notice"]
@@ -281,7 +280,7 @@ class App:
 
         self.root.after(16, self._poll_queue)
 
-    # ── User list display ─────────────────────────────────────────────────────
+    # User list display
     def _redraw_users(self):
         users = sorted_users(self.state)
         current_ids = {u["clientId"] for u in users}
@@ -300,7 +299,7 @@ class App:
             label_color = FG if not is_self else "#ffffff"
 
             if cid in self._user_widgets:
-                # Update in place — no flicker
+                # Update in place, no flicker
                 _, dot, oval_id, label = self._user_widgets[cid]
                 dot.itemconfigure(oval_id, fill=user["color"])
                 label.configure(text=name, fg=label_color)
@@ -320,7 +319,7 @@ class App:
                 self._user_widgets[cid] = (row, dot, oval_id, label)
 
 
-# ── WebSocket background task ─────────────────────────────────────────────────
+# WebSocket background task
 async def vesta_loop(app: App, loop: asyncio.AbstractEventLoop, local_store: SqliteClientEventStore):
     app_id: str = app.channel.split("/", 1)[0]
     # The relay-independence trust anchor is VESTA_APP_OWNER_KEY if set, else this client's own key.
@@ -405,7 +404,7 @@ def start_ws_thread(app: App, local_store: SqliteClientEventStore):
     threading.Thread(target=run, daemon=True).start()
 
 
-# ── Username prompt ───────────────────────────────────────────────────────────
+# Username prompt
 def prompt_username() -> str | None:
     result = [None]
 
@@ -443,7 +442,7 @@ def prompt_username() -> str | None:
     return result[0]
 
 
-# ── Entry point ───────────────────────────────────────────────────────────────
+# Entry point
 if __name__ == "__main__":
     import asyncio as _asyncio
     import os

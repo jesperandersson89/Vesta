@@ -27,12 +27,12 @@ public sealed record SealedBox(string Epk, string N, string Ct)
 }
 
 /// <summary>
-/// Generic sealed box: encrypt arbitrary bytes to one recipient's X25519 public key. The same ECIES
-/// construction as <see cref="ChannelCrypto.SealKey(ChannelKey, string, string, ReadOnlySpan{byte})"/>, generalised to any
-/// plaintext and a caller-chosen AAD, with its own HKDF label so a sealed box and a sealed channel key can never be
-/// confused: ephemeral X25519 × recipient X25519 → HKDF-SHA256(salt = epk ‖ recipientPub, info = "vesta-seal-v1")
-/// → AES-256-GCM(plaintext, aad). Byte-compatible with <c>sealing.py</c>, <c>sealing.ts</c> and the Kotlin
-/// <c>Sealing</c>. The AAD is not carried in the box: bind the context (ids, purpose, recipient) into it.
+/// Generic sealed box: encrypt arbitrary bytes to one recipient's X25519 public key. Same ECIES
+/// construction as <see cref="ChannelCrypto.SealKey(ChannelKey, string, string, ReadOnlySpan{byte})"/> but for any
+/// plaintext and a caller-chosen AAD, with its own HKDF label so the two can never be confused:
+/// X25519(ephemeral, recipient), then HKDF-SHA256(salt = epk || recipientPub, info = "vesta-seal-v1"),
+/// then AES-256-GCM(plaintext, aad). Byte-compatible with <c>sealing.py</c>, <c>sealing.ts</c> and the Kotlin
+/// <c>Sealing</c>. The AAD is not carried in the box, so bind the context (ids, purpose, recipient) into it.
 /// </summary>
 public static class Sealing
 {

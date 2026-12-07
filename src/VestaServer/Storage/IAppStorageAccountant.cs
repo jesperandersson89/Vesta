@@ -13,7 +13,7 @@ public interface IAppStorageAccountant
 {
   /// <summary>
   /// Returns the cached storage size in bytes, or <c>null</c> if the app has not
-  /// been measured yet (cold cache — callers should allow the PUBLISH).
+  /// been measured yet (cold cache: callers should allow the PUBLISH).
   /// </summary>
   long? Get(string appId);
 

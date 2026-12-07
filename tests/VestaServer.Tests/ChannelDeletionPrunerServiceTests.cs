@@ -60,7 +60,7 @@ public sealed class ChannelDeletionPrunerServiceTests : IAsyncLifetime
     await _eventStore.AppendAsync(CreateEvent("app/recent"));
     Assert.True(await _accessStore.DeleteChannelAsync("app/recent"));
 
-    // Tombstone is fresh (now), grace period is generous → must not prune.
+    // Tombstone is fresh (now), grace period is generous, so it must not prune.
     ChannelDeletionPrunerService pruner = CreatePruner(TimeSpan.FromHours(24));
     int hardDeleted = await pruner.SweepOnceAsync(CancellationToken.None);
 
@@ -97,7 +97,7 @@ public sealed class ChannelDeletionPrunerServiceTests : IAsyncLifetime
     ChannelDeletionPrunerService pruner = CreatePruner(TimeSpan.FromHours(1));
     await pruner.SweepOnceAsync(CancellationToken.None);
 
-    // Channel is gone — a fresh PUBLISH should create it again (no CHANNEL_DELETED).
+    // Channel is gone, so a fresh PUBLISH should create it again (no CHANNEL_DELETED).
     Assert.False(await _accessStore.IsDeletedAsync("app/reuse"));
     await _eventStore.AppendAsync(CreateEvent("app/reuse"));
     Assert.Equal(1, await CountEventsAsync("app/reuse"));

@@ -1,10 +1,10 @@
 /**
- * Vesta Protocol — TypeScript type definitions
+ * Vesta Protocol: TypeScript type definitions
  *
  * Mirrors VestaCore.Protocol and VestaCore.Events from the C# implementation.
  */
 
-// ── Events ───────────────────────────────────────────────────────────────────
+// Events
 
 /** A client-authored immutable event. */
 export interface VestaEvent {
@@ -29,9 +29,9 @@ export interface SequencedEvent {
     receivedAt: string;
 }
 
-// ── Protocol Messages ────────────────────────────────────────────────────────
+// Protocol messages
 
-/** Client → Server: Initial handshake. */
+/** Client to server: Initial handshake. */
 export interface HelloMessage {
     type: "HELLO";
     clientId: string;
@@ -42,40 +42,40 @@ export interface HelloMessage {
     proofSupported?: boolean;
 }
 
-/** Client → Server: Signature over the relay's CHALLENGE nonce, proving the client holds its key. */
+/** Client to server: Signature over the relay's CHALLENGE nonce, proving the client holds its key. */
 export interface ProveMessage {
     type: "PROVE";
     /** base64url Ed25519 signature over `buildHelloProofInput(nonce, clientId)`. */
     signature: string;
 }
 
-/** Server → Client: Nonce the client must sign (and return as PROVE) before WELCOME. */
+/** Server to client: Nonce the client must sign (and return as PROVE) before WELCOME. */
 export interface ChallengeMessage {
     type: "CHALLENGE";
     nonce: string;
 }
 
-/** Client → Server: Publish an event. */
+/** Client to server: Publish an event. */
 export interface PublishMessage {
     type: "PUBLISH";
     channelId: string;
     event: VestaEvent;
 }
 
-/** Client → Server: Subscribe to a channel. */
+/** Client to server: Subscribe to a channel. */
 export interface SubscribeMessage {
     type: "SUBSCRIBE";
     channelId: string;
     fromSequence?: number | null;
 }
 
-/** Client → Server: Unsubscribe from a channel. */
+/** Client to server: Unsubscribe from a channel. */
 export interface UnsubscribeMessage {
     type: "UNSUBSCRIBE";
     channelId: string;
 }
 
-/** Client → Server: Fetch historical events. */
+/** Client to server: Fetch historical events. */
 export interface FetchMessage {
     type: "FETCH";
     channelId: string;
@@ -85,7 +85,7 @@ export interface FetchMessage {
 }
 
 /**
- * Client → Server: Create a channel with explicit visibility and initial members.
+ * Client to server: Create a channel with explicit visibility and initial members.
  * `encrypted` marks the channel end-to-end encrypted (must be `private`): the relay then requires
  * every non-`vesta.*` payload to be an encrypted envelope and never holds a key. Only send it to a
  * relay that advertises `RelayFeatures.EncryptedChannels` in WELCOME.
@@ -98,7 +98,7 @@ export interface CreateChannelMessage {
     encrypted?: boolean | null;
 }
 
-/** Client → Server: Grant access to a private channel (admin only). */
+/** Client to server: Grant access to a private channel (admin only). */
 export interface GrantAccessMessage {
     type: "GRANT_ACCESS";
     channelId: string;
@@ -107,7 +107,7 @@ export interface GrantAccessMessage {
 }
 
 /**
- * Client → Server: Remove a client's access entry from a private or broadcast channel (admin only).
+ * Client to server: Remove a client's access entry from a private or broadcast channel (admin only).
  * Idempotent; an admin cannot revoke itself. Needs a relay with `RelayFeatures.EncryptedChannels`.
  */
 export interface RevokeAccessMessage {
@@ -116,14 +116,14 @@ export interface RevokeAccessMessage {
     clientId: string;
 }
 
-/** Client → Server: Register an app namespace. The connecting client becomes the owner. */
+/** Client to server: Register an app namespace. The connecting client becomes the owner. */
 export interface RegisterAppMessage {
     type: "REGISTER_APP";
     appId: string;
 }
 
 /**
- * Client → Server: Soft-delete a channel. Server admin only — the connection's
+ * Client to server: Soft-delete a channel. Server admin only: the connection's
  * public key must be in the server's `Admin:BootstrapPublicKeys` allow-list.
  * Existing events are retained for a future hard-delete sweep; further
  * PUBLISH / SUBSCRIBE / FETCH / CREATE_CHANNEL for that channel are rejected
@@ -135,7 +135,7 @@ export interface DeleteChannelMessage {
 }
 
 /**
- * Server → Client: Handshake confirmation. `features` names optional relay capabilities (see
+ * Server to client: Handshake confirmation. `features` names optional relay capabilities (see
  * `RelayFeatures`); it is absent on relays that predate the field, which means "none".
  */
 export interface WelcomeMessage {
@@ -155,7 +155,7 @@ export const RelayFeatures = {
     EncryptedChannels: "encrypted-channels",
 } as const;
 
-/** Server → Client: A single real-time event. */
+/** Server to client: A single real-time event. */
 export interface EventMessage {
     type: "EVENT";
     channelId: string;
@@ -164,14 +164,14 @@ export interface EventMessage {
     receivedAt: string;
 }
 
-/** Server → Client: A batch of sequenced events (catch-up or fetch response). */
+/** Server to client: A batch of sequenced events (catch-up or fetch response). */
 export interface EventsBatchMessage {
     type: "EVENTS_BATCH";
     channelId: string;
     events: SequencedEvent[];
 }
 
-/** Server → Client: Acknowledgement that a publish was accepted. */
+/** Server to client: Acknowledgement that a publish was accepted. */
 export interface AckMessage {
     type: "ACK";
     channelId: string;
@@ -179,7 +179,7 @@ export interface AckMessage {
     sequence: number;
 }
 
-/** Server → Client: Error response. */
+/** Server to client: Error response. */
 export interface ErrorMessage {
     type: "ERROR";
     code: string;
@@ -190,7 +190,7 @@ export interface ErrorMessage {
     channelId?: string;
 }
 
-/** Union of all client → server messages. */
+/** Union of all client-to-server messages. */
 export type ClientMessage =
     | HelloMessage
     | PublishMessage
@@ -204,7 +204,7 @@ export type ClientMessage =
     | DeleteChannelMessage
     | ProveMessage;
 
-/** Union of all server → client messages. */
+/** Union of all server-to-client messages. */
 export type ServerMessage =
     | ChallengeMessage
     | WelcomeMessage

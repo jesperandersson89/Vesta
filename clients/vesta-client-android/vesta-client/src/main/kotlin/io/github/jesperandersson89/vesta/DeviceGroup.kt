@@ -1,7 +1,7 @@
 package io.github.jesperandersson89.vesta
 
 /**
- * The materialized membership of a device group: trusted client id → base64url public key (empty for the
+ * The materialized membership of a device group: trusted client id to base64url public key (empty for the
  * founder until someone links it).
  */
 public data class DeviceGroup(

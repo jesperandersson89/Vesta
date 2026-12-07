@@ -1,7 +1,7 @@
 namespace Vesta;
 
 /// <summary>
-/// Base64Url encoding/decoding utilities (RFC 4648 §5).
+/// Base64Url encoding/decoding utilities (RFC 4648 section 5).
 /// URL-safe variant: uses - instead of +, _ instead of /, no padding.
 /// </summary>
 public static class Base64Url

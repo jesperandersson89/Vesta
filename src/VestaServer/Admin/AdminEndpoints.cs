@@ -57,7 +57,7 @@ public static class AdminEndpoints
     // Protected sub-group: every endpoint here requires a valid bearer token.
     RouteGroupBuilder admin = builder.MapGroup("/admin").AddEndpointFilter(BearerTokenFilter);
 
-    // ── Channels ─────────────────────────────────────────────────────────
+    // Channels
     admin.MapGet("/channels", async (
         IChannelAccessStore access,
         string? app,
@@ -132,7 +132,7 @@ public static class AdminEndpoints
       return Results.NoContent();
     });
 
-    // ── Apps ─────────────────────────────────────────────────────────────
+    // Apps
     admin.MapGet("/apps", async (
         IAppStore apps,
         IAppStorageAccountant accountant,
@@ -472,7 +472,7 @@ public static class AdminEndpoints
       return Results.Ok(new { id, ownerClientId = req.OwnerClientId });
     });
 
-    // ── Alerts ───────────────────────────────────────────────────────────
+    // Alerts
     admin.MapGet("/alerts", async (
         IAppAlertStore alerts,
         bool? active,
@@ -495,7 +495,7 @@ public static class AdminEndpoints
       return Results.NoContent();
     });
 
-    // ── Audit / config ───────────────────────────────────────────────────
+    // Audit / config
     admin.MapGet("/audit", async (
         IAdminAuditStore audit,
         int? limit,
@@ -529,7 +529,7 @@ public static class AdminEndpoints
           alertThresholdsPercent = alertOptions.Value.ThresholdsPercent,
         }));
 
-    // ── Metrics ──────────────────────────────────────────────────────────
+    // Metrics
     admin.MapGet("/metrics", async (
         ConnectionManager connections,
         IAppStore apps,

@@ -1,4 +1,4 @@
-# LOCAL DEVELOPMENT RELAY ONLY — open mode, throwaway credentials, no TLS.
+# LOCAL DEVELOPMENT RELAY ONLY: open mode, throwaway credentials, no TLS.
 # This is how you get a relay to develop an app against; it is NOT how you host one for
 # others. Relay operators: see docs/operating-a-relay.md.
 #

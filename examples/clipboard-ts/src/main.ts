@@ -1,6 +1,5 @@
 /**
  * Vesta Shared Clipboard
- * ──────────────────────
  * A CLI tool that syncs your system clipboard across machines via Vesta.
  *
  * Event schema:
@@ -14,7 +13,7 @@
  * Needs Node.js 22+ (built-in WebSocket).
  *
  * If every relay is unreachable, the SDK opens its own relay picker (a loopback browser
- * page) automatically — no app UI needed. The choice is remembered under ~/.vesta/relays/.
+ * page) automatically, no app UI needed. The choice is remembered under ~/.vesta/relays/.
  */
 
 import { createInterface } from "node:readline";
@@ -34,13 +33,11 @@ import {
 } from "vesta-client";
 import { FileClientEventStore, FileProjectionStore } from "vesta-client/node";
 
-// ── Configuration ────────────────────────────────────────────────────────────
 const DEFAULT_SERVER = "ws://localhost:5150/ws";
 const DEFAULT_ROOM = "main";// App namespace = the first channel segment. Set VESTA_APP_ID to the app id you
 // provisioned in Atrium so every channel is scoped under it. Defaults to "clipboard".
 const DEFAULT_APP_ID = "clipboard";const POLL_INTERVAL_MS = 300;
 
-// ── State ────────────────────────────────────────────────────────────────────
 interface ClipboardEntry {
     clientId: string;
     username: string;
@@ -86,7 +83,6 @@ function getAllEntries(
     );
 }
 
-// ── Display ──────────────────────────────────────────────────────────────────
 const RESET = "\x1b[0m";
 const BOLD = "\x1b[1m";
 const DIM = "\x1b[2m";
@@ -113,7 +109,7 @@ function renderUI(
 
     const status = connected
         ? `${GREEN}●${RESET} Connected to ${serverUrl}`
-        : `${YELLOW}○${RESET} Disconnected from ${serverUrl} — retrying…`;
+        : `${YELLOW}○${RESET} Disconnected from ${serverUrl}, retrying…`;
 
     console.log(
         `${BOLD}Vesta Shared Clipboard${RESET}  ${DIM}[${channel}]${RESET}`,
@@ -158,7 +154,6 @@ function renderUI(
     }
 }
 
-// ── Main ─────────────────────────────────────────────────────────────────────
 async function main(): Promise<void> {
     const args = process.argv.slice(2);
     const relayUrls = (process.env.VESTA_RELAY_URL ?? args[0] ?? DEFAULT_SERVER)
@@ -234,7 +229,6 @@ async function main(): Promise<void> {
         );
     }
 
-    // ── Vesta connection ─────────────────────────────────────────────────────
     const connection = new VestaConnection({ appConfig, identity, channels: [channel], localStore });
 
     connection.on("relayAttemptFailed", (attempt) => {
@@ -308,7 +302,6 @@ async function main(): Promise<void> {
         });
     }
 
-    // ── Clipboard polling ────────────────────────────────────────────────────
     setInterval(async () => {
         try {
             const current = await clipboardy.read();

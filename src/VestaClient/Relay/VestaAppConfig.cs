@@ -7,7 +7,7 @@ namespace Vesta;
 /// any relay-side cooperation, and no third party can hijack the app's rendezvous.
 /// </summary>
 /// <param name="AppId">The app id (first channel segment) this config governs.</param>
-/// <param name="OwnerPublicKey">The app owner's Ed25519 public key bytes — the manifest trust anchor.</param>
+/// <param name="OwnerPublicKey">The app owner's Ed25519 public key bytes, the manifest trust anchor.</param>
 /// <param name="DefaultRelays">
 /// The compiled-in default relays, in preference order. Used to bootstrap the very first
 /// connection and as the last-resort fallback if no manifest or override is available.
@@ -24,7 +24,7 @@ public sealed record VestaAppConfig(
 {
     /// <summary>
     /// Convenience constructor taking the owner's public key as base64url and the relays as URL
-    /// strings — the same shape the TypeScript and Python SDKs use.
+    /// strings, the same shape the TypeScript and Python SDKs use.
     /// </summary>
     public VestaAppConfig(string appId, string ownerPublicKeyBase64Url, params string[] defaultRelays)
         : this(

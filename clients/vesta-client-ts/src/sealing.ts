@@ -3,7 +3,7 @@
  *
  * The same ECIES construction as `sealKey` in `channel-crypto.ts`, generalised to any plaintext and a
  * caller-chosen AAD, with its own HKDF label so a sealed box and a sealed channel key can never be confused:
- * ephemeral X25519 × recipient X25519 → HKDF-SHA256(salt = epk ‖ recipientPub, info = "vesta-seal-v1") →
+ * ephemeral X25519 key combined with the recipient's X25519 key, then HKDF-SHA256(salt = epk || recipientPub, info = "vesta-seal-v1"), then
  * AES-256-GCM(plaintext, aad). Byte-compatible with the C# `Sealing`, `sealing.py` and the Kotlin `Sealing`;
  * vectors in `tests/sealing.test.mjs`.
  *

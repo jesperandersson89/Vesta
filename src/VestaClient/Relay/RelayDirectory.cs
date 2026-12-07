@@ -4,11 +4,11 @@ namespace Vesta;
 /// <summary>
 /// The client-side policy that turns an app's <see cref="VestaAppConfig"/>, the user's local
 /// override, and the latest owner-signed <see cref="RelayManifest"/> into an ordered relay
-/// candidate list — and that decides whether to trust an incoming manifest.
+/// candidate list, and that decides whether to trust an incoming manifest.
 ///
 /// This is where the two coordination layers meet: an owner-signed manifest steers the whole
 /// swarm to new relays, while the user's local override is an individual escape hatch that always
-/// wins locally. The relay never participates — manifests are ordinary signed events verified here.
+/// wins locally. The relay never participates: manifests are ordinary signed events verified here.
 /// </summary>
 public sealed class RelayDirectory
 {
@@ -32,7 +32,7 @@ public sealed class RelayDirectory
         PeerCache = peerCache;
 
         // Load any cached manifest, but only trust it if it still verifies against the
-        // app's compiled-in owner key — a tampered cache must never influence resolution.
+        // app's compiled-in owner key; a tampered cache must never influence resolution.
         RelayManifest? cached = manifestStore?.GetCached();
         if (cached is not null &&
             cached.AppId == config.AppId &&
@@ -43,7 +43,7 @@ public sealed class RelayDirectory
     }
 
     /// <summary>
-    /// Create a directory wired to the default file-backed stores — the user override and the
+    /// Create a directory wired to the default file-backed stores: the user override and the
     /// manifest cache are persisted under <c>~/.vesta/relays/</c>, keyed by the app id. This is the
     /// zero-config path used by <see cref="VestaConnection"/> so relay self-reconfiguration (manifest
     /// adoption + the local escape hatch) survives restarts without any per-app plumbing.

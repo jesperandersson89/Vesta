@@ -3,7 +3,7 @@ Persistent store for :class:`ProjectionSnapshot`\\ s so projections can resume f
 known sequence on cold start instead of replaying the entire channel log. Mirrors the C#
 ``VestaClient.Storage.IProjectionStore``.
 
-Snapshots are keyed by ``(channel_id, projection_id)`` — a single channel may have multiple
+Snapshots are keyed by ``(channel_id, projection_id)``, so a single channel may have multiple
 projections (e.g. chat history + presence map), each persisted independently.
 """
 

@@ -6,7 +6,7 @@ namespace Vesta;
 
 /// <summary>
 /// Signs and verifies <see cref="RelayManifest"/> records using Ed25519 and RFC 8785 (JCS)
-/// canonical JSON — the same scheme as <see cref="EventSigner"/>, so the signing input is
+/// canonical JSON, the same scheme as <see cref="EventSigner"/>, so the signing input is
 /// reproducible across the C#, TypeScript and Python clients.
 /// </summary>
 public static class ManifestSigner
@@ -47,7 +47,7 @@ public static class ManifestSigner
             return false;
         }
 
-        // The declared owner must match the trust anchor — never accept a manifest that
+        // The declared owner must match the trust anchor; never accept a manifest that
         // re-points the trust anchor at a different key.
         string expectedOwner = Base64Url.Encode(expectedOwnerPublicKey);
         if (manifest.OwnerPublicKey != expectedOwner)

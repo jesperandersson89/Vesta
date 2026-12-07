@@ -1,5 +1,5 @@
 """
-Headless relay-recovery state machine — the Python mirror of the C# ``RelayRecoverySession``
+Headless relay-recovery state machine, the Python mirror of the C# ``RelayRecoverySession``
 and the TypeScript ``relay-recovery.ts``.
 
 It owns no UI. A view (console prompt, GUI toolkit, ...) renders the immutable snapshot and
@@ -90,7 +90,7 @@ class RelayRecoverySnapshot:
 
 
 class RelayRecoveryHost(Protocol):
-    """What the session needs from a connection — :class:`VestaConnection` satisfies it."""
+    """What the session needs from a connection; :class:`VestaConnection` satisfies it."""
 
     relay_directory: RelayDirectory | None
     relays: list[str]
@@ -165,7 +165,7 @@ class RelayRecoverySession:
         self._unsubscribes = []
         self._listeners.clear()
 
-    # ── User actions ──────────────────────────────────────────────────────────
+    # User actions
 
     def report_exhausted(self, info: RelaysExhaustedInfo) -> None:
         """Open the prompt for an outage the session didn't witness (e.g. a first connect that failed)."""
@@ -213,7 +213,7 @@ class RelayRecoverySession:
             )
         )
 
-    # ── Internals ─────────────────────────────────────────────────────────────
+    # Internals
 
     async def _adopt_core(self, relay: str, options: RelayAdoptOptions | None) -> None:
         requested: str = ((options.app_id if options else None) or "").strip()

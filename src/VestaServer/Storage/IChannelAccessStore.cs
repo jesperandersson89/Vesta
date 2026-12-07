@@ -5,14 +5,14 @@ namespace VestaServer.Storage;
 /// </summary>
 public enum ChannelVisibility
 {
-  /// <summary>Public channel — implicitly created on first PUBLISH/SUBSCRIBE; anyone may read/write.</summary>
+  /// <summary>Public channel: implicitly created on first PUBLISH/SUBSCRIBE; anyone may read/write.</summary>
   Public,
 
-  /// <summary>Private channel — only entries in <c>channel_access</c> may read; members and admins may write.</summary>
+  /// <summary>Private channel: only entries in <c>channel_access</c> may read; members and admins may write.</summary>
   Private,
 
   /// <summary>
-  /// Broadcast channel — anyone may subscribe/fetch, but only <c>channel_access</c> entries with a
+  /// Broadcast channel: anyone may subscribe/fetch, but only <c>channel_access</c> entries with a
   /// writing role (member/admin) may publish. Never implicit: it is created with CREATE_CHANNEL.
   /// </summary>
   Broadcast,

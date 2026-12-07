@@ -121,7 +121,6 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
             LastSequences: new Dictionary<string, long>()));
         await ReceiveAsync(publisher); // WELCOME
 
-        // Publish two events
         await SendAsync(publisher, new PublishMessage("chat/catchup", CreateEvent("chat/catchup", "msg.first", clientId: "publisher-001")));
         await ReceiveAsync(publisher); // ACK
         await SendAsync(publisher, new PublishMessage("chat/catchup", CreateEvent("chat/catchup", "msg.second", clientId: "publisher-001")));
@@ -157,14 +156,12 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(ws, new HelloMessage("client-001", ["chat/fetch"], new Dictionary<string, long>()));
         await ReceiveAsync(ws); // WELCOME
 
-        // Publish 3 events
         for (int i = 0; i < 3; i++)
         {
             await SendAsync(ws, new PublishMessage("chat/fetch", CreateEvent("chat/fetch", clientId: "client-001")));
             await ReceiveAsync(ws); // ACK
         }
 
-        // Fetch from sequence 2
         await SendAsync(ws, new FetchMessage("chat/fetch", FromSequence: 2));
         ProtocolMessage? response = await ReceiveAsync(ws);
 
@@ -198,7 +195,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(ws1, new PublishMessage("chat/unsub", CreateEvent("chat/unsub", clientId: "client-1")));
         await ReceiveAsync(ws1); // ACK
 
-        // ws2 should NOT receive the event — timeout-based check
+        // ws2 should NOT receive the event (timeout-based check)
         using CancellationTokenSource cts = new(TimeSpan.FromMilliseconds(300));
         try
         {
@@ -207,7 +204,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         }
         catch (OperationCanceledException)
         {
-            // Expected — no message received within timeout
+            // Expected: no message received within timeout
         }
 
         await ws1.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
@@ -346,7 +343,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(admin, new CreateChannelMessage("priv/room4", "private", ["member-4"]));
         await ReceiveAsync(admin); // ACK
 
-        // member is invited (can access) but is not admin — can't grant access to others
+        // member is invited (can access) but is not admin, so can't grant access to others
         using WebSocket member = await ConnectAsync();
         await SendAsync(member, new HelloMessage("member-4", [], new Dictionary<string, long>()));
         await ReceiveAsync(member); // WELCOME
@@ -461,7 +458,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         );
     }
 
-    // ── Protocol-namespace enforcement (vesta/*) ─────────────────────────────
+    // Protocol-namespace enforcement (vesta/*)
 
     [Fact]
     public async Task Publish_ToProtocolChannel_WithNonProtocolEventType_IsRejected()
@@ -473,7 +470,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
             LastSequences: new Dictionary<string, long>()));
         await ReceiveAsync(ws); // WELCOME
 
-        // App-typed event into a vesta/* channel — must be rejected.
+        // App-typed event into a vesta/* channel: must be rejected.
         VestaEvent evt = CreateEvent("vesta/identity/abc123def", eventType: "app.todo.add", clientId: "test-client-001");
         await SendAsync(ws, new PublishMessage("vesta/identity/abc123def", evt));
 

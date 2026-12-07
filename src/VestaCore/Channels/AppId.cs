@@ -42,7 +42,7 @@ public static partial class AppId
   /// <summary>
   /// Extracts the app namespace (first slug segment) from a channel ID.
   /// Returns <c>null</c> if the channel ID is empty or has no segment.
-  /// Does not validate the channel ID format — caller should validate first.
+  /// Does not validate the channel ID format; caller should validate first.
   /// </summary>
   public static string? ExtractFromChannelId(string? channelId)
   {

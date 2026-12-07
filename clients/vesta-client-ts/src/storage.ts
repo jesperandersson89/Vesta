@@ -7,7 +7,7 @@
  *
  * Ships an `InMemoryClientEventStore` default implementation that is suitable
  * for tests, SSR, and short-lived sessions. Persistent stores (IndexedDB for
- * the browser, sqlite / fs for Node) can implement the same interface — see
+ * the browser, sqlite / fs for Node) can implement the same interface, see
  * `docs/projections.md` and `clients/vesta-client-ts/README.md`.
  */
 
@@ -15,7 +15,7 @@ import type { SequencedEvent, VestaEvent } from "./types.js";
 
 export type OutboxStatus = "pending" | "sent" | "confirmed" | "rejected";
 
-/** An entry in the client outbox — an event created offline pending sync. */
+/** An entry in the client outbox: an event created offline pending sync. */
 export interface OutboxEntry {
     event: VestaEvent;
     /** ISO-8601 timestamp of when the entry was enqueued. */
@@ -24,11 +24,11 @@ export interface OutboxEntry {
 }
 
 export interface ClientEventStore {
-    // ── Event cache ──────────────────────────────────────────────────────────
+    // Event cache
 
     /**
      * Store a sequenced event received from the server.
-     * Must be idempotent — duplicate (channelId, sequence) pairs are ignored.
+     * Must be idempotent: duplicate (channelId, sequence) pairs are ignored.
      */
     storeEvent(sequenced: SequencedEvent): Promise<void>;
 
@@ -48,10 +48,10 @@ export interface ClientEventStore {
     /** Latest cached sequence for a channel, or 0 if none. */
     getLatestSequence(channelId: string): Promise<number>;
 
-    /** Map of channelId → latest cached sequence, for reconnect catch-up. */
+    /** Map of channelId to latest cached sequence, for reconnect catch-up. */
     getChannelPositions(): Promise<Record<string, number>>;
 
-    // ── Outbox ───────────────────────────────────────────────────────────────
+    // Outbox
 
     /** Append an event to the outbox (created offline, pending sync). */
     enqueueOutbox(event: VestaEvent): Promise<void>;
@@ -59,7 +59,7 @@ export interface ClientEventStore {
     /**
      * Outbox entries that have not yet been confirmed, ordered by `createdAt`.
      * Returns both `"pending"` (never sent) AND `"sent"` (sent but the process
-     * died before the ACK landed) — server-side appends are idempotent on event
+     * died before the ACK landed); server-side appends are idempotent on event
      * id, so re-sending a `"sent"` entry on reconnect is safe.
      */
     getPendingOutbox(): Promise<OutboxEntry[]>;
@@ -82,7 +82,7 @@ export interface ClientEventStore {
     markOutboxRejected(eventId: string, code: string): Promise<void>;
 }
 
-// ── InMemoryClientEventStore ─────────────────────────────────────────────────
+// InMemoryClientEventStore
 
 interface StoredOutboxEntry {
     event: VestaEvent;
@@ -94,7 +94,7 @@ interface StoredOutboxEntry {
 
 /**
  * In-memory `ClientEventStore`. Persists nothing across page reloads or process
- * restarts — but is sufficient to prove protocol-level correctness in tests
+ * restarts, but is sufficient to prove protocol-level correctness in tests
  * and is a safe default for transient sessions.
  */
 export class InMemoryClientEventStore implements ClientEventStore {

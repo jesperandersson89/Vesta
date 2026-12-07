@@ -17,7 +17,7 @@ public sealed class NpgsqlEventStore(NpgsqlDataSource dataSource) : IEventStore
         await using NpgsqlConnection connection = await dataSource.OpenConnectionAsync(cancellationToken);
 
         // Fast path: idempotent dedup on event id. A client that didn't see an ACK
-        // and republishes the same event must get back the original sequence — not
+        // and republishes the same event must get back the original sequence, not
         // a unique-violation error and not a fresh sequence. Cheap SELECT before
         // the transactional INSERT path.
         SequencedEvent? existing = await TryGetByIdAsync(connection, evt.Id, cancellationToken);
@@ -85,7 +85,7 @@ public sealed class NpgsqlEventStore(NpgsqlDataSource dataSource) : IEventStore
             SequencedEvent? winner = await TryGetByIdAsync(connection, evt.Id, cancellationToken);
             if (winner is not null)
                 return winner;
-            throw; // shouldn't happen — unique violation but no row?
+            throw; // shouldn't happen: unique violation but no row?
         }
 
         return new SequencedEvent(evt, sequence, receivedAt);

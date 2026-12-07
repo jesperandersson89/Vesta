@@ -10,7 +10,7 @@ public interface IClientEventStore
 {
     /// <summary>
     /// Store a sequenced event received from the server.
-    /// Idempotent — duplicate (channelId, sequence) pairs are ignored.
+    /// Idempotent: duplicate (channelId, sequence) pairs are ignored.
     /// </summary>
     Task StoreEventAsync(SequencedEvent sequencedEvent, CancellationToken cancellationToken = default);
 
@@ -76,7 +76,7 @@ public interface IClientEventStore
 }
 
 /// <summary>
-/// An entry in the client outbox — an event created offline pending sync.
+/// An entry in the client outbox: an event created offline pending sync.
 /// </summary>
 public sealed record OutboxEntry(
     VestaEvent Event,

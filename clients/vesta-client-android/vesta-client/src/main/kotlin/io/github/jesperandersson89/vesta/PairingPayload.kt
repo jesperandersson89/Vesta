@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * What one device hands another out-of-band (QR code, deep link, paste) to bootstrap a device-group link.
  * Not secret: it holds only public information. The encoding is compact JSON
- * `{"groupId":…,"publicKey":…,"serverUrl":…}` (`serverUrl` omitted when null) in unpadded base64url, byte
+ * `{"groupId":...,"publicKey":...,"serverUrl":...}` (`serverUrl` omitted when null) in unpadded base64url, byte
  * compatible with the other SDKs.
  */
 public data class PairingPayload(

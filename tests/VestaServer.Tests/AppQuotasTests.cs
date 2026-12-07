@@ -35,7 +35,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
     await SendAsync(ws, new HelloMessage("client-size", [], new Dictionary<string, long>()));
     await ReceiveAsync(ws); // WELCOME
 
-    // 128 bytes of payload — over the 32-byte cap.
+    // 128 bytes of payload, over the 32-byte cap.
     VestaEvent big = CreateEvent(
         "sizeapp/chat",
         "client-size",
@@ -159,7 +159,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
     await SendAsync(ws, new HelloMessage("client-storage", [], new Dictionary<string, long>()));
     await ReceiveAsync(ws);
 
-    // ~30-byte payload; 95 + 30 > 100 → reject.
+    // ~30-byte payload; 95 + 30 > 100, so it is rejected.
     VestaEvent evt = CreateEvent("storageapp/chat", "client-storage", """{"x":"123456789012345678"}""");
     await SendAsync(ws, new PublishMessage("storageapp/chat", evt));
 
@@ -178,7 +178,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
     await store.RegisterAsync("coldapp", "owner-7");
     await store.SetQuotasAsync("coldapp", new AppQuotas(TotalStorageBytes: 10));
 
-    // Don't seed the accountant — cold cache should allow until the next sweep.
+    // Don't seed the accountant: cold cache should allow until the next sweep.
     using WebSocket ws = await ConnectAsync();
     await SendAsync(ws, new HelloMessage("client-cold", [], new Dictionary<string, long>()));
     await ReceiveAsync(ws);
@@ -229,7 +229,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
     await store.RegisterAsync("coldmessageapp", "owner-9");
     await store.SetQuotasAsync("coldmessageapp", new AppQuotas(MaxMessagesPerMonth: 1));
 
-    // Don't seed the accountant — cold cache should allow until the next sweep.
+    // Don't seed the accountant: cold cache should allow until the next sweep.
     using WebSocket ws = await ConnectAsync();
     await SendAsync(ws, new HelloMessage("client-coldmessage", [], new Dictionary<string, long>()));
     await ReceiveAsync(ws);

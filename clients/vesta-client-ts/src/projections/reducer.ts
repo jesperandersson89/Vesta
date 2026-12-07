@@ -29,7 +29,7 @@ export class SnapshotNotSupportedError extends Error {
  * does not (used for optimistic local updates before the server has assigned a
  * sequence).
  *
- * JavaScript is single-threaded so no locking is required — but the deduplication
+ * JavaScript is single-threaded so no locking is required, but the deduplication
  * and timestamp-comparison rules match the C# `VestaCore.Projections.EventReducer`
  * exactly so a TS client and a C# client see the same state for the same stream.
  */
@@ -88,7 +88,7 @@ export abstract class EventReducer<TState> {
     }
 
     /**
-     * Hook for {@link restore} — implementations replace their internal state from the
+     * Hook for {@link restore}: implementations replace their internal state from the
      * JSON produced by their own {@link snapshot}.
      */
     protected restoreState(_stateJson: string): void {

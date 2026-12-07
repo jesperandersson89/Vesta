@@ -7,7 +7,7 @@ namespace Vesta;
 /// C# client for connecting to a Vesta server via WebSocket.
 /// Handles the protocol handshake, publishing events, subscribing to channels,
 /// and receiving real-time event broadcasts.
-/// Supports reconnection — call ReconnectAsync() to establish a new connection
+/// Supports reconnection: call ReconnectAsync() to establish a new connection
 /// after a disconnect, or enable AutoReconnect for automatic reconnection with
 /// exponential backoff.
 /// </summary>
@@ -104,8 +104,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     public event Action<ErrorMessage>? OnError;
 
     /// <summary>
-    /// Fired when the relay limits or refuses the app — quota exhausted, publish rate exceeded,
-    /// app not registered, or access denied. This is the client's semantic interpretation of the
+    /// Fired when the relay limits or refuses the app (quota exhausted, publish rate exceeded,
+    /// app not registered, or access denied). This is the client's semantic interpretation of the
     /// underlying <see cref="ErrorMessage"/>, so apps can react (back off, prompt an upgrade) without
     /// string-matching error codes. <see cref="OnError"/> still fires for every error, limit or not.
     /// </summary>
@@ -123,14 +123,14 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
 
     /// <summary>
     /// Fired when a newer, validly-signed relay manifest is accepted. Relay self-reconfiguration is
-    /// on by default — every connection carries a <see cref="RelayDirectory"/> — so this fires whenever
+    /// on by default (every connection carries a <see cref="RelayDirectory"/>), so this fires whenever
     /// the app owner steers the swarm to new relays. The candidate list has already been refreshed
     /// when this fires.
     /// </summary>
     public event Action<RelayManifest>? OnManifestApplied;
 
     /// <summary>
-    /// Fired when the active relay changes — either on first connect or when a
+    /// Fired when the active relay changes, either on first connect or when a
     /// failover/migration moves the connection to a different relay in the
     /// candidate list. The argument is the newly-active relay URI.
     /// </summary>
@@ -186,7 +186,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
 
     /// <summary>
     /// The relay directory powering self-reconfiguration: default-relay bootstrap, owner-signed
-    /// manifest adoption (anti-rollback), and the user's local relay override. Always present —
+    /// manifest adoption (anti-rollback), and the user's local relay override. Always present:
     /// relay independence is on by default.
     /// </summary>
     public RelayDirectory RelayDirectory => _relayDirectory!;
@@ -199,8 +199,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     /// <summary>
     /// Create a connection for an app. The <paramref name="appConfig"/> is required: it carries the
     /// relay-independence trust anchor (the app owner's public key) and the compiled-in default
-    /// relays, so relay self-reconfiguration — owner-signed manifest discovery, anti-rollback, and
-    /// multi-relay failover — is ON by default and the app never silently becomes abandonware.
+    /// relays, so relay self-reconfiguration (owner-signed manifest discovery, anti-rollback, and
+    /// multi-relay failover) is on by default and the app never silently becomes abandonware.
     /// A file-backed <see cref="RelayDirectory"/> (cached under <c>~/.vesta/relays/</c>) is created
     /// automatically; pass a custom <paramref name="relayDirectory"/> to change persistence or to
     /// supply in-memory stores.
@@ -235,7 +235,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     {
     }
     /// <summary>
-    /// Connect using the relays resolved from the app config — the user override, then the latest
+    /// Connect using the relays resolved from the app config: the user override, then the latest
     /// owner-signed manifest, then the compiled-in defaults, in that precedence. This is the default
     /// connect path: relay selection, manifest adoption, and failover are handled for you. Use the
     /// <see cref="ConnectAsync(IReadOnlyList{Uri}, IReadOnlyList{string}, IReadOnlyDictionary{string, long}, CancellationToken)"/>
@@ -250,7 +250,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         if (candidates.Count == 0)
         {
             throw new InvalidOperationException(
-                "No relays available — the app config declared no default relays and no manifest or override is set.");
+                "No relays available: the app config declared no default relays and no manifest or override is set.");
         }
         return ConnectAsync(candidates, channels, lastSequences, cancellationToken);
     }
@@ -272,7 +272,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     /// Connect to the first reachable relay in an ordered candidate list, performing
     /// the HELLO/WELCOME handshake. Candidates are tried in order; if the active
     /// relay later drops, reconnection walks the same list (failover). The list is
-    /// the resolved priority order — e.g. user override, then signed-manifest relays,
+    /// the resolved priority order, e.g. user override, then signed-manifest relays,
     /// then app defaults.
     /// </summary>
     public async Task ConnectAsync(
@@ -392,7 +392,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     {
         if (_relayCandidates.Count == 0 || _channels is null)
         {
-            throw new InvalidOperationException("Cannot reconnect — ConnectAsync has not been called yet.");
+            throw new InvalidOperationException("Cannot reconnect: ConnectAsync has not been called yet.");
         }
 
         // Serialized so the auto-reconnect loop and a user-triggered retry can't fight over the socket.
@@ -484,7 +484,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     }
 
     /// <summary>
-    /// Replace the relay candidate list — e.g. after a newer owner-signed manifest is applied.
+    /// Replace the relay candidate list, e.g. after a newer owner-signed manifest is applied.
     /// Keeps the currently-active relay as the starting point if it is still present in the new
     /// list; otherwise resets to the top. Does not reconnect: failover adopts the new list on the
     /// next drop, or call <see cref="ReconnectAsync"/> to switch immediately.
@@ -541,7 +541,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     }
 
     /// <summary>
-    /// Move to a relay the user chose — the individual escape hatch that always wins locally. The
+    /// Move to a relay the user chose, the individual escape hatch that always wins locally. The
     /// override can carry an app namespace to use on that relay (channels are remapped transparently)
     /// and ask for the namespace to be registered on connect. The choice is held as pending and only
     /// persisted once the relay has accepted the app; otherwise it is discarded and the previous
@@ -645,7 +645,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             }
             catch (Exception ex)
             {
-                // This candidate is unreachable — record why, clean up and try the next one.
+                // This candidate is unreachable: record why, clean up and try the next one.
                 failures.Add(new RelayAttempt(candidate, DescribeFailure(ex)));
                 await CleanupAsync();
                 continue;
@@ -957,8 +957,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     }
 
     /// <summary>
-    /// Ask a reachable relay which relays host this app (federation gossip), or — with
-    /// <paramref name="includeAll"/> — which relays it knows about at all. Results are show-only:
+    /// Ask a reachable relay which relays host this app (federation gossip), or, with
+    /// <paramref name="includeAll"/>, which relays it knows about at all. Results are show-only:
     /// descriptors are signature-checked and owner-matched, but never adopted automatically.
     /// </summary>
     public async Task<IReadOnlyList<DiscoveredRelay>> DiscoverRelaysAsync(
@@ -980,7 +980,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     /// <summary>
     /// Sign and publish a new owner relay manifest that steers every client of this app to
     /// <paramref name="relays"/> (in preference order). Requires the identity this connection was
-    /// created with to be the app owner — the key matching <see cref="VestaAppConfig.OwnerPublicKey"/>.
+    /// created with to be the app owner, i.e. the key matching <see cref="VestaAppConfig.OwnerPublicKey"/>.
     /// </summary>
     public async Task<RelayManifest> PublishRelayManifestAsync(
         IReadOnlyList<Uri> relays,
@@ -1399,7 +1399,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     /// Announce this connection's identity as joining an existing group. Publishes a
     /// <c>vesta.identity.announce</c> event signed by this connection's identity.
     /// <para>
-    /// The announce alone is not enough to make this device a trusted member — an
+    /// The announce alone is not enough to make this device a trusted member: an
     /// existing trusted member must also publish a <see cref="LinkDeviceAsync"/>
     /// event vouching for this device's public key.
     /// </para>
@@ -1456,7 +1456,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     {
         if (_socket?.State == WebSocketState.Open)
         {
-            // Send close frame without waiting for the response here —
+            // Send close frame without waiting for the response here;
             // the receive loop will see the server's close response and exit.
             await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Client disconnecting", cancellationToken);
         }
@@ -1467,7 +1467,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
             try { await _receiveLoop.WaitAsync(timeout.Token); }
-            catch (OperationCanceledException) { /* timed out waiting — force it */ }
+            catch (OperationCanceledException) { /* timed out waiting, force it */ }
         }
 
         _receiveCts?.Cancel();

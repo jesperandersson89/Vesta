@@ -3,9 +3,9 @@
  * Both are ordinary signed events with `vesta.*` types, so the relay lets them through the envelope
  * check and they ride the normal catch-up. Mirrors the C# `ChannelKeyEvents`.
  *
- * - `vesta.channel-key-request` — payload `{ publicKey, x25519PublicKey }` (both base64url).
+ * - `vesta.channel-key-request`: payload `{ publicKey, x25519PublicKey }` (both base64url).
  *   Self-authenticating: the Ed25519 key must derive the author's `clientId` and the signature must verify.
- * - `vesta.channel-key` — payload `{ recipient, keys: [{ epoch, epk, n, ct }] }`. Accepted only when
+ * - `vesta.channel-key`: payload `{ recipient, keys: [{ epoch, epk, n, ct }] }`. Accepted only when
  *   signed by one of the admin keys the app trusts.
  */
 

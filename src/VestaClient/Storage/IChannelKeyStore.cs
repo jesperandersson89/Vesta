@@ -14,7 +14,7 @@ public interface IChannelKeyStore
     /// <summary>Save (or overwrite) one epoch key.</summary>
     Task SaveKeyAsync(string channelId, ChannelKey key, CancellationToken cancellationToken = default);
 
-    /// <summary>Members the admin has seen on the channel: client id → X25519 public key.</summary>
+    /// <summary>Members the admin has seen on the channel: client id to X25519 public key.</summary>
     Task<IReadOnlyDictionary<string, byte[]>> LoadMembersAsync(string channelId, CancellationToken cancellationToken = default);
 
     /// <summary>Remember (or update) a member's X25519 public key.</summary>

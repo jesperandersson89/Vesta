@@ -1,6 +1,6 @@
 package io.github.jesperandersson89.vesta
 
-/** Unpadded base64url (RFC 4648 §5), the encoding used for keys, signatures and client ids on the wire. */
+/** Unpadded base64url (RFC 4648 section 5), the encoding used for keys, signatures and client ids on the wire. */
 public object Base64Url {
     private const val ALPHABET: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 

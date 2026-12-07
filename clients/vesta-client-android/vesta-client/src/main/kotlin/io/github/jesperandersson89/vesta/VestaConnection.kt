@@ -67,7 +67,7 @@ internal class ListenerSet<T> {
  * publish / subscribe / fetch, automatic reconnect with relay failover, the offline outbox and
  * owner-signed relay manifests.
  *
- * Observe it through the flows ([events], [acks], [limits], [connected], …); each flow delivers everything
+ * Observe it through the flows ([events], [acks], [limits], [connected], ...); each flow delivers everything
  * that happens after you start collecting. Call [connect] to open it and [dispose] (or [close]) when done.
  */
 public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHost, AutoCloseable {
@@ -179,7 +179,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         }
     }
 
-    // ── State ────────────────────────────────────────────────────────────────
+    // State
 
     /** Whether the socket is open and the relay has sent WELCOME. */
     public val isConnected: Boolean get() = stateFlow.value == ConnectionState.CONNECTED
@@ -204,7 +204,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
 
     override val relayDirectory: RelayDirectory? get() = synchronized(lock) { directory }
 
-    // ── Observation ──────────────────────────────────────────────────────────
+    // Observation
 
     public val events: Flow<EventMessage> get() = eventListeners.asFlow()
 
@@ -260,7 +260,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         recoveryListeners.remove(listener)
     }
 
-    // ── Relay candidates ─────────────────────────────────────────────────────
+    // Relay candidates
 
     /** Attaches a relay directory so manifests are verified and adopted. Call before [connect]. */
     public fun attachRelayDirectory(relayDirectory: RelayDirectory) {
@@ -289,7 +289,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         restart()
     }
 
-    // ── Lifecycle ────────────────────────────────────────────────────────────
+    // Lifecycle
 
     /** Opens the socket (a no-op when one is already open or connecting). Reconnects on its own when [autoReconnect]. */
     public fun connect() {
@@ -388,7 +388,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         connect()
     }
 
-    // ── Publishing ───────────────────────────────────────────────────────────
+    // Publishing
 
     /**
      * Publishes [event] to its channel. Connected: sends at once and, with a local store, caches it on ACK.
@@ -411,7 +411,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         store.enqueueOutbox(event)
     }
 
-    // ── Subscriptions ────────────────────────────────────────────────────────
+    // Subscriptions
 
     /** Subscribes to another channel; with [fromSequence] the relay replays from there. */
     public fun subscribe(channelId: String, fromSequence: Long? = null) {
@@ -472,7 +472,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         }
     }
 
-    // ── Channel management (ACL) ─────────────────────────────────────────────
+    // Channel management (ACL)
 
     /**
      * Creates a channel; the caller becomes its admin and is subscribed. `PRIVATE`: only members read and
@@ -535,7 +535,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         synchronized(lock) { lastSequences[channelId] = sequence }
     }
 
-    // ── Relay independence ───────────────────────────────────────────────────
+    // Relay independence
 
     /**
      * Moves to the relay (and app namespace) the user chose. The override is applied provisionally: it is
@@ -543,7 +543,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
      * otherwise the previous state is restored and the reason is returned. Needs an attached [RelayDirectory].
      */
     override suspend fun adoptRelay(override: RelayOverride): RelayAdoptResult {
-        val relayDirectory: RelayDirectory = this.relayDirectory ?: throw IllegalStateException("No relayDirectory attached — cannot set a relay override.")
+        val relayDirectory: RelayDirectory = this.relayDirectory ?: throw IllegalStateException("No relayDirectory attached; cannot set a relay override.")
         val failure: CompletableDeferred<String> = CompletableDeferred()
         synchronized(lock) {
             probationFail = { reason: String -> failure.complete(reason) }
@@ -591,7 +591,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
 
     /** Clears the user's relay override and reconnects on the freshly resolved candidates. */
     override suspend fun clearRelayOverride(): Boolean {
-        val relayDirectory: RelayDirectory = this.relayDirectory ?: throw IllegalStateException("No relayDirectory attached — cannot clear a relay override.")
+        val relayDirectory: RelayDirectory = this.relayDirectory ?: throw IllegalStateException("No relayDirectory attached; cannot clear a relay override.")
         relayDirectory.clearUserOverride()
         updateRelayCandidates(relayDirectory.resolveCandidates())
         return reconnect()
@@ -602,7 +602,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
      * knows about at all. Show-only: descriptors are signature-checked and owner-matched but never adopted automatically.
      */
     public suspend fun discoverRelays(all: Boolean = false): List<DiscoveredRelay> {
-        val relayDirectory: RelayDirectory = this.relayDirectory ?: throw IllegalStateException("No relayDirectory attached — pass 'appConfig' or 'relayDirectory'.")
+        val relayDirectory: RelayDirectory = this.relayDirectory ?: throw IllegalStateException("No relayDirectory attached; pass 'appConfig' or 'relayDirectory'.")
         val baseUrl: String = FederationClient.toFederationBaseUrl(activeRelay)
             ?: throw IllegalStateException("The active relay URL cannot be used for federation discovery.")
         val client: FederationClient = synchronized(lock) { federation ?: FederationClient(relayDirectory.config).also { federation = it } }
@@ -614,7 +614,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
      * preference order). The connection's identity must be the app owner, i.e. match `appConfig.ownerPublicKey`.
      */
     public suspend fun publishRelayManifest(relays: List<String>): RelayManifest {
-        val relayDirectory: RelayDirectory = this.relayDirectory ?: throw IllegalStateException("No relayDirectory attached — pass 'appConfig' or 'relayDirectory'.")
+        val relayDirectory: RelayDirectory = this.relayDirectory ?: throw IllegalStateException("No relayDirectory attached; pass 'appConfig' or 'relayDirectory'.")
         val owner: VestaIdentity = identity?.takeIf { it.publicKeyB64 == relayDirectory.config.ownerPublicKey }
             ?: throw IllegalStateException("Only the app owner's identity can publish a relay manifest.")
         require(relays.isNotEmpty()) { "At least one relay URL is required." }
@@ -633,7 +633,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         return manifest
     }
 
-    // ── Internals ────────────────────────────────────────────────────────────
+    // Internals
 
     internal fun requireIdentity(methodName: String): VestaIdentity =
         identity ?: throw IllegalStateException("$methodName() requires the VestaConnection to be constructed with an 'identity' option.")

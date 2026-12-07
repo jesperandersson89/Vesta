@@ -2,15 +2,14 @@ using System.Text.Json;
 using Presence.CLI;
 using Vesta;
 
-// ─── Configuration ───────────────────────────────────────────────────────────
 const int HeartbeatIntervalSeconds = 5;
-const int TtlSeconds = 15; // 3× heartbeat — user considered offline after this
+const int TtlSeconds = 15; // 3x the heartbeat interval; a user is considered offline after this
 
 string serverUrl = Environment.GetEnvironmentVariable("VESTA_RELAY_URL")
     ?? (args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) ?? "ws://localhost:5150/ws");
 string[] positionalArgs = args.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToArray();
 string appName = positionalArgs.Length > 1 ? positionalArgs[1] : "vesta-presence";
-// --register: register the app namespace once on connect. Opt-in — REGISTER_APP fails with
+// --register: register the app namespace once on connect. Opt-in, because REGISTER_APP fails with
 // DUPLICATE_APP if already registered, so it must not run unconditionally on every start.
 bool registerOnStart = args.Contains("--register", StringComparer.OrdinalIgnoreCase);
 // App namespace = the first channel segment. Set VESTA_APP_ID to the app id you
@@ -18,7 +17,6 @@ bool registerOnStart = args.Contains("--register", StringComparer.OrdinalIgnoreC
 string appId = Environment.GetEnvironmentVariable("VESTA_APP_ID") ?? "presence";
 string channel = $"{appId}/{appName}";
 
-// ─── Username ─────────────────────────────────────────────────────────────────
 Console.Write("Enter your display name: ");
 string? username = Console.ReadLine()?.Trim();
 if (string.IsNullOrWhiteSpace(username))
@@ -27,7 +25,6 @@ if (string.IsNullOrWhiteSpace(username))
     return;
 }
 
-// ─── Identity & Storage ──────────────────────────────────────────────────────
 string vestaDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".vesta");
 Directory.CreateDirectory(vestaDir);
 
@@ -49,7 +46,6 @@ VestaAppConfig appConfig = new(appId, ownerKey, serverUrl);
 using SqliteClientEventStore localStore = new($"Data Source={dbPath}");
 using SqliteProjectionStore snapshotStore = new($"Data Source={snapshotDbPath}");
 
-// ─── Presence State ──────────────────────────────────────────────────────────
 PresenceState presence = new();
 
 // Restore last-known projection so the UI shows known users instantly on boot
@@ -60,11 +56,10 @@ if (savedSnapshot is not null)
     presence.Restore(savedSnapshot);
 }
 
-// ─── Display State (declared here so lambdas below can close over them) ──────
+// Display state, declared here so the lambdas below can close over it.
 object _displayLock = new();
 string? lastLimitNotice = null;
 
-// ─── Connection ──────────────────────────────────────────────────────────────
 bool isConnected = false;
 
 await using VestaConnection connection = new(identity, appConfig, localStore)
@@ -106,7 +101,6 @@ connection.OnLimited += (VestaLimitNotice notice) =>
     RedrawDisplay();
 };
 
-// ─── Connect ─────────────────────────────────────────────────────────────────
 Console.Clear();
 
 try
@@ -134,7 +128,7 @@ if (isConnected)
 
 RedrawDisplay();
 
-// ─── Background: Heartbeat Loop ──────────────────────────────────────────────
+// Background heartbeat loop
 using CancellationTokenSource cts = new();
 Console.CancelKeyPress += (_, e) =>
 {
@@ -156,7 +150,7 @@ Task heartbeatLoop = Task.Run(async () =>
     }
 });
 
-// ─── Background: Expiry Checker ──────────────────────────────────────────────
+// Background expiry checker
 Task expiryLoop = Task.Run(async () =>
 {
     while (!cts.Token.IsCancellationRequested)
@@ -172,10 +166,10 @@ Task expiryLoop = Task.Run(async () =>
     }
 });
 
-// ─── Wait for Ctrl+C ─────────────────────────────────────────────────────────
+// Wait for Ctrl+C
 await Task.WhenAll(heartbeatLoop, expiryLoop);
 
-// ─── Graceful Shutdown ───────────────────────────────────────────────────────
+// Graceful shutdown
 // Save snapshot so the next launch can resume from this point.
 await snapshotStore.SaveAsync(channel, "presence", presence.Snapshot());
 
@@ -200,7 +194,6 @@ if (isConnected)
 Console.Clear();
 Console.WriteLine($"\nGoodbye, {username}!");
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 async Task SendHeartbeatAsync()
 {
@@ -226,7 +219,6 @@ async Task SendHeartbeatAsync()
     await connection.PublishAsync(evt);
 }
 
-// ─── Display ─────────────────────────────────────────────────────────────────
 void RedrawDisplay()
 {
     lock (_displayLock)

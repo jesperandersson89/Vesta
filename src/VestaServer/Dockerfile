@@ -1,4 +1,4 @@
-# Vesta relay image. For RELAY OPERATORS — app developers connect to an existing relay
+# Vesta relay image. For RELAY OPERATORS: app developers connect to an existing relay
 # (e.g. Atrium's managed one) and never need this. See docs/operating-a-relay.md.
 #
 # Build context MUST be the repository root (VestaServer references VestaCore):

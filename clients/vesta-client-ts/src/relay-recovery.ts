@@ -1,10 +1,10 @@
 /**
- * Headless relay-recovery state machine — the TypeScript mirror of C# `RelayRecoverySession`.
+ * Headless relay-recovery state machine, the TypeScript mirror of C# `RelayRecoverySession`.
  * Every recovery UI (browser element, console, future iOS/Android views) only renders
  * {@link RelayRecoverySession.snapshot} and calls the input methods. A relay is never adopted
  * without an explicit `adopt` / `useManual` call, and background reconnect keeps running.
  *
- * Healthy → Degraded → Exhausted → Discovering → Choices | NothingFound → Adopting → Healthy | Failed
+ * Healthy -> Degraded -> Exhausted -> Discovering -> Choices | NothingFound -> Adopting -> Healthy | Failed
  */
 
 import { FederationClient } from "./federation.js";

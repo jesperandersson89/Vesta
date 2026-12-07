@@ -12,7 +12,7 @@ import type { VestaEvent } from "./types.js";
 // Configure synchronous SHA-512 for @noble/ed25519 so sign/verify can run sync.
 ed.etc.sha512Sync = (...m: Uint8Array[]) => sha512(ed.etc.concatBytes(...m));
 
-// ─── base64url ─────────────────────────────────────────────────────────────
+// base64url
 
 const B64URL_PAD = /=+$/;
 const B64URL_PLUS = /\+/g;
@@ -45,15 +45,15 @@ export function base64UrlToBytes(s: string): Uint8Array {
     return out;
 }
 
-// ─── client id derivation ──────────────────────────────────────────────────
+// client id derivation
 
-/** clientId = base64url(sha256(publicKey)).slice(0, 22) — matches C# VestaIdentity.DeriveClientId. */
+/** clientId = base64url(sha256(publicKey)).slice(0, 22), matches C# VestaIdentity.DeriveClientId. */
 export function deriveClientId(publicKey: Uint8Array): string {
     const digest = sha256(publicKey);
     return bytesToBase64Url(digest).slice(0, 22);
 }
 
-// ─── JCS canonicalization ──────────────────────────────────────────────────
+// JCS canonicalization
 
 /**
  * Produce RFC 8785-compatible canonical JSON for the subset of types

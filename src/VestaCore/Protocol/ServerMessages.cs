@@ -2,7 +2,7 @@
 namespace Vesta;
 
 /// <summary>
-/// SERVER → CLIENT: Sent in answer to a <see cref="HelloMessage"/> that set <c>ProofSupported</c> and
+/// Server to client: Sent in answer to a <see cref="HelloMessage"/> that set <c>ProofSupported</c> and
 /// carried a public key. The client must reply with a <see cref="ProveMessage"/> signing this nonce
 /// (see <see cref="HelloProof"/>) before the relay completes the handshake with WELCOME.
 /// </summary>
@@ -10,7 +10,7 @@ namespace Vesta;
 public sealed record ChallengeMessage(string Nonce) : ProtocolMessage;
 
 /// <summary>
-/// SERVER → CLIENT: Response to HELLO. Confirms connection and lists available channels.
+/// Server to client: Response to HELLO. Confirms connection and lists available channels.
 /// <see cref="Features"/> names optional relay capabilities (see <see cref="RelayFeatures"/>); it is
 /// <c>null</c> on relays that predate the field, which clients must treat as "no optional features".
 /// </summary>
@@ -21,7 +21,7 @@ public sealed record WelcomeMessage(
 ) : ProtocolMessage;
 
 /// <summary>
-/// SERVER → CLIENT: A single real-time event pushed to subscribers.
+/// Server to client: A single real-time event pushed to subscribers.
 /// </summary>
 public sealed record EventMessage(
     string ChannelId,
@@ -31,7 +31,7 @@ public sealed record EventMessage(
 ) : ProtocolMessage;
 
 /// <summary>
-/// SERVER → CLIENT: A batch of sequenced events (response to FETCH or catch-up).
+/// Server to client: A batch of sequenced events (response to FETCH or catch-up).
 /// </summary>
 public sealed record EventsBatchMessage(
     string ChannelId,
@@ -39,7 +39,7 @@ public sealed record EventsBatchMessage(
 ) : ProtocolMessage;
 
 /// <summary>
-/// SERVER → CLIENT: Acknowledgement that a published event was accepted and sequenced.
+/// Server to client: Acknowledgement that a published event was accepted and sequenced.
 /// </summary>
 public sealed record AckMessage(
     string ChannelId,
@@ -48,11 +48,11 @@ public sealed record AckMessage(
 ) : ProtocolMessage;
 
 /// <summary>
-/// SERVER → CLIENT: Error response.
+/// Server to client: Error response.
 /// </summary>
 /// <remarks>
 /// When the error was triggered by a specific client request that carried an event
-/// (notably PUBLISH rejections — quota, rate-limit, access, signature), the server
+/// (notably PUBLISH rejections: quota, rate-limit, access, signature), the server
 /// stamps <see cref="EventId"/> and <see cref="ChannelId"/> so the client can correlate
 /// the failure back to the exact publish. This lets the client stop retrying a doomed
 /// outbox entry and surface a precise "this event was limited" signal. Both fields are

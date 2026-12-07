@@ -5,7 +5,7 @@ using NSec.Cryptography;
 namespace Vesta;
 
 /// <summary>
-/// Represents a Vesta client identity — an Ed25519 keypair.
+/// Represents a Vesta client identity: an Ed25519 keypair.
 /// The public key is the client's verifiable identity; the private key signs events.
 /// </summary>
 public sealed class VestaIdentity : IDisposable

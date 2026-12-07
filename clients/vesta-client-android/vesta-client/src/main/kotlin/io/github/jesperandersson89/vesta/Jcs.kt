@@ -66,7 +66,7 @@ public object Jcs {
         out.append('"')
     }
 
-    /** ECMAScript `Number::toString` (the algorithm RFC 8785 §3.2.2.3 mandates). */
+    /** ECMAScript `Number::toString` (the algorithm RFC 8785 section 3.2.2.3 mandates). */
     internal fun formatNumber(d: Double): String {
         require(d.isFinite()) { "Cannot canonicalize a non-finite number" }
         if (d == 0.0) return "0"

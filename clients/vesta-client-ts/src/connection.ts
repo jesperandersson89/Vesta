@@ -42,7 +42,7 @@ import { RelayRecoverySession } from "./relay-recovery.js";
 import type { RelayAdoptResult, RelayRecoveryHost } from "./relay-recovery.js";
 import { mountRelayPickerOverlay } from "./relay-picker.js";
 
-// ── Built-in relay picker wiring ─────────────────────────────────────────────
+// Built-in relay picker wiring
 // The picker is part of the connection: when every relay is exhausted the connection prompts the
 // user itself. Node registers a loopback web page (node.ts); browsers get the overlay element.
 
@@ -94,7 +94,7 @@ export function remapChannel(
     return channelId.startsWith(from + "/") ? to + channelId.slice(from.length) : channelId;
 }
 
-// ── WebSocket abstraction ────────────────────────────────────────────────────
+// WebSocket abstraction
 // The global `WebSocket` (browsers, Node.js 22+) is used by default; any object with this
 // shape (e.g. the `ws` package) can be supplied through the `createSocket` option instead.
 
@@ -130,7 +130,7 @@ function defaultSocketFactory(): SocketFactory {
     return (url: string): VestaSocket => new ctor(url) as VestaSocket;
 }
 
-// ── Connection options ───────────────────────────────────────────────────────
+// Connection options
 
 export interface VestaConnectionOptions {
     /**
@@ -212,7 +212,7 @@ export interface VestaConnectionOptions {
     relayDirectory?: RelayDirectory;
 }
 
-// ── Event emitter types ──────────────────────────────────────────────────────
+// Event emitter types
 
 export interface VestaConnectionEvents {
     event: (msg: EventMessage) => void;
@@ -223,7 +223,7 @@ export interface VestaConnectionEvents {
      */
     ack: (msg: AckMessage) => void;
     error: (msg: ErrorMessage) => void;
-    /** A semantic "your app is being limited" signal — see {@link classifyErrorCode}. */
+    /** A semantic "your app is being limited" signal, see {@link classifyErrorCode}. */
     limited: (notice: VestaLimitNotice) => void;
     connected: (msg: WelcomeMessage) => void;
     /** Fires after WELCOME when this connection had previously reached WELCOME at least once. */
@@ -244,7 +244,7 @@ export interface VestaConnectionEvents {
 
 type EventKey = keyof VestaConnectionEvents;
 
-// ── VestaConnection ──────────────────────────────────────────────────────────
+// VestaConnection
 
 export class VestaConnection {
     private socket: VestaSocket | null = null;
@@ -412,7 +412,7 @@ export class VestaConnection {
         this.connect();
     }
 
-    // ── Connection lifecycle ─────────────────────────────────────────────────
+    // Connection lifecycle
 
     /** Open the WebSocket connection. */
     connect(): void {
@@ -472,7 +472,7 @@ export class VestaConnection {
             }
 
             if (this.autoReconnect && !this.disposed) {
-                // If this attempt never reached WELCOME, the relay is unreachable —
+                // If this attempt never reached WELCOME, the relay is unreachable,
                 // fail over to the next candidate before retrying.
                 if (!reached && this.relayCandidates.length > 1) {
                     this.activeRelayIndex =
@@ -511,7 +511,7 @@ export class VestaConnection {
     async adoptRelay(override: RelayOverride): Promise<RelayAdoptResult> {
         const directory = this.relayDirectory;
         if (!directory) {
-            throw new Error("No relayDirectory attached — cannot set a relay override.");
+            throw new Error("No relayDirectory attached, cannot set a relay override.");
         }
 
         const probation: { reason: string | null } = { reason: null };
@@ -575,7 +575,7 @@ export class VestaConnection {
     clearRelayOverride(): Promise<boolean> {
         const directory = this.relayDirectory;
         if (!directory) {
-            return Promise.reject(new Error("No relayDirectory attached — cannot clear a relay override."));
+            return Promise.reject(new Error("No relayDirectory attached, cannot clear a relay override."));
         }
         directory.clearUserOverride();
         this.updateRelayCandidates(directory.resolveCandidates());
@@ -583,14 +583,14 @@ export class VestaConnection {
     }
 
     /**
-     * Ask a reachable relay which relays host this app (federation gossip), or — with `all` —
+     * Ask a reachable relay which relays host this app (federation gossip), or, with `all`,
      * which relays it knows about at all. Show-only: descriptors are signature-checked and
      * owner-matched, but never adopted automatically.
      */
     async discoverRelays(options?: { all?: boolean }): Promise<DiscoveredRelay[]> {
         const directory = this.relayDirectory;
         if (!directory) {
-            throw new Error("No relayDirectory attached — pass 'appConfig' or 'relayDirectory'.");
+            throw new Error("No relayDirectory attached, pass 'appConfig' or 'relayDirectory'.");
         }
         const baseUrl: string | null = FederationClient.toFederationBaseUrl(this.activeRelay);
         if (!baseUrl) {
@@ -604,13 +604,13 @@ export class VestaConnection {
 
     /**
      * Sign and publish a new owner relay manifest steering every client of this app to `relays`
-     * (in preference order). Requires the connection's `identity` to be the app owner — the key
+     * (in preference order). Requires the connection's `identity` to be the app owner, the key
      * matching `appConfig.ownerPublicKey`.
      */
     publishRelayManifest(relays: string[]): RelayManifest {
         const directory = this.relayDirectory;
         if (!directory) {
-            throw new Error("No relayDirectory attached — pass 'appConfig' or 'relayDirectory'.");
+            throw new Error("No relayDirectory attached, pass 'appConfig' or 'relayDirectory'.");
         }
         const identity = this.identity;
         if (!identity || identity.publicKeyB64 !== directory.config.ownerPublicKey) {
@@ -656,12 +656,12 @@ export class VestaConnection {
         this.listeners.clear();
     }
 
-    // ── Publishing ───────────────────────────────────────────────────────────
+    // Publishing
 
     /**
      * Publish a pre-built event to its channel.
      *
-     * If connected, sends immediately and — when a `localStore` is configured —
+     * If connected, sends immediately and, when a `localStore` is configured,
      * caches the event on ACK.
      *
      * If disconnected and a `localStore` is configured, the event is enqueued
@@ -692,7 +692,7 @@ export class VestaConnection {
         );
     }
 
-    // ── Subscriptions ────────────────────────────────────────────────────────
+    // Subscriptions
 
     /** Subscribe to a new channel (after initial connect). */
     subscribe(channelId: string, fromSequence?: number): void {
@@ -855,7 +855,7 @@ export class VestaConnection {
         }
     }
 
-    // ── Channel management (ACL) ─────────────────────────────────────────────
+    // Channel management (ACL)
 
     /**
      * Create a channel with explicit visibility and initial members.
@@ -1022,7 +1022,7 @@ export class VestaConnection {
         });
     }
 
-    // ── Device group convenience methods ─────────────────────────────────────
+    // Device group convenience methods
 
     /**
      * Create a new device group with this connection's identity as the founder.
@@ -1088,14 +1088,14 @@ export class VestaConnection {
         return this.identity;
     }
 
-    // ── Sequence tracking ────────────────────────────────────────────────────
+    // Sequence tracking
 
     /** Update the last known sequence for a channel (used on reconnect for catch-up). */
     updateSequence(channelId: string, sequence: number): void {
         this.lastSequences[channelId] = sequence;
     }
 
-    // ── Event emitter ────────────────────────────────────────────────────────
+    // Event emitter
 
     on<K extends EventKey>(event: K, listener: VestaConnectionEvents[K]): this {
         if (!this.listeners.has(event)) {
@@ -1117,7 +1117,7 @@ export class VestaConnection {
         return this;
     }
 
-    // ── Internals ────────────────────────────────────────────────────────────
+    // Internals
 
     private handleMessage(raw: ServerMessage): void {
         const msg: ServerMessage = this.mapInbound(raw);

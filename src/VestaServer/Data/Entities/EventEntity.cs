@@ -2,7 +2,7 @@ namespace VestaServer.Data.Entities;
 
 /// <summary>
 /// EF Core entity mapping for the "events" table.
-/// Used only for schema migrations — the hot path uses raw Npgsql.
+/// Used only for schema migrations; the hot path uses raw Npgsql.
 /// </summary>
 public sealed class EventEntity
 {

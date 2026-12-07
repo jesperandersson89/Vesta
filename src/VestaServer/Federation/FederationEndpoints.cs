@@ -7,7 +7,7 @@ namespace VestaServer.Federation;
 
 /// <summary>
 /// Maps the public <c>/federation/*</c> HTTP surface used for server-to-server discovery. All
-/// endpoints are unauthenticated reads — they return only signed, already-public descriptors
+/// endpoints are unauthenticated reads: they return only signed, already-public descriptors
 /// (a relay's own and those it has learned via gossip). Mapped only when <c>Discovery:Enabled</c>.
 /// </summary>
 public static class FederationEndpoints

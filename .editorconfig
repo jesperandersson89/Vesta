@@ -1,4 +1,4 @@
-# EditorConfig — https://editorconfig.org
+# EditorConfig: https://editorconfig.org
 root = true
 
 [*]
@@ -31,7 +31,7 @@ csharp_style_expression_bodied_accessors = true:suggestion
 csharp_style_prefer_switch_expression = true:suggestion
 csharp_style_prefer_pattern_matching = true:suggestion
 
-# var preferences — never use var, always explicit types
+# var preferences: never use var, always explicit types
 csharp_style_var_for_built_in_types = false:warning
 csharp_style_var_when_type_is_apparent = false:warning
 csharp_style_var_elsewhere = false:warning

@@ -70,7 +70,7 @@ public abstract class EventReducer<TState>
   ///
   /// Implementations should serialize whatever internal state is needed to fully
   /// reconstruct the reducer (including per-entry timestamps, tombstones, dedup sets,
-  /// etc — not just the public <see cref="State"/> view).
+  /// etc., not just the public <see cref="State"/> view).
   /// </summary>
   public virtual ProjectionSnapshot Snapshot()
   {
@@ -96,7 +96,7 @@ public abstract class EventReducer<TState>
   }
 
   /// <summary>
-  /// Hook for <see cref="Restore"/> — implementations replace their internal state from the
+  /// Hook for <see cref="Restore"/>: implementations replace their internal state from the
   /// JSON produced by their own <see cref="Snapshot"/>. Called under <see cref="SyncRoot"/>.
   /// </summary>
   protected virtual void RestoreState(string stateJson)

@@ -1,6 +1,6 @@
 namespace VestaServer.Data.Entities;
 
-/// <summary>EF Core entity for "app_alerts" — quota-threshold crossings raised by the quota pruner.</summary>
+/// <summary>EF Core entity for "app_alerts": quota-threshold crossings raised by the quota pruner.</summary>
 public sealed class AppAlertEntity
 {
   public long Id { get; set; }

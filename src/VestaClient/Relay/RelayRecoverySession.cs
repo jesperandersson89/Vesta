@@ -72,7 +72,7 @@ public sealed record RelayRecoverySnapshot(
 /// the input methods. A relay is never adopted without an explicit <see cref="AdoptAsync"/> or
 /// <see cref="UseManualAsync"/> call, and background reconnect keeps running while prompting.
 ///
-/// Healthy → Degraded → Exhausted → Discovering → Choices | NothingFound → Adopting → Healthy | Failed
+/// Healthy -> Degraded -> Exhausted -> Discovering -> Choices | NothingFound -> Adopting -> Healthy | Failed
 /// </summary>
 public sealed class RelayRecoverySession : IDisposable
 {

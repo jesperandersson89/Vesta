@@ -25,7 +25,7 @@ def b64url_decode(s: str) -> bytes:
 
 
 def derive_client_id(public_key: bytes) -> str:
-    """clientId = base64url(sha256(publicKey))[:22] — matches C# VestaIdentity."""
+    """clientId = base64url(sha256(publicKey))[:22], matches C# VestaIdentity."""
     return b64url_encode(hashlib.sha256(public_key).digest())[:22]
 
 
@@ -108,7 +108,7 @@ class VestaIdentity:
 
 
 def load_identity_file(path: str | Path) -> VestaIdentity:
-    """Load an identity from a JSON file — e.g. the ``{appId}.identity.json`` downloaded from Atrium."""
+    """Load an identity from a JSON file, e.g. the ``{appId}.identity.json`` downloaded from Atrium."""
     data: dict[str, Any] = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
     return VestaIdentity.from_private_key(b64url_decode(data["privateKey"]))
 
@@ -134,7 +134,7 @@ def load_or_create_identity(prefix: str) -> VestaIdentity:
         priv_b64 = data.get("privateKey")
         if priv_b64:
             return VestaIdentity.from_private_key(b64url_decode(priv_b64))
-        # Older format (only clientId) — fall through and regenerate.
+        # Older format (only clientId): fall through and regenerate.
 
     identity = VestaIdentity.generate()
     data = {

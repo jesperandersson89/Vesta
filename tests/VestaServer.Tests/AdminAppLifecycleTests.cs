@@ -46,7 +46,7 @@ public class AdminAppLifecycleTests : IClassFixture<AdminAppLifecycleTests.Fixtu
   private IChannelAccessStore Channels => _fixture.Factory.Services.GetRequiredService<IChannelAccessStore>();
   private IEventStore Events => _fixture.Factory.Services.GetRequiredService<IEventStore>();
 
-  // ── Soft delete / restore ──────────────────────────────────────────────
+  // Soft delete / restore
 
   [Fact]
   public async Task DeleteApp_RegisteredApp_SoftDeletesAppAndCascadesToChannels()
@@ -151,7 +151,7 @@ public class AdminAppLifecycleTests : IClassFixture<AdminAppLifecycleTests.Fixtu
     Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
   }
 
-  // ── Export ─────────────────────────────────────────────────────────────
+  // Export
 
   [Fact]
   public async Task ExportApp_WithEvents_StreamsManifestThenEventsInSequenceOrder()
@@ -212,7 +212,7 @@ public class AdminAppLifecycleTests : IClassFixture<AdminAppLifecycleTests.Fixtu
     Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
   }
 
-  // ── Audit ──────────────────────────────────────────────────────────────
+  // Audit
 
   [Fact]
   public async Task Audit_AfterQuotaPatch_RecordsActionWithAdminKey()
@@ -243,7 +243,7 @@ public class AdminAppLifecycleTests : IClassFixture<AdminAppLifecycleTests.Fixtu
     Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
   }
 
-  // ── Alerts ─────────────────────────────────────────────────────────────
+  // Alerts
 
   [Fact]
   public async Task Alerts_RaisedAlert_ListedAndAcknowledgeable()
@@ -292,7 +292,7 @@ public class AdminAppLifecycleTests : IClassFixture<AdminAppLifecycleTests.Fixtu
     Assert.Empty(await alerts.ListAsync("alertdelapp", activeOnly: true));
   }
 
-  // ── Dashboard data ─────────────────────────────────────────────────────
+  // Dashboard data
 
   [Fact]
   public async Task GetApp_ReturnsDashboardFields()
@@ -377,7 +377,7 @@ public class AdminAppLifecycleTests : IClassFixture<AdminAppLifecycleTests.Fixtu
     Assert.Equal([80, 100], config.GetProperty("alertThresholdsPercent").EnumerateArray().Select(e => e.GetInt32()));
   }
 
-  // ── Pause / throttle ───────────────────────────────────────────────────
+  // Pause / throttle
 
   [Fact]
   public async Task PauseApp_RejectsPublishUntilResumed()
@@ -526,7 +526,7 @@ public class AdminAppLifecycleTests : IClassFixture<AdminAppLifecycleTests.Fixtu
     Assert.Contains("app.throttle", actions);
   }
 
-  // ── Forced disconnect on delete ────────────────────────────────────────
+  // Forced disconnect on delete
 
   [Fact]
   public async Task DeleteApp_ClosesConnectionsSubscribedToTheApp()
@@ -561,7 +561,7 @@ public class AdminAppLifecycleTests : IClassFixture<AdminAppLifecycleTests.Fixtu
     Assert.IsType<AckMessage>(await ReceiveAsync(bystander));
   }
 
-  // ── Helpers ────────────────────────────────────────────────────────────
+  // Helpers
 
   private static readonly JsonSerializerOptions WsJson = VestaJsonOptions.Default;
 

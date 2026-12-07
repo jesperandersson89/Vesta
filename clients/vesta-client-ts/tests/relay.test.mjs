@@ -1,5 +1,5 @@
 // Mirrors VestaCore.Tests.Relay.ManifestSignerTests + VestaClient.Tests.RelayResolutionTests /
-// RelayDirectoryTests. Run after `npm run build` — imports the compiled output from `dist/`.
+// RelayDirectoryTests. Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -29,13 +29,13 @@ function makeManifest(version = 1) {
     };
 }
 
-// ── manifest channel ──────────────────────────────────────────────────────────
+// manifest channel
 
 test("manifestChannelFor uses reserved relays channel", () => {
     assert.equal(manifestChannelFor("chess"), "chess/vesta/relays");
 });
 
-// ── sign / verify ─────────────────────────────────────────────────────────────
+// sign / verify
 
 test("signManifest populates owner key and signature", () => {
     const owner = VestaIdentity.generate();
@@ -73,7 +73,7 @@ test("verifyManifest rejects tampered version", () => {
     assert.equal(verifyManifest({ ...signed, version: 99 }, owner.publicKeyB64), false);
 });
 
-// ── resolver precedence ───────────────────────────────────────────────────────
+// resolver precedence
 
 test("resolveRelayCandidates orders override > manifest > defaults and dedups", () => {
     const result = resolveRelayCandidates(
@@ -88,7 +88,7 @@ test("resolveRelayCandidates orders override > manifest > defaults and dedups", 
     ]);
 });
 
-// ── RelayDirectory anti-rollback + resolution ─────────────────────────────────
+// RelayDirectory anti-rollback + resolution
 
 test("RelayDirectory accepts newer and rejects older/equal versions", () => {
     const owner = VestaIdentity.generate();

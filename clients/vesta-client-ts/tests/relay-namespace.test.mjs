@@ -1,6 +1,6 @@
 // Relay namespace tests: override parsing, channel remapping, register-on-connect and the
 // probationary adoption. Mirrors tests/VestaClient.Tests/RelayNamespaceTests.cs.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,7 +24,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 const NIL = "00000000-0000-0000-0000-000000000000";
 const CONFIG = { appId: "chess", ownerPublicKey: "unused", defaultRelays: ["wss://home.example/ws"] };
 
-// ── parseRelayOverride / remapChannel ────────────────────────────────────────
+// parseRelayOverride / remapChannel
 
 test("parseRelayOverride: reads the object form", () => {
     const parsed = parseRelayOverride('{"relay":"wss://a/ws","appId":"chess-2","registerApp":true}');
@@ -61,7 +61,7 @@ test("remapChannel: leaves protocol channels and identical or missing namespaces
     assert.equal(remapChannel("chess/room", "chess", null), "chess/room");
 });
 
-// ── Connection harness ───────────────────────────────────────────────────────
+// Connection harness
 
 class FakeSocket {
     constructor() {
@@ -119,7 +119,7 @@ function makeConnection(override, extra = {}) {
     return { conn, sockets, store, directory };
 }
 
-// ── Namespace remapping on the wire ──────────────────────────────────────────
+// Namespace remapping on the wire
 
 test("VestaConnection: an override namespace remaps HELLO, inbound events and PUBLISH (re-signed)", async () => {
     const identity = VestaIdentity.generate();
@@ -186,7 +186,7 @@ test("VestaConnection: the namespace only applies to the overridden relay", asyn
     conn.dispose();
 });
 
-// ── Register on connect ──────────────────────────────────────────────────────
+// Register on connect
 
 test("VestaConnection: registerApp greets with no channels, registers, then subscribes", async () => {
     const { conn, sockets } = makeConnection({ relay: "wss://alt.example/ws", appId: "chess-2", registerApp: true });
@@ -241,7 +241,7 @@ test("VestaConnection: a failed registration never subscribes and surfaces an er
     conn.dispose();
 });
 
-// ── Probationary adoption ────────────────────────────────────────────────────
+// Probationary adoption
 
 test("VestaConnection.adoptRelay: commits the override once the relay confirms the namespace", async () => {
     const { conn, sockets, store } = makeConnection(null);

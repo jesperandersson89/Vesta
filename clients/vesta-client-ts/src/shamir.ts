@@ -1,10 +1,10 @@
 /**
  * Shamir secret sharing over GF(256): split a secret into `n` shares so that any `k`
- * of them rebuild it and `k − 1` reveal nothing. Byte-compatible with the C# `Shamir`, `shamir.py` and the
+ * of them rebuild it and `k - 1` reveal nothing. Byte-compatible with the C# `Shamir`, `shamir.py` and the
  * Kotlin `Shamir`; vectors in `tests/shamir.test.mjs`.
  *
  * - Field GF(2^8) with the AES polynomial x^8 + x^4 + x^3 + x + 1 (0x11B).
- * - Each secret byte s gets its own polynomial f(x) = s + c1·x + … + c(k−1)·x^(k−1); share x (1..n) holds f(x).
+ * - Each secret byte s gets its own polynomial f(x) = s + c1*x + ... + c(k-1)*x^(k-1); share x (1..n) holds f(x).
  * - A share's byte form is `index || value`.
  *
  * `combineShares` cannot tell whether it got enough shares: fewer than `k` give a wrong secret, not an error.
@@ -38,8 +38,8 @@ export class ShamirShare {
 
 /**
  * Split `secret` into `shares` shares (indices 1..shares), any `threshold` of which rebuild it. `coefficients` is
- * random unless pinned (tests, vectors): `secret.length * (threshold − 1)` bytes, where secret byte i uses
- * `coefficients[i*(k−1) .. (i+1)*(k−1))` as c1..c(k−1).
+ * random unless pinned (tests, vectors): `secret.length * (threshold - 1)` bytes, where secret byte i uses
+ * `coefficients[i*(k-1) .. (i+1)*(k-1))` as c1..c(k-1).
  */
 export function splitSecret(secret: Uint8Array, shares: number, threshold: number, coefficients?: Uint8Array): ShamirShare[] {
     if (secret.length === 0) throw new Error("Secret must not be empty.");

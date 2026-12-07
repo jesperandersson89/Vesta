@@ -2,7 +2,7 @@
 // FederationClient owner-mismatch spoof rejection.
 // Mirrors tests/VestaCore.Tests/Relay/DescriptorSignerTests.cs and
 // tests/VestaClient.Tests/FederationClientTests.cs.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -34,7 +34,7 @@ function makeDescriptor(apps = [], issuedAt = new Date().toISOString()) {
     };
 }
 
-// ── sign / verify ──────────────────────────────────────────────────────────────
+// sign / verify
 
 test("signDescriptor + verifyDescriptor: valid self-signature verifies", () => {
     const relay = VestaIdentity.generate();
@@ -63,7 +63,7 @@ test("isDescriptorExpired: true once issuedAt + ttlSeconds has passed", () => {
     assert.equal(isDescriptorExpired(descriptor, new Date("2020-01-01T00:00:01Z")), false);
 });
 
-// ── FederationClient ───────────────────────────────────────────────────────────
+// FederationClient
 
 function fakeFetch(responses) {
     return async (url) => {
@@ -141,7 +141,7 @@ test("FederationClient discovery yields nothing when the fetch fails", async () 
     assert.deepEqual(discovered, []);
 });
 
-// ── toFederationBaseUrl ────────────────────────────────────────────────────────
+// toFederationBaseUrl
 
 test("FederationClient.toFederationBaseUrl maps ws/wss to http/https and strips path", () => {
     assert.equal(FederationClient.toFederationBaseUrl("ws://relay.example:8080/ws"), "http://relay.example:8080/");

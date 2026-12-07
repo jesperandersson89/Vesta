@@ -1,7 +1,7 @@
 namespace VestaServer.Data.Entities;
 
 /// <summary>
-/// EF Core entity for the "app_usage" table — durable per-app, per-calendar-month
+/// EF Core entity for the "app_usage" table: durable per-app, per-calendar-month
 /// message-count rollup backing <c>max_messages_per_month</c> enforcement.
 /// </summary>
 public sealed class AppUsageEntity

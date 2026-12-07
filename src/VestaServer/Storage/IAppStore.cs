@@ -8,7 +8,7 @@ namespace VestaServer.Storage;
 /// <param name="MaxPayloadBytes">Maximum size of <c>event.payload</c> + <c>event.metadata</c> at PUBLISH-time, in bytes.</param>
 /// <param name="PublishRatePerMinute">Maximum events any single client may PUBLISH to channels in this app per rolling minute.</param>
 /// <param name="MaxChannels">Maximum number of channels (rows in <c>channels</c>) the app may own. Checked at CREATE_CHANNEL.</param>
-/// <param name="MaxEventsPerChannel">Maximum events to retain per channel under the app — enforced by <see cref="AppQuotaPrunerService"/>.</param>
+/// <param name="MaxEventsPerChannel">Maximum events to retain per channel under the app, enforced by <see cref="AppQuotaPrunerService"/>.</param>
 /// <param name="RetentionDays">Events older than this (by <c>received_at</c>) are deleted by <see cref="AppQuotaPrunerService"/>.</param>
 /// <param name="TotalStorageBytes">Hard ceiling on summed <c>pg_column_size(payload)</c> across the app namespace. Checked at PUBLISH against an in-process cached rollup maintained by <see cref="IAppStorageAccountant"/>.</param>
 /// <param name="MaxMessagesPerMonth">Hard ceiling on events PUBLISHed to the app namespace within the current calendar-month usage period. Checked at PUBLISH against the durable rollup maintained by <see cref="IAppUsageAccountant"/>.</param>
@@ -33,7 +33,7 @@ public sealed record AppQuotas(
 /// <summary>
 /// A registered app namespace and its owner.
 /// </summary>
-/// <param name="Id">The app namespace — also the first slug segment of any channel ID owned by the app.</param>
+/// <param name="Id">The app namespace, also the first slug segment of any channel ID owned by the app.</param>
 /// <param name="OwnerClientId">The client that registered the app.</param>
 /// <param name="CreatedAt">When the app was registered.</param>
 /// <param name="Quotas">Per-app limits (see <see cref="AppQuotas"/>).</param>

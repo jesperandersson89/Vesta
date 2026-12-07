@@ -69,7 +69,7 @@ public class BaselineLimitsTests(WebApplicationFactory<Program> baseFactory) : I
         ErrorMessage error = Assert.IsType<ErrorMessage>(await ReceiveAsync(ws));
         Assert.Equal("CONNECTION_LIMITED", error.Code);
 
-        // Already subscribed: not a new subscription, so no error — a publish round-trip proves it.
+        // Already subscribed: not a new subscription, so no error; a publish round-trip proves it.
         await SendAsync(ws, new SubscribeMessage("subcap/a"));
         await SendAsync(ws, new PublishMessage("subcap/a", CreateEvent("subcap/a", "sub-client")));
         Assert.IsType<AckMessage>(await ReceiveAsync(ws));

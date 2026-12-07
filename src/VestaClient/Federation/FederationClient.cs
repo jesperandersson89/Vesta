@@ -8,7 +8,7 @@ namespace Vesta;
 /// the descriptor's signature has been verified (the relay really authored it) and the app's
 /// owner client id matched the app's compiled-in trust anchor, but the client still cannot prove
 /// the relay actually carries the app's data. The user adopts a discovered relay manually (via
-/// <see cref="VestaConnection.AdoptRelayAsync"/>); discovery never auto-fails-over here —
+/// <see cref="VestaConnection.AdoptRelayAsync"/>); discovery never auto-fails-over here;
 /// owner-signed manifest relays remain the only automatic tier.
 /// </summary>
 /// <param name="RelayPublicKey">The base64url Ed25519 public key the relay signs its descriptor with.</param>
@@ -29,19 +29,19 @@ public sealed record DiscoveredRelay(
 
 /// <summary>
 /// Pulls signed <see cref="ServerDescriptor"/> records from a relay's public <c>/federation/*</c>
-/// HTTP surface so a client whose relays are failing can discover <i>other</i> relays in the mesh —
+/// HTTP surface so a client whose relays are failing can discover <i>other</i> relays in the mesh,
 /// without any central hub. This is the read side of the gossip network: any single reachable
 /// relay can answer "who else hosts this app?" because relays anti-entropy-gossip each other's
 /// descriptors.
 ///
 /// Every descriptor is verified two ways before it is surfaced:
 /// <list type="number">
-///   <item>Signature — <see cref="DescriptorSigner.Verify"/> proves the relay key authored it.</item>
-///   <item>Ownership — each advertised <see cref="DiscoverableApp.OwnerClientId"/> is compared to the
+///   <item>Signature: <see cref="DescriptorSigner.Verify"/> proves the relay key authored it.</item>
+///   <item>Ownership: each advertised <see cref="DiscoverableApp.OwnerClientId"/> is compared to the
 ///   client id derived from the app's compiled-in <see cref="VestaAppConfig.OwnerPublicKey"/>; a
 ///   relay claiming to host the app under a different owner is dropped as a spoof.</item>
 /// </list>
-/// What this cannot prove is that the relay actually holds the app's events — so results are
+/// What this cannot prove is that the relay actually holds the app's events, so results are
 /// returned as unverified candidates for the user to adopt, never auto-trusted.
 /// </summary>
 public sealed class FederationClient
@@ -146,8 +146,8 @@ public sealed class FederationClient
     }
 
     /// <summary>
-    /// Derive the HTTP(S) federation base URL from a relay's WebSocket URL: <c>ws</c> → <c>http</c>,
-    /// <c>wss</c> → <c>https</c>, with any path/query stripped (the federation routes live at the
+    /// Derive the HTTP(S) federation base URL from a relay's WebSocket URL: <c>ws</c> becomes <c>http</c>,
+    /// <c>wss</c> becomes <c>https</c>, with any path/query stripped (the federation routes live at the
     /// host root). Returns false for URLs that are not absolute ws/wss/http/https.
     /// </summary>
     public static bool ToFederationBaseUrl(Uri relayUrl, out Uri? federationBaseUrl)
@@ -202,7 +202,7 @@ public sealed class FederationClient
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            // Request timed out — treat as no results rather than surfacing to the caller.
+            // Request timed out: treat as no results rather than surfacing to the caller.
             return [];
         }
         catch (JsonException)

@@ -1,5 +1,5 @@
 /**
- * Client-side classification of server `ErrorMessage` codes — the TypeScript mirror of the C#
+ * Client-side classification of server `ErrorMessage` codes, the TypeScript mirror of the C#
  * `VestaClient.VestaLimitNotice` / `VestaErrorCodes`. Centralizes "is this a limit the app should
  * hear about?" and "can the offending event ever succeed on retry, or should it be dead-lettered?"
  * so `VestaConnection` stays declarative.
@@ -15,7 +15,7 @@ export interface VestaLimitNotice {
     channelId?: string;
     /** The event the limit applied to, when the relay stamped it. */
     eventId?: string;
-    /** True when retrying later may succeed (e.g. `RATE_LIMITED` — the token bucket refills). */
+    /** True when retrying later may succeed (e.g. `RATE_LIMITED`, the token bucket refills). */
     isTransient: boolean;
 }
 
@@ -70,7 +70,7 @@ export function classifyErrorCode(code: string): ErrorClassification {
         case VestaErrorCodes.EncryptionRequired:
             return { isLimit: false, isTransient: false, isEventFatal: true };
 
-        // Unknown codes: be conservative — don't dead-letter, don't claim it's a limit.
+        // Unknown codes: be conservative: don't dead-letter, don't claim it's a limit.
         default:
             return { isLimit: false, isTransient: true, isEventFatal: false };
     }

@@ -1,16 +1,16 @@
 // Outbox + crash-recovery tests for the TypeScript client.
 // Mirrors the C# tests in tests/VestaClient.Tests/OfflineOutboxSyncTests.cs.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { InMemoryClientEventStore, VestaConnection } from "../dist/index.js";
 
-// ── Fake socket ──────────────────────────────────────────────────────────────
+// Fake socket
 // A minimal stand-in for a WebSocket that lets the test drive both sides of
-// the conversation. `sent` records messages from client → server; `inject`
-// pushes a message from server → client.
+// the conversation. `sent` records messages from client to server; `inject`
+// pushes a message from server to client.
 
 class FakeSocket {
     constructor() {
@@ -76,7 +76,7 @@ function makeConnection(store, opts = {}) {
     return { conn, sockets };
 }
 
-// ── InMemoryClientEventStore ─────────────────────────────────────────────────
+// InMemoryClientEventStore
 
 test("InMemoryClientEventStore: outbox returns pending + sent", async () => {
     const store = new InMemoryClientEventStore();
@@ -122,13 +122,13 @@ test("InMemoryClientEventStore: storeEvent dedups on (channelId, sequence)", asy
     assert.equal(events.length, 1);
 });
 
-// ── Connection + outbox integration ──────────────────────────────────────────
+// Connection + outbox integration
 
 test("publish while disconnected enqueues to outbox", async () => {
     const store = new InMemoryClientEventStore();
     const { conn } = makeConnection(store);
 
-    // Never call connect() — connection is offline.
+    // Never call connect(), so the connection stays offline.
     const e = makeEvent("test/outbox", "id-offline");
     conn.publish(e);
 
@@ -168,7 +168,7 @@ test("outbox flushes on WELCOME and clears on ACK", async () => {
     // HELLO is sent on open.
     assert.equal(socket.sent[0].type, "HELLO");
 
-    // Inject WELCOME — connection should flush both outbox entries.
+    // Inject WELCOME; the connection should flush both outbox entries.
     socket.inject({
         type: "WELCOME",
         serverId: "test-server",
@@ -188,7 +188,7 @@ test("outbox flushes on WELCOME and clears on ACK", async () => {
     assert.equal(pendingAfterFlush.length, 2);
     assert.ok(pendingAfterFlush.every((e) => e.status === "sent"));
 
-    // ACK both events — outbox should drain.
+    // ACK both events; the outbox should drain.
     socket.inject({
         type: "ACK",
         channelId: "test/outbox",

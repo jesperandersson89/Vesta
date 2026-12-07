@@ -6,7 +6,7 @@
   The three SDKs are released together under one version, committed in each
   ecosystem's manifest (Directory.Build.props VersionPrefix, package.json version,
   vesta_client/__init__.py __version__). This script is the single source of truth
-  for "do the manifests agree" — run it before tagging a release and as the first
+  for "do the manifests agree". Run it before tagging a release and as the first
   step of the release workflow so a drifted manifest fails fast instead of
   publishing mismatched packages.
 .PARAMETER Tag

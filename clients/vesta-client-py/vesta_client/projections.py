@@ -1,5 +1,5 @@
 """
-SDK conflict-resolution primitives — Python port.
+SDK conflict-resolution primitives (Python port).
 
 Mirrors ``VestaCore.Projections`` from the C# SDK so a Python client and a
 C# client see the same state for the same event stream. See
@@ -106,7 +106,7 @@ class EventReducer(ABC, Generic[TState]):
             self._last_sequence = snapshot.last_sequence
 
     def _restore_state(self, state_json: str) -> None:
-        """Hook for :meth:`restore` — implementations replace internal state from the JSON
+        """Hook for :meth:`restore`; implementations replace internal state from the JSON
         produced by their own :meth:`snapshot`. Called under the reducer's lock."""
         raise SnapshotNotSupportedError(type(self).__name__)
 
@@ -260,7 +260,7 @@ class LwwMap(EventReducer["dict[K, V]"], Generic[K, V]):
             return
         existing = self._entries.get(update.key)
         if existing is not None and event.timestamp <= existing.timestamp:
-            return  # stale — keep existing
+            return  # stale, keep existing
         if update.kind == "remove":
             self._entries[update.key] = _Entry(value=None, timestamp=event.timestamp, tombstoned=True)
         else:

@@ -7,7 +7,7 @@
 // Only relay operators need this; app developers never do.
 //
 // Encoding matches VestaIdentity exactly (base64url of the 32-byte seed / public key),
-// so the relay accepts the public key verbatim. Nothing is written to disk — copy the
+// so the relay accepts the public key verbatim. Nothing is written to disk, so copy the
 // values straight into your secret store.
 //
 // Run from the repo root (needs the .NET 10 SDK):
@@ -23,7 +23,7 @@ string publicKey = Base64Url.Encode(identity.PublicKey);
 string privateKey = Base64Url.Encode(identity.ExportPrivateKey());
 
 Console.WriteLine();
-Console.WriteLine("Relay operator keypair (Ed25519) — store these in your secret stores:");
+Console.WriteLine("Relay operator keypair (Ed25519): store these in your secret stores:");
 Console.WriteLine();
 Console.WriteLine($"  clientId (informational): {identity.ClientId}");
 Console.WriteLine();

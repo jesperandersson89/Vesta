@@ -41,7 +41,7 @@ public static class AppAlertEvaluator
 {
   /// <summary>
   /// Returns one crossing per (metric, threshold) where <c>observed / limit</c> is at or above the threshold.
-  /// Metrics whose quota is unset (or ≤ 0) or whose observation is <c>null</c> (unmeasured) are skipped.
+  /// Metrics whose quota is unset (or &lt;= 0) or whose observation is <c>null</c> (unmeasured) are skipped.
   /// </summary>
   public static IReadOnlyList<AppAlertCrossing> Evaluate(
       AppQuotas quotas,

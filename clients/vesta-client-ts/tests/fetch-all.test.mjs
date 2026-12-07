@@ -1,6 +1,6 @@
 // fetchAll: auto-paging FETCH, against a fake relay that clamps page size like Protocol:MaxFetchLimit.
 // Mirrors tests/VestaClient.Tests/FetchAllTests.cs and clients/vesta-client-py/tests/test_fetch_all.py.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

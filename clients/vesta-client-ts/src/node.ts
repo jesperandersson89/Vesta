@@ -1,8 +1,8 @@
 /**
- * Node.js-only persistent stores — file-backed implementations of `ClientEventStore`,
+ * Node.js-only persistent stores: file-backed implementations of `ClientEventStore`,
  * `ProjectionStore`, `RelayOverrideStore`, and `ManifestStore`.
  *
- * Import from `vesta-client/node`, NOT the package root — this module statically imports
+ * Import from `vesta-client/node`, NOT the package root, since this module statically imports
  * Node built-ins (`node:fs`, `node:os`, `node:path`) and will fail to bundle for the browser.
  * Browser apps should use the `LocalStorage*` stores from the package root instead.
  */
@@ -60,9 +60,9 @@ export function defaultVestaDir(): string {
     return join(homedir(), ".vesta");
 }
 
-// ─── Relay stores ────────────────────────────────────────────────────────────
+// Relay stores
 
-/** A JSON-file-backed relay override store — the Node.js counterpart to `LocalStorageRelayOverrideStore`. */
+/** A JSON-file-backed relay override store, the Node.js counterpart to `LocalStorageRelayOverrideStore`. */
 export class FileRelayOverrideStore implements RelayOverrideStore {
     constructor(private readonly path: string) {}
 
@@ -83,7 +83,7 @@ export class FileRelayOverrideStore implements RelayOverrideStore {
     }
 }
 
-/** A JSON-file-backed manifest cache — the Node.js counterpart to `LocalStorageManifestStore`. */
+/** A JSON-file-backed manifest cache, the Node.js counterpart to `LocalStorageManifestStore`. */
 export class FileManifestStore implements ManifestStore {
     constructor(private readonly path: string) {}
 
@@ -96,7 +96,7 @@ export class FileManifestStore implements ManifestStore {
     }
 }
 
-/** A JSON-file-backed peer cache — the Node.js counterpart to `LocalStoragePeerCacheStore`. */
+/** A JSON-file-backed peer cache, the Node.js counterpart to `LocalStoragePeerCacheStore`. */
 export class FilePeerCacheStore implements PeerCacheStore {
     constructor(private readonly path: string) {}
 
@@ -138,7 +138,7 @@ setDefaultRelayDirectoryFactory((config: VestaAppConfig) => {
     );
 });
 
-// ─── Projection store ────────────────────────────────────────────────────────
+// Projection store
 
 interface ProjectionFile {
     snapshots: Record<string, ProjectionSnapshot>;
@@ -173,7 +173,7 @@ export class FileProjectionStore implements ProjectionStore {
     }
 }
 
-// ─── Client event store ──────────────────────────────────────────────────────
+// Channel key store
 
 /** A single-JSON-file-backed `ChannelKeyStore` for Node.js apps (one record per channel). */
 export class FileChannelKeyStore implements ChannelKeyStore {
@@ -220,7 +220,7 @@ export class FileChannelKeyStore implements ChannelKeyStore {
     }
 }
 
-// ─── Client event store ──────────────────────────────────────────────────────
+// Client event store
 
 interface ClientEventStoreFile {
     events: Record<string, SequencedEvent[]>;
@@ -229,7 +229,7 @@ interface ClientEventStoreFile {
 }
 
 /**
- * A single-JSON-file-backed `ClientEventStore` for Node.js CLI apps — durable across restarts,
+ * A single-JSON-file-backed `ClientEventStore` for Node.js CLI apps, durable across restarts,
  * unlike `InMemoryClientEventStore`. Not designed for high write volume (rewrites the whole file
  * on every mutation); fine for demo-scale examples.
  */

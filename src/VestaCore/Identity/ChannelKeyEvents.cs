@@ -17,9 +17,9 @@ public sealed record ChannelKeyGrant(string AdminClientId, string RecipientClien
 /// Both are ordinary signed events with <c>vesta.*</c> types, so the relay lets them through the
 /// envelope check and they ride the normal catch-up.
 /// <list type="bullet">
-/// <item><c>vesta.channel-key-request</c> — payload <c>{ publicKey, x25519PublicKey }</c> (both base64url).
+/// <item><c>vesta.channel-key-request</c>: payload <c>{ publicKey, x25519PublicKey }</c> (both base64url).
 /// Self-authenticating: the Ed25519 key must derive the author's <c>clientId</c> and the signature must verify.</item>
-/// <item><c>vesta.channel-key</c> — payload <c>{ recipient, keys: [{ epoch, epk, n, ct }] }</c>. Accepted only
+/// <item><c>vesta.channel-key</c>: payload <c>{ recipient, keys: [{ epoch, epk, n, ct }] }</c>. Accepted only
 /// when signed by one of the admin keys the app trusts.</item>
 /// </list>
 /// </summary>

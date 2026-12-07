@@ -4,8 +4,6 @@ using System.Text.Json;
 using TodoList.CLI;
 using Vesta;
 
-// ─── Configuration ───────────────────────────────────────────────────────────
-
 // Flags: [--user <username>] [--password <password>] [--register] [serverUrl]
 string? username = null;
 string? password = null;
@@ -27,11 +25,10 @@ for (int i = 0; i < args.Length; i++)
 string serverUrl = Environment.GetEnvironmentVariable("VESTA_RELAY_URL")
     ?? (positional.Count > 0 ? positional[0] : "ws://localhost:5150/ws");
 
-// ─── Login Screen ───────────────────────────────────────────────────────────
 Console.WriteLine();
 Console.ForegroundColor = ConsoleColor.Cyan;
 Console.WriteLine("  ╭───────────────────────────────────────────────╮");
-Console.WriteLine("  │         Vesta Todo List  —  Sign In            │");
+Console.WriteLine("  │         Vesta Todo List  -  Sign In            │");
 Console.WriteLine("  ╰───────────────────────────────────────────────╯");
 Console.ResetColor();
 Console.WriteLine("  Any device that logs in with the same credentials");
@@ -79,7 +76,6 @@ string channelSuffix = DeriveChannelSuffix(username, password);
 string channel = $"{appId}/{channelSuffix}";
 string listName = $"{username}'s list";
 
-// ─── Identity & Storage ──────────────────────────────────────────────────────
 string vestaDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".vesta");
 Directory.CreateDirectory(vestaDir);
 
@@ -100,7 +96,7 @@ VestaAppConfig appConfig = new(appId, ownerKey, serverUrl);
 
 using SqliteClientEventStore localStore = new($"Data Source={dbPath}");
 
-// ─── Rebuild State from Local Cache ─────────────────────────────────────────
+// Rebuild state from the local cache
 TodoListState state = new();
 
 long lastSeq = await localStore.GetLatestSequenceAsync(channel);
@@ -110,7 +106,6 @@ if (lastSeq > 0)
     state.Apply(cached);
 }
 
-// ─── Connection ──────────────────────────────────────────────────────────────
 bool isConnected = false;
 object displayLock = new();
 
@@ -162,7 +157,7 @@ connection.OnDisconnected += (string reason) =>
 {
     isConnected = false;
     Console.ForegroundColor = ConsoleColor.Yellow;
-    Console.WriteLine($"\n  [OFFLINE] {reason} — changes will sync when reconnected");
+    Console.WriteLine($"\n  [OFFLINE] {reason}; changes will sync when reconnected");
     Console.ResetColor();
     PrintPrompt();
 };
@@ -171,7 +166,7 @@ connection.OnReconnected += () =>
 {
     isConnected = true;
     Console.ForegroundColor = ConsoleColor.Green;
-    Console.WriteLine("\n  [ONLINE] Reconnected — syncing...");
+    Console.WriteLine("\n  [ONLINE] Reconnected, syncing...");
     Console.ResetColor();
     PrintPrompt();
 };
@@ -179,13 +174,12 @@ connection.OnReconnected += () =>
 connection.OnLimited += (VestaLimitNotice notice) =>
 {
     Console.ForegroundColor = ConsoleColor.Red;
-    string kind = notice.IsTransient ? "transient — will retry" : "permanent — not retried";
+    string kind = notice.IsTransient ? "transient, will retry" : "permanent, not retried";
     Console.WriteLine($"\n  [LIMITED] {notice.Code}: {notice.Message} ({kind})");
     Console.ResetColor();
     PrintPrompt();
 };
 
-// ─── Connect ─────────────────────────────────────────────────────────────────
 try
 {
     await connection.ConnectAsync(channels: [channel]);
@@ -194,7 +188,7 @@ try
     {
         await connection.RegisterAppAsync(appId);
         Console.ForegroundColor = ConsoleColor.DarkCyan;
-        Console.WriteLine($"  Requested registration of app '{appId}' — watch for ACK/ERROR above.");
+        Console.WriteLine($"  Requested registration of app '{appId}'; watch for ACK/ERROR above.");
         Console.ResetColor();
     }
 }
@@ -203,19 +197,18 @@ catch (RelaysExhaustedException ex)
     // The SDK opens its own relay picker (a local web page) when no relay is reachable.
     Console.ForegroundColor = ConsoleColor.Yellow;
     Console.WriteLine($"Could not connect to any relay ({ex.Info.Attempts.Count} tried).");
-    Console.WriteLine("Running in offline mode — changes will sync when server is available.");
+    Console.WriteLine("Running in offline mode; changes will sync when server is available.");
     Console.ResetColor();
 }
 catch (Exception ex)
 {
     Console.ForegroundColor = ConsoleColor.Yellow;
     Console.WriteLine($"Could not connect: {ex.Message}");
-    Console.WriteLine("Running in offline mode — changes will sync when server is available.");
+    Console.WriteLine("Running in offline mode; changes will sync when server is available.");
     Console.ResetColor();
 }
 
 
-// ─── Banner ──────────────────────────────────────────────────────────────────
 Console.WriteLine();
 Console.WriteLine("┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓");
 Console.WriteLine("┃        Vesta Todo List                  ┃");
@@ -227,7 +220,6 @@ Console.WriteLine();
 PrintHelp();
 PrintTodos();
 
-// ─── Command Loop ────────────────────────────────────────────────────────────
 while (true)
 {
     PrintPrompt();
@@ -296,8 +288,6 @@ while (true)
             break;
     }
 }
-
-// ─── Commands ────────────────────────────────────────────────────────────────
 
 async Task AddItemAsync(string title)
 {
@@ -408,7 +398,7 @@ async Task RenameItemAsync(string args)
     await connection.PublishAsync(evt);
 
     Console.ForegroundColor = ConsoleColor.Green;
-    Console.WriteLine($"  ✓ Renamed #{idx}: \"{item.Title}\" → \"{newTitle}\"");
+    Console.WriteLine($"  ✓ Renamed #{idx}: \"{item.Title}\" -> \"{newTitle}\"");
     Console.ResetColor();
 }
 
@@ -447,7 +437,7 @@ async Task RemoveItemAsync(int index)
     Console.ResetColor();
 }
 
-// ─── Device pairing (cross-device identity) ─────────────────────────────────
+// Device pairing (cross-device identity)
 // This is a SEPARATE mechanism from the username/password channel derivation above: the
 // todo list itself already syncs across devices that share credentials. Device-group pairing
 // instead proves that two distinct Ed25519 identities (two different local keypairs, e.g. one
@@ -470,7 +460,7 @@ async Task PairAsync()
         groupId = await connection.CreateDeviceGroupAsync(deviceName: Environment.MachineName);
         SaveGroupId(groupId);
         Console.ForegroundColor = ConsoleColor.Green;
-        Console.WriteLine($"  Created device group '{groupId}' — this device is the founder.");
+        Console.WriteLine($"  Created device group '{groupId}'; this device is the founder.");
         Console.ResetColor();
     }
 
@@ -525,7 +515,7 @@ async Task LinkAsync(string targetPublicKeyBase64Url)
     catch (FormatException)
     {
         Console.ForegroundColor = ConsoleColor.Red;
-        Console.WriteLine("  Invalid public key — expected the base64url string printed by /join.");
+        Console.WriteLine("  Invalid public key; expected the base64url string printed by /join.");
         Console.ResetColor();
         return;
     }
@@ -549,7 +539,7 @@ async Task ShowDevicesAsync()
 
     DeviceGroup group = await connection.GetDeviceGroupMembersAsync(groupId);
     Console.ForegroundColor = ConsoleColor.DarkCyan;
-    Console.WriteLine($"  Device group '{groupId}' — {group.Count} trusted member(s):");
+    Console.WriteLine($"  Device group '{groupId}': {group.Count} trusted member(s):");
     foreach ((string memberClientId, string memberPublicKey) in group.Members)
     {
         string marker = memberClientId == clientId ? " (this device)" : "";
@@ -557,8 +547,6 @@ async Task ShowDevicesAsync()
     }
     Console.ResetColor();
 }
-
-// ─── Credential & Display Helpers ────────────────────────────────────────────
 
 /// <summary>
 /// Derives a stable 16-character hex channel suffix from username + password
@@ -607,7 +595,7 @@ void PrintTodos()
     if (items.Count == 0)
     {
         Console.ForegroundColor = ConsoleColor.DarkGray;
-        Console.WriteLine("  (no items — use 'add <title>' to create one)");
+        Console.WriteLine("  (no items; use 'add <title>' to create one)");
         Console.ResetColor();
         return;
     }

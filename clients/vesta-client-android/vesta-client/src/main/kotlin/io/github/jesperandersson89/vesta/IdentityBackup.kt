@@ -4,7 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Password-encrypted identity export (Argon2id → AES-256-GCM, the client id as AAD). Blobs are byte-for-byte
+ * Password-encrypted identity export (Argon2id, then AES-256-GCM with the client id as AAD). Blobs are byte-for-byte
  * interchangeable with the C#, TypeScript and Python SDKs. Argon2id is memory-hard, so the public functions are
  * `suspend` and derive on [Dispatchers.Default]; failures are [IdentityBackupException].
  */

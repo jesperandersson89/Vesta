@@ -1,5 +1,5 @@
 // Mirrors VestaCore.Tests.Identity.DeviceGroupProjectionTests / tests/test_device_groups.py.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +16,7 @@ import {
     isProtocolChannel,
 } from "../dist/index.js";
 
-// ── generateGroupId / channel helpers ────────────────────────────────────────
+// generateGroupId / channel helpers
 
 test("generateGroupId returns 32 lowercase hex chars", () => {
     const gid = generateGroupId();
@@ -30,7 +30,7 @@ test("deviceGroupChannel uses reserved prefix", () => {
     assert.ok(isProtocolChannel(ch));
 });
 
-// ── DeviceGroupProjection trust rules ────────────────────────────────────────
+// DeviceGroupProjection trust rules
 
 test("founder announce becomes trusted member", () => {
     const founder = VestaIdentity.generate();
@@ -102,7 +102,7 @@ test("unlink removes target", () => {
     assert.equal(projection.isMember(deviceB.clientId), false);
 });
 
-// ── PairingPayload round-trip ────────────────────────────────────────────────
+// PairingPayload round-trip
 
 test("PairingPayload round-trips through base64", () => {
     const identity = VestaIdentity.generate();

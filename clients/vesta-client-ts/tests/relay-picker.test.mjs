@@ -1,6 +1,6 @@
 // Built-in relay picker tests: the rendered page and the loopback web server.
 // Mirrors tests/VestaClient.Tests/WebRelayPickerTests.cs.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -32,7 +32,7 @@ function snapshot(overrides = {}) {
     };
 }
 
-// ── renderRelayPickerPage ────────────────────────────────────────────────────
+// renderRelayPickerPage
 
 test("renderRelayPickerPage: escapes relay URLs, reasons and namespace", () => {
     const html = renderRelayPickerPage(
@@ -115,7 +115,7 @@ test("renderRelayPickerPage: connected page offers to switch back when an overri
     assert.ok(html.includes("/tok/clear"));
 });
 
-// ── NodeWebRelayPicker (loopback server) ─────────────────────────────────────
+// NodeWebRelayPicker (loopback server)
 
 class FakeHost extends EventEmitter {
     constructor() {

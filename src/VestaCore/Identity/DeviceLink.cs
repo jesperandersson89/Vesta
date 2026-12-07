@@ -7,7 +7,7 @@ namespace Vesta;
 /// <para>
 /// A link event is a signed statement from one device in a group asserting
 /// that another public key also belongs to the same group. An unlink event
-/// is the inverse — a signed statement that a public key should no longer
+/// is the inverse: a signed statement that a public key should no longer
 /// be considered a member.
 /// </para>
 /// <para>
@@ -28,7 +28,7 @@ public sealed record DeviceLink(
 /// The payload shape carried by <c>vesta.identity.announce</c> events.
 ///
 /// <para>
-/// A device publishes an announce event when it joins a group — either as
+/// A device publishes an announce event when it joins a group, either as
 /// the founder of a new group (self-trusted bootstrap) or after receiving
 /// a link event vouching for it from an existing member.
 /// </para>

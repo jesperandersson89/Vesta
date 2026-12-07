@@ -150,7 +150,7 @@ public class RequireAppRegistrationTests : IClassFixture<WebApplicationFactory<P
   {
     using WebSocket ws = await ConnectAsync();
 
-    // HELLO referencing a channel under an unregistered app — server should send an
+    // HELLO referencing a channel under an unregistered app; server should send an
     // UNKNOWN_APP error frame and still WELCOME the connection with that channel rejected.
     await SendAsync(ws, new HelloMessage("client-8", ["nope/chat"], new Dictionary<string, long>()));
 

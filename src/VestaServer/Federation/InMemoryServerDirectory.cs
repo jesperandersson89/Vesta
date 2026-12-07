@@ -4,7 +4,7 @@ using Vesta;
 namespace VestaServer.Federation;
 
 /// <summary>
-/// Holds this relay's view of the discovery mesh — the set of signed
+/// Holds this relay's view of the discovery mesh: the set of signed
 /// <see cref="ServerDescriptor"/> records learned from peers via gossip. Descriptors are keyed by
 /// <see cref="ServerDescriptor.RelayPublicKey"/>; a newer <see cref="ServerDescriptor.IssuedAt"/>
 /// supersedes an older one for the same key. Expired descriptors are evicted on read/merge.
@@ -26,7 +26,7 @@ public interface IServerDirectory
 
 /// <summary>
 /// In-memory <see cref="IServerDirectory"/> with last-write-wins by issuance time, TTL eviction,
-/// and a <see cref="DiscoveryOptions.MaxPeers"/> cap. Sufficient for v1 — the directory is soft
+/// and a <see cref="DiscoveryOptions.MaxPeers"/> cap. Sufficient for v1: the directory is soft
 /// state that the gossip service continuously refreshes, so it need not survive restarts.
 /// </summary>
 public sealed class InMemoryServerDirectory(TimeProvider timeProvider, int maxPeers) : IServerDirectory

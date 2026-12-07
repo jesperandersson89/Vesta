@@ -25,8 +25,8 @@ public sealed class AppQuotaPrunerOptions
 /// <summary>
 /// Periodically deletes events that exceed per-app quotas:
 /// <list type="bullet">
-///   <item><c>retention_days</c> — deletes events from any channel in the app namespace whose <c>received_at</c> is older than the cutoff.</item>
-///   <item><c>max_events_per_channel</c> — for each channel under the app, keeps only the most recent N events (by <c>sequence</c>).</item>
+///   <item><c>retention_days</c>: deletes events from any channel in the app namespace whose <c>received_at</c> is older than the cutoff.</item>
+///   <item><c>max_events_per_channel</c>: for each channel under the app, keeps only the most recent N events (by <c>sequence</c>).</item>
 /// </list>
 /// Apps with neither quota set are skipped. PostgreSQL-only; in-memory mode does not prune.
 /// </summary>

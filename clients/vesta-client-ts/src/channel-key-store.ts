@@ -13,7 +13,7 @@ export interface ChannelKeyStore {
     loadKeys(channelId: string): Promise<ChannelKey[]>;
     /** Save (or overwrite) one epoch key. */
     saveKey(channelId: string, key: ChannelKey): Promise<void>;
-    /** Members the admin has seen on the channel: client id → X25519 public key. */
+    /** Members the admin has seen on the channel: client id -> X25519 public key. */
     loadMembers(channelId: string): Promise<Map<string, Uint8Array>>;
     /** Remember (or update) a member's X25519 public key. */
     saveMember(channelId: string, clientId: string, x25519PublicKey: Uint8Array): Promise<void>;
@@ -23,8 +23,8 @@ export interface ChannelKeyStore {
 
 /** Serialised form shared by the persistent stores. */
 export interface ChannelKeyStoreRecord {
-    keys: Record<string, string>; // epoch → base64url key
-    members: Record<string, string>; // clientId → base64url X25519 public key
+    keys: Record<string, string>; // epoch -> base64url key
+    members: Record<string, string>; // clientId -> base64url X25519 public key
 }
 
 export function encodeRecord(keys: Map<number, Uint8Array>, members: Map<string, Uint8Array>): ChannelKeyStoreRecord {

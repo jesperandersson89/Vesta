@@ -2,7 +2,7 @@ name: Release relay image
 
 # Publishes ghcr.io/<owner>/vesta-server for RELAY OPERATORS. Versioned independently of the
 # SDK packages (release.yml / vX.Y.Z): this workflow runs on server-vX.Y.Z tags only.
-# Nothing here deploys anything — operators (e.g. Atrium) pull and pin the tag themselves.
+# Nothing here deploys anything; operators (e.g. Atrium) pull and pin the tag themselves.
 
 on:
   push:

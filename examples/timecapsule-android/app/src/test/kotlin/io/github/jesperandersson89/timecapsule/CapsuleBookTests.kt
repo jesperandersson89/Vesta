@@ -46,7 +46,7 @@ class CapsuleBookTests {
         )
     }
 
-    /** A relay in memory: channel → sequenced events, each received one second after the previous one. */
+    /** A relay in memory: channel -> sequenced events, each received one second after the previous one. */
     private class Log {
         private val channels: MutableMap<String, MutableList<SequencedEvent>> = HashMap()
         private var sequence = 0L

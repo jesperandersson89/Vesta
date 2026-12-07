@@ -10,7 +10,7 @@ namespace Vesta;
 /// <summary>
 /// A member's X25519 key agreement pair, derived deterministically from the Ed25519 seed so that an
 /// identity needs no second secret to store: <c>HKDF-SHA256(ikm = seed, salt = "", info = "vesta-x25519-v1")</c>.
-/// Derived rather than converted because Ed25519→X25519 conversion is not available in every SDK's library.
+/// Derived rather than converted because Ed25519-to-X25519 conversion is not available in every SDK's library.
 /// </summary>
 public sealed class ChannelKeyPair : IDisposable
 {
@@ -132,8 +132,8 @@ public sealed record SealedChannelKey(int Epoch, string Epk, string N, string Ct
 /// <list type="bullet">
 /// <item><b>Payload:</b> AES-256-GCM over the RFC 8785 canonical JSON of the app payload, 96-bit nonce,
 /// AAD <c>"vesta-enc-v1\n{channelId}\n{eventId}\n{eventType}"</c>, carried as the <see cref="EncryptedPayload"/> envelope.</item>
-/// <item><b>Key sealing:</b> ephemeral X25519 × recipient X25519 → HKDF-SHA256(salt = epk ‖ recipientPub,
-/// info = "vesta-channel-key-seal-v1") → AES-256-GCM over the 32-byte channel key, AAD
+/// <item><b>Key sealing:</b> X25519 between an ephemeral key and the recipient key, then HKDF-SHA256(salt = epk || recipientPub,
+/// info = "vesta-channel-key-seal-v1"), then AES-256-GCM over the 32-byte channel key, AAD
 /// <c>"vesta-channel-key-v1\n{channelId}\n{epoch}\n{recipientClientId}"</c>.</item>
 /// </list>
 /// Signing is unchanged: the Ed25519 signature covers the envelope, so authorship stays verifiable.

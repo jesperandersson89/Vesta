@@ -1,5 +1,5 @@
 // Identity backup, recovery phrase and relay-stored backup. Mirrors tests/VestaCore.Tests/IdentityBackupTests.cs
-// and shares its vectors. Run after `npm run build` — imports the compiled output from `dist/`.
+// and shares its vectors. Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -17,7 +17,7 @@ import {
 const FAST = { memoryKiB: 256, iterations: 1 };
 const repeat = (word, count) => Array(count).fill(word).join(" ");
 
-// ── Recovery phrase ─────────────────────────────────────────────────────────
+// Recovery phrase
 
 test("recovery phrase: matches the BIP-39 vectors", () => {
     assert.equal(recoveryPhraseFromSeed(new Uint8Array(32)), repeat("abandon", 23) + " art");
@@ -36,7 +36,7 @@ test("recovery phrase: round-trips, ignores case and whitespace, rejects bad inp
     assert.throws(() => seedFromRecoveryPhrase(repeat("abandon", 24)), RecoveryPhraseError);
 });
 
-// ── Encrypted export ────────────────────────────────────────────────────────
+// Encrypted export
 
 test("exportEncrypted: round-trips and fails on a wrong password or a tampered blob", async () => {
     const identity = VestaIdentity.generate();
@@ -74,7 +74,7 @@ test("importEncrypted: opens a blob made by the Python SDK (cross-language vecto
     assert.deepEqual(restored.privateKey, new Uint8Array(32));
 });
 
-// ── Relay-stored backup ─────────────────────────────────────────────────────
+// Relay-stored backup
 
 test("RelayBackup.derive: channel matches the cross-language vector and depends on every input", async () => {
     const channel = (await RelayBackup.derive("game", "alice", "pw", FAST)).channelId;

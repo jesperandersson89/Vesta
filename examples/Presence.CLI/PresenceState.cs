@@ -3,7 +3,7 @@ using Vesta;
 
 namespace Presence.CLI;
 
-// ─── Event Schema ────────────────────────────────────────────────────────────
+// Event schema
 //
 // Channel: "presence/{app-name}"
 //
@@ -12,11 +12,9 @@ namespace Presence.CLI;
 //   app.presence.bye        payload: { username }
 //
 // Conflict resolution: LWW per clientId via LwwMap.
-//   - heartbeat → Set(clientId, snapshot)
-//   - bye       → Remove(clientId)  (user disappears from the list)
-//   - "online"  → derived view: now - lastSeen <= ttlSeconds.
-//
-// ─────────────────────────────────────────────────────────────────────────────
+//   - heartbeat -> Set(clientId, snapshot)
+//   - bye       -> Remove(clientId)  (user disappears from the list)
+//   - "online"  -> derived view: now - lastSeen <= ttlSeconds.
 
 /// <summary>Presence info for a single user, computed on demand from the LWW map.</summary>
 public sealed record PresenceEntry(
@@ -98,8 +96,6 @@ public sealed class PresenceState
             return false;
         }
     }
-
-    // ── Projection ───────────────────────────────────────────────────────────
 
     private sealed record Heartbeat(string Username, DateTimeOffset LastSeen, int TtlSeconds);
 

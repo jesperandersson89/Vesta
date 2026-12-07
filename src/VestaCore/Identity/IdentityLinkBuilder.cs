@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace Vesta;
 
 /// <summary>
-/// Constructs the three identity-channel event types — <c>announce</c>,
-/// <c>link</c>, and <c>unlink</c> — as signed <see cref="VestaEvent"/>s
+/// Constructs the three identity-channel event types (<c>announce</c>,
+/// <c>link</c>, and <c>unlink</c>) as signed <see cref="VestaEvent"/>s
 /// ready to publish to <c>vesta/identity/{groupId}</c>.
 ///
 /// <para>
@@ -158,7 +158,7 @@ public static class IdentityLinkBuilder
         if (string.IsNullOrEmpty(groupId))
             throw new ArgumentException("Group ID must not be empty.", nameof(groupId));
 
-        // Must be safe to embed in a channel ID — see Channels.ChannelId for the full charset.
+        // Must be safe to embed in a channel ID, see Channels.ChannelId for the full charset.
         foreach (char c in groupId)
         {
             bool isAllowed = (c >= 'a' && c <= 'z')

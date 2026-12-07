@@ -7,7 +7,7 @@ using Vesta;
 namespace VestaClient.Tests;
 
 /// <summary>
-/// End-to-end tests proving the full Client → Server → Client event flow.
+/// End-to-end tests proving the full client-to-server-to-client event flow.
 /// Uses VestaTestClient against a real server via WebApplicationFactory.
 /// </summary>
 public class EndToEndRoundTripTests : IClassFixture<WebApplicationFactory<Program>>

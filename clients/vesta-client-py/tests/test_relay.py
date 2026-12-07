@@ -1,4 +1,4 @@
-"""Tests for vesta_client.relay — mirrors VestaCore.Tests.Relay.ManifestSignerTests,
+"""Tests for vesta_client.relay, mirroring VestaCore.Tests.Relay.ManifestSignerTests,
 VestaClient.Tests.RelayResolutionTests, and RelayDirectoryTests."""
 
 from __future__ import annotations

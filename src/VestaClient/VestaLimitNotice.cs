@@ -4,7 +4,7 @@ namespace Vesta;
 /// <summary>
 /// A structured "your app is being limited" signal raised by <see cref="VestaConnection.OnLimited"/>.
 /// Unlike the raw <see cref="ErrorMessage"/> surfaced through <c>OnError</c>, this is the client's
-/// semantic interpretation of a relay limit — quota, publish-rate, or app-registration refusal — so
+/// semantic interpretation of a relay limit (quota, publish-rate, or app-registration refusal), so
 /// app code can react (back off, surface UI, prompt an upgrade) without string-matching error codes.
 /// </summary>
 /// <param name="Code">The raw server error code (e.g. <c>RATE_LIMITED</c>, <c>QUOTA_EXCEEDED</c>).</param>
@@ -12,7 +12,7 @@ namespace Vesta;
 /// <param name="ChannelId">The channel the limited request targeted, when the relay stamped it.</param>
 /// <param name="EventId">The event the limit applied to, when the relay stamped it.</param>
 /// <param name="IsTransient">
-/// True when retrying later may succeed (e.g. <c>RATE_LIMITED</c> — the token bucket refills).
+/// True when retrying later may succeed (e.g. <c>RATE_LIMITED</c>, as the token bucket refills).
 /// False when a retry of the same event cannot succeed without an operator/owner change
 /// (e.g. <c>QUOTA_EXCEEDED</c>, <c>UNKNOWN_APP</c>, <c>ACCESS_DENIED</c>).
 /// </param>
@@ -77,7 +77,7 @@ public static class VestaErrorCodes
         "CLIENT_ID_MISMATCH" or "PROTOCOL_NAMESPACE_RESERVED" or "CHANNEL_DELETED" or EncryptionRequired
             => new Classification(IsLimit: false, IsTransient: false, IsEventFatal: true),
 
-        // Unknown codes: be conservative — don't dead-letter, don't claim it's a limit.
+        // Unknown codes: be conservative: don't dead-letter, don't claim it's a limit.
         _ => new Classification(IsLimit: false, IsTransient: true, IsEventFatal: false),
     };
 }

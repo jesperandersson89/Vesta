@@ -45,7 +45,7 @@ def _run_sync(coro: Awaitable[Any]) -> Any:
     return asyncio.run(coro)
 
 
-# ── In-memory store ────────────────────────────────────────────────────────
+# In-memory store
 
 
 class InMemoryClientEventStoreTests(unittest.TestCase):
@@ -89,7 +89,7 @@ class InMemoryClientEventStoreTests(unittest.TestCase):
         _run_sync(_t())
 
 
-# ── Sqlite store ───────────────────────────────────────────────────────────
+# Sqlite store
 
 
 class SqliteClientEventStoreTests(unittest.TestCase):
@@ -169,7 +169,7 @@ class SqliteClientEventStoreTests(unittest.TestCase):
         _run_sync(_t())
 
 
-# ── Connection + outbox integration ────────────────────────────────────────
+# Connection + outbox integration
 
 
 class _FakeWebSocket:
@@ -312,7 +312,7 @@ class ConnectionOutboxIntegrationTests(unittest.TestCase):
             self.assertEqual(len(pending_after), 2)
             self.assertTrue(all(e.status == "sent" for e in pending_after))
 
-            # Inject ACKs — outbox should drain.
+            # Inject ACKs; the outbox should drain.
             fake.inject(
                 {
                     "type": "ACK",

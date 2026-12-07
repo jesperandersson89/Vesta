@@ -44,7 +44,7 @@ public class FederationEndpointsTests : IClassFixture<WebApplicationFactory<Prog
     [Fact]
     public async Task Descriptor_ExcludesAppsThatDidNotOptIn()
     {
-        // Register an app WITHOUT the discoverable flag — it must not appear in the descriptor.
+        // Register an app WITHOUT the discoverable flag; it must not appear in the descriptor.
         await RegisterAppAsync("plainapp", "client-plain", discoverable: false);
 
         using HttpClient client = _factory.CreateClient();

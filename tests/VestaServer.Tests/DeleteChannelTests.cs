@@ -181,7 +181,7 @@ public class DeleteChannelTests : IClassFixture<DeleteChannelTests.Fixture>
     await SendAsync(ws, new DeleteChannelMessage("double/del"));
     Assert.IsType<AckMessage>(await ReceiveAsync(ws));
 
-    // Second delete on a tombstoned channel should still ACK \u2014 row exists,
+    // Second delete on a tombstoned channel should still ACK: row exists,
     // deleted_at is preserved.
     await SendAsync(ws, new DeleteChannelMessage("double/del"));
     Assert.IsType<AckMessage>(await ReceiveAsync(ws));

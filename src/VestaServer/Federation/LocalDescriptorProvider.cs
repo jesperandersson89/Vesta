@@ -69,7 +69,7 @@ public static class RelayIdentityLoader
         if (!existed)
         {
             logger.LogWarning(
-                "Discovery: no Discovery:SigningKey configured — generated a relay signing key at {Path}. " +
+                "Discovery: no Discovery:SigningKey configured; generated a relay signing key at {Path}. " +
                 "Supply a persistent key via Discovery:SigningKey (or a secret store) in production.",
                 keyPath);
         }

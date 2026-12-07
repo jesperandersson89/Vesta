@@ -23,7 +23,7 @@ from vesta_client.identity import (
 from vesta_client.types import SequencedEvent, VestaEvent
 
 
-# ─── Constants ────────────────────────────────────────────────────────────
+# Constants
 
 PROTOCOL_CHANNEL_PREFIX = "vesta/"
 ANNOUNCE_EVENT_TYPE = "vesta.identity.announce"
@@ -31,7 +31,7 @@ LINK_EVENT_TYPE = "vesta.identity.link"
 UNLINK_EVENT_TYPE = "vesta.identity.unlink"
 
 
-# ─── Helpers ──────────────────────────────────────────────────────────────
+# Helpers
 
 
 def device_group_channel(group_id: str) -> str:
@@ -68,7 +68,7 @@ def _validate_group_id(group_id: str) -> None:
             )
 
 
-# ─── Event builders ───────────────────────────────────────────────────────
+# Event builders
 
 
 def build_announce(
@@ -146,14 +146,14 @@ def build_unlink(
     )
 
 
-# ─── PairingPayload ──────────────────────────────────────────────────────
+# PairingPayload
 
 
 @dataclass
 class PairingPayload:
     """
     The information one device delivers to another out-of-band to bootstrap a
-    device-group link. Not secret — contains only public information.
+    device-group link. Not secret: contains only public information.
     """
 
     group_id: str
@@ -180,7 +180,7 @@ class PairingPayload:
         )
 
 
-# ─── DeviceGroup view ────────────────────────────────────────────────────
+# DeviceGroup view
 
 
 @dataclass(frozen=True)
@@ -192,14 +192,14 @@ class DeviceGroup:
 
     group_id: str
     members: dict[str, str] = field(default_factory=dict)
-    """Map of trusted ``clientId`` → base64url public key (empty string for the
+    """Map of trusted ``clientId`` to base64url public key (empty string for the
     founder until they are cross-linked)."""
 
     def is_member(self, client_id: str) -> bool:
         return client_id in self.members
 
 
-# ─── DeviceGroupProjection ───────────────────────────────────────────────
+# DeviceGroupProjection
 
 
 class DeviceGroupProjection:

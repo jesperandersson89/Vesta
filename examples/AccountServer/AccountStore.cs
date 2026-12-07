@@ -10,8 +10,8 @@ public sealed record Account(string Salt, string Verifier, string Blob);
 
 /// <summary>
 /// In-memory account table with optional JSON-file persistence. It never sees a password or a private
-/// key: it holds <c>SHA-256(salt ‖ authSecret)</c> and the encrypted blob exactly as the client produced it.
-/// Replace this with a real database; the shape (username → verifier + blob) is all a game needs.
+/// key: it holds <c>SHA-256(salt || authSecret)</c> and the encrypted blob exactly as the client produced it.
+/// Replace this with a real database; the shape (username -> verifier + blob) is all a game needs.
 /// </summary>
 public sealed class AccountStore
 {

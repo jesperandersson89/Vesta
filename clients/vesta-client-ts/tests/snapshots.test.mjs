@@ -1,7 +1,7 @@
 // Projection snapshot round-trip tests for AppendOnlyLog, LwwMap, LwwRegister, and the
 // InMemoryProjectionStore / LocalStorageProjectionStore-style stores.
 // Mirrors tests/VestaCore.Tests/Projections/SnapshotTests.cs.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -33,7 +33,7 @@ function seq(event, sequence) {
     return { event, sequence, receivedAt: event.timestamp };
 }
 
-// ── EventReducer default ──────────────────────────────────────────────────────
+// EventReducer default
 
 test("EventReducer.snapshot throws SnapshotNotSupportedError by default", () => {
     class NoSnapshotReducer extends EventReducer {
@@ -48,7 +48,7 @@ test("EventReducer.snapshot throws SnapshotNotSupportedError by default", () => 
     assert.throws(() => r.snapshot(), SnapshotNotSupportedError);
 });
 
-// ── AppendOnlyLog ──────────────────────────────────────────────────────────────
+// AppendOnlyLog
 
 test("AppendOnlyLog: snapshot + restore round-trips items and dedup", () => {
     const project = (e) => (e.eventType === "item-added" ? e.payload : null);
@@ -69,7 +69,7 @@ test("AppendOnlyLog: snapshot + restore round-trips items and dedup", () => {
     assert.equal(restored.state.length, 2);
 });
 
-// ── LwwRegister ────────────────────────────────────────────────────────────────
+// LwwRegister
 
 test("LwwRegister: snapshot + restore round-trips value and timestamp", () => {
     const project = (e) => e.payload.value;
@@ -88,7 +88,7 @@ test("LwwRegister: snapshot + restore round-trips value and timestamp", () => {
     assert.equal(restored.state, "second");
 });
 
-// ── LwwMap ─────────────────────────────────────────────────────────────────────
+// LwwMap
 
 test("LwwMap: snapshot + restore preserves tombstones", () => {
     const project = (e) => {
@@ -112,7 +112,7 @@ test("LwwMap: snapshot + restore preserves tombstones", () => {
     assert.equal(restored.tryGet("a").found, false);
 });
 
-// ── ProjectionStore ────────────────────────────────────────────────────────────
+// ProjectionStore
 
 test("InMemoryProjectionStore: save/load/delete round-trip via helpers", async () => {
     const store = new InMemoryProjectionStore();

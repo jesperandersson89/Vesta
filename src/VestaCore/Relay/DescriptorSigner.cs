@@ -6,13 +6,13 @@ namespace Vesta;
 
 /// <summary>
 /// Signs and verifies <see cref="ServerDescriptor"/> records using Ed25519 and RFC 8785 (JCS)
-/// canonical JSON — the same scheme as <see cref="ManifestSigner"/> and <see cref="EventSigner"/>,
+/// canonical JSON, the same scheme as <see cref="ManifestSigner"/> and <see cref="EventSigner"/>,
 /// so the signing input is reproducible across implementations.
 ///
 /// Unlike a manifest (verified against an external trust anchor), a descriptor is <b>self-signed</b>:
 /// it declares its own <see cref="ServerDescriptor.RelayPublicKey"/> and is signed by the matching
 /// private key. <see cref="Verify"/> only proves the descriptor was authored by that key and not
-/// altered in transit — it does not establish that the relay is trustworthy.
+/// altered in transit. It does not establish that the relay is trustworthy.
 /// </summary>
 public static class DescriptorSigner
 {

@@ -18,7 +18,7 @@ public sealed class AppRateLimiter
 
   public AppRateLimiter() : this(() => DateTimeOffset.UtcNow) { }
 
-  /// <summary>Test seam — inject a deterministic clock.</summary>
+  /// <summary>Test seam: inject a deterministic clock.</summary>
   public AppRateLimiter(Func<DateTimeOffset> clock)
   {
     _clock = clock;

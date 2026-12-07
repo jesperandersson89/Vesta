@@ -3,7 +3,7 @@ using Vesta;
 namespace VestaClient.Tests;
 
 /// <summary>
-/// Tests for <see cref="RelayDirectory"/> — manifest trust, anti-rollback, and candidate resolution.
+/// Tests for <see cref="RelayDirectory"/>: manifest trust, anti-rollback, and candidate resolution.
 /// </summary>
 public sealed class RelayDirectoryTests : IDisposable
 {

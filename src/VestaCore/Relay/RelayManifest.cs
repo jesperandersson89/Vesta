@@ -20,11 +20,11 @@ public sealed record EscapeFallback(string Url, DateTimeOffset ValidFrom);
 /// <summary>
 /// An owner-signed declaration of where an app's swarm should rendezvous. Published as a normal
 /// signed event to the app's manifest channel (see <see cref="ChannelFor"/>) so every client can
-/// discover relay changes without any relay-side cooperation — the relay stays a pure relay.
+/// discover relay changes without any relay-side cooperation: the relay stays a pure relay.
 ///
 /// Trust model: the <see cref="OwnerPublicKey"/> is the anchor. A client only accepts a manifest
 /// whose <see cref="OwnerPublicKey"/> matches the app's compiled-in owner key AND whose
-/// <see cref="Signature"/> verifies against it. <see cref="Version"/> is a monotonic counter — the
+/// <see cref="Signature"/> verifies against it. <see cref="Version"/> is a monotonic counter: the
 /// newest valid version wins and lower versions are rejected (anti-rollback).
 /// </summary>
 public sealed record RelayManifest
@@ -38,7 +38,7 @@ public sealed record RelayManifest
     /// </summary>
     public required int Version { get; init; }
 
-    /// <summary>When the manifest was issued. Informational / display only — not used for ordering.</summary>
+    /// <summary>When the manifest was issued. Informational / display only, not used for ordering.</summary>
     public required DateTimeOffset IssuedAt { get; init; }
 
     /// <summary>The relays the owner currently designates, in preference order.</summary>
@@ -47,7 +47,7 @@ public sealed record RelayManifest
     /// <summary>Pre-signed fallbacks clients may adopt once their <see cref="EscapeFallback.ValidFrom"/> passes.</summary>
     public IReadOnlyList<EscapeFallback> EscapeFallbacks { get; init; } = [];
 
-    /// <summary>The base64url-encoded Ed25519 public key of the app owner — the trust anchor.</summary>
+    /// <summary>The base64url-encoded Ed25519 public key of the app owner, the trust anchor.</summary>
     public required string OwnerPublicKey { get; init; }
 
     /// <summary>The base64url-encoded Ed25519 signature over the canonical manifest. Null until signed.</summary>

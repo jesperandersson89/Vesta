@@ -10,7 +10,7 @@ namespace VestaServer.Federation;
 /// Background anti-entropy gossip: on an interval, pulls <c>/federation/descriptor</c> and
 /// <c>/federation/peers</c> from configured seeds and from the URLs of already-known peers, verifies
 /// each descriptor's signature, and merges fresh ones into the <see cref="IServerDirectory"/>. This
-/// is how a relay's view of the mesh stays current without any central coordinator — partial views
+/// is how a relay's view of the mesh stays current without any central coordinator: partial views
 /// converge as descriptors propagate peer to peer.
 /// </summary>
 public sealed class FederationGossipService(
@@ -147,7 +147,7 @@ public sealed class FederationGossipService(
 
     /// <summary>
     /// Derive the federation HTTP base (scheme + authority) from a seed or advertised relay URL.
-    /// Maps <c>ws</c>→<c>http</c> and <c>wss</c>→<c>https</c> and drops any path (e.g. <c>/ws</c>),
+    /// Maps <c>ws</c> to <c>http</c> and <c>wss</c> to <c>https</c> and drops any path (e.g. <c>/ws</c>),
     /// by convention the <c>/federation/*</c> surface is served on the same host as the relay.
     /// </summary>
     internal static bool TryFederationBase(string url, [NotNullWhen(true)] out string? baseUrl)

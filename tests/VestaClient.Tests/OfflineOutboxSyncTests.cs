@@ -55,13 +55,13 @@ public class OfflineOutboxSyncTests : IClassFixture<WebApplicationFactory<Progra
         await store.EnqueueOutboxAsync(evt1);
         await store.EnqueueOutboxAsync(evt2);
 
-        // Now connect with the store — should flush outbox
+        // Connect with the store; the outbox should be flushed.
         // Use the TestHost WebSocket (VestaConnection requires ws:// but TestHost gives http://)
         // We need to use the ws:// URI conversion
         Microsoft.AspNetCore.TestHost.WebSocketClient wsClient = _factory.Server.CreateWebSocketClient();
         Uri wsUri = new(_factory.Server.BaseAddress, "/ws");
 
-        // Use VestaTestClient for the flush test — create a wrapper that simulates VestaConnection behavior
+        // VestaTestClient wraps the socket to simulate VestaConnection behavior for the flush test
         WebSocket socket = await wsClient.ConnectAsync(wsUri, CancellationToken.None);
         VestaTestClient client = new(socket, "flush-client", store);
         await client.HandshakeAsync(["test/flush"]);
@@ -168,7 +168,7 @@ public class OfflineOutboxSyncTests : IClassFixture<WebApplicationFactory<Progra
         await publisher.PublishAsync(CreateEvent("test/reconnect", clientId: "publisher"));
         await WaitForConditionAsync(() => pubAcks.Count >= 3);
 
-        // Reconnect — should use stored position (seq 2) and get catch-up for seq 3
+        // Reconnect: should use the stored position (seq 2) and get catch-up for seq 3
         IReadOnlyDictionary<string, long> positions = await store.GetChannelPositionsAsync();
         WebSocket sub2Socket = await wsClient.ConnectAsync(wsUri, CancellationToken.None);
         VestaTestClient session2 = new(sub2Socket, "reconnect-client", store);
@@ -199,7 +199,7 @@ public class OfflineOutboxSyncTests : IClassFixture<WebApplicationFactory<Progra
     {
         using SqliteClientEventStore store = SqliteClientEventStore.CreateInMemory();
 
-        // Simulate a previous session: enqueue → mark 'sent' (but no confirmation).
+        // Simulate a previous session: enqueue, then mark 'sent' (but no confirmation).
         VestaEvent evt = CreateEvent("test/crash-recover", clientId: "crash-client");
         await store.EnqueueOutboxAsync(evt);
         await store.MarkOutboxSentAsync(evt.Id);
@@ -209,7 +209,7 @@ public class OfflineOutboxSyncTests : IClassFixture<WebApplicationFactory<Progra
         Assert.Single(beforeReconnect);
         Assert.Equal(OutboxStatus.Sent, beforeReconnect[0].Status);
 
-        // Reconnect with the same store — VestaConnection.FlushOutboxAsync should
+        // Reconnect with the same store: VestaConnection.FlushOutboxAsync should
         // re-publish the 'sent' entry and the ACK should drain it.
         Uri wsUri = new(_factory.Server.BaseAddress.ToString().Replace("http://", "ws://") + "ws");
         Microsoft.AspNetCore.TestHost.WebSocketClient wsClient = _factory.Server.CreateWebSocketClient();

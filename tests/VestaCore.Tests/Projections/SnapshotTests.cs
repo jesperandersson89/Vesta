@@ -17,7 +17,7 @@ public class SnapshotTests
   private static SequencedEvent Seq(VestaEvent evt, long sequence) =>
       new(evt, sequence, DateTimeOffset.UtcNow);
 
-  // ── AppendOnlyLog ──────────────────────────────────────────────────────────
+  // AppendOnlyLog
 
   [Fact]
   public void AppendOnlyLog_SnapshotRestore_PreservesItemsAndDedup()
@@ -43,7 +43,7 @@ public class SnapshotTests
     Assert.Equal(new[] { "hello", "world" }, restored.State);
   }
 
-  // ── LwwRegister ────────────────────────────────────────────────────────────
+  // LwwRegister
 
   [Fact]
   public void LwwRegister_SnapshotRestore_PreservesValueAndTimestamp()
@@ -68,7 +68,7 @@ public class SnapshotTests
     Assert.Equal("second", restored.State);
   }
 
-  // ── LwwMap ─────────────────────────────────────────────────────────────────
+  // LwwMap
 
   private static LwwMap<string, int> ScoreMap() => new(e =>
   {
@@ -106,7 +106,7 @@ public class SnapshotTests
     Assert.False(restored.TryGetValue("a", out _));
   }
 
-  // ── Base contract ──────────────────────────────────────────────────────────
+  // Base contract
 
   private sealed class CustomReducer : EventReducer<int>
   {

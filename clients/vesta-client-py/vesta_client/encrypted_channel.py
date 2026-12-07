@@ -103,7 +103,7 @@ class EncryptedChannel:
             connection.add_listener("events_batch", self._handle_batch),
         ]
 
-    # ── Callbacks ─────────────────────────────────────────────────────────────
+    # Callbacks
 
     def on_event(self, callback: Callable[[DecryptedEvent], None]) -> None:
         """Every app event on the channel once decrypted, in sequence order per epoch."""
@@ -119,7 +119,7 @@ class EncryptedChannel:
         """Admin only: a key request was answered."""
         self._on_key_granted = callback
 
-    # ── State ─────────────────────────────────────────────────────────────────
+    # State
 
     @property
     def is_admin(self) -> bool:
@@ -140,7 +140,7 @@ class EncryptedChannel:
             return
         await asyncio.wait_for(self._key_available.wait(), timeout)
 
-    # ── Lifecycle (called by VestaConnection) ─────────────────────────────────
+    # Lifecycle (called by VestaConnection)
 
     async def _initialize(self) -> None:
         for key in await self._store.load_keys(self.channel_id):
@@ -160,7 +160,7 @@ class EncryptedChannel:
             unsubscribe()
         self._unsubscribe = []
 
-    # ── Publishing ────────────────────────────────────────────────────────────
+    # Publishing
 
     async def publish(
         self,
@@ -195,7 +195,7 @@ class EncryptedChannel:
         await self._connection.publish(event)
         return event
 
-    # ── Admin operations ──────────────────────────────────────────────────────
+    # Admin operations
 
     async def rotate_key(self) -> None:
         """Admin only: start a new epoch and seal it to every member in the store."""
@@ -215,7 +215,7 @@ class EncryptedChannel:
         self._granted_epochs.pop(client_id, None)
         await self.rotate_key()
 
-    # ── Incoming traffic ──────────────────────────────────────────────────────
+    # Incoming traffic
 
     def _handle_event(self, msg: EventMessage) -> None:
         if msg.channel_id != self.channel_id:

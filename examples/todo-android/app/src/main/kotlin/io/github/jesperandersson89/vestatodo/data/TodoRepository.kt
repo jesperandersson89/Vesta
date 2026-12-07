@@ -79,7 +79,7 @@ class TodoRepository(
     private var runtime: Runtime? = null
     private val lifecycle: Mutex = Mutex()
 
-    // ── Account ──────────────────────────────────────────────────────────────
+    // Account
 
     /** Resumes the saved session, if any. Works offline: the UI shows cached lists straight away. */
     suspend fun restoreSession(): Boolean = lifecycle.withLock {
@@ -150,7 +150,7 @@ class TodoRepository(
         }
     }
 
-    // ── Lists ────────────────────────────────────────────────────────────────
+    // Lists
 
     /** Creates a private list channel and adds it to my home channel. Needs the relay: it must confirm the channel. */
     suspend fun createList(title: String): String {
@@ -251,7 +251,7 @@ class TodoRepository(
         rt.publishState()
     }
 
-    // ── Items ────────────────────────────────────────────────────────────────
+    // Items
 
     /** Items are applied locally first and queued in the outbox when offline, so they never wait for the network. */
     suspend fun addItem(listId: String, title: String) {
@@ -272,7 +272,7 @@ class TodoRepository(
         rt.emit(TodoProtocol.listChannel(listId), TodoProtocol.ITEM_REMOVED, TodoProtocol.itemRemovedPayload(itemId))
     }
 
-    // ── Internals ────────────────────────────────────────────────────────────
+    // Internals
 
     private fun signedIn(): Runtime = runtime ?: throw TodoException("You are not signed in.")
 

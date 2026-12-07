@@ -157,7 +157,7 @@ public sealed class VestaTestClient : IAsyncDisposable
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
             try { await _receiveLoop.WaitAsync(timeout.Token); }
-            catch (OperationCanceledException) { /* timed out — force it */ }
+            catch (OperationCanceledException) { /* timed out, force it */ }
         }
 
         _receiveCts?.Cancel();

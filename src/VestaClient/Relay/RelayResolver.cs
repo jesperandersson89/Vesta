@@ -6,9 +6,9 @@ namespace Vesta;
 ///
 /// Resolution precedence (highest first):
 /// <list type="number">
-///   <item>The user's local override — an individual escape hatch that always wins locally.</item>
-///   <item>Relays from the latest owner-signed manifest — swarm-wide coordination.</item>
-///   <item>The app's compiled-in defaults — first-run bootstrap and last-resort fallback.</item>
+///   <item>The user's local override: an individual escape hatch that always wins locally.</item>
+///   <item>Relays from the latest owner-signed manifest: swarm-wide coordination.</item>
+///   <item>The app's compiled-in defaults: first-run bootstrap and last-resort fallback.</item>
 /// </list>
 /// </summary>
 public static class RelayResolver
@@ -61,7 +61,7 @@ public static class RelayResolver
 
         if (ordered.Count == 0)
         {
-            throw new ArgumentException("No relay candidates could be resolved — defaults were empty.", nameof(defaults));
+            throw new ArgumentException("No relay candidates could be resolved: defaults were empty.", nameof(defaults));
         }
 
         return ordered;

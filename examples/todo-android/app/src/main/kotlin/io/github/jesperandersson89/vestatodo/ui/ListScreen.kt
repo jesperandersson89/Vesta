@@ -152,7 +152,7 @@ private fun PeopleDialog(detail: ListDetail, actions: ListActions, onDismiss: ()
         title = { Text("People in this list") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                detail.members.forEach { member: Member -> Text("• ${member.name}") }
+                detail.members.forEach { member: Member -> Text("- ${member.name}") }
                 if (detail.members.isEmpty()) Text("Loading…")
 
                 if (detail.isOwner) {

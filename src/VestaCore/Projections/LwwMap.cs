@@ -101,7 +101,7 @@ public sealed class LwwMap<TKey, TValue> : EventReducer<IReadOnlyDictionary<TKey
 
     if (_entries.TryGetValue(u.Key, out Entry existing) && evt.Timestamp <= existing.Timestamp)
     {
-      return; // stale update — keep existing
+      return; // stale update, keep existing
     }
 
     _entries[u.Key] = new Entry(u.IsRemove ? default! : u.Value, evt.Timestamp, u.IsRemove);

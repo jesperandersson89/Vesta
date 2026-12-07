@@ -28,7 +28,7 @@ public interface ClientEventStore {
     /** Latest cached sequence of [channelId], or 0 when nothing is cached. */
     public suspend fun getLatestSequence(channelId: String): Long
 
-    /** channelId → latest cached sequence, for reconnect catch-up. */
+    /** channelId to latest cached sequence, for reconnect catch-up. */
     public suspend fun getChannelPositions(): Map<String, Long>
 
     /** Appends an event to the outbox; an id that is already queued is ignored. */

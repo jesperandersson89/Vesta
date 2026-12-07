@@ -58,7 +58,7 @@ object CapsuleProtocol {
     private val capsuleIdPattern: Regex = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     private val groupIdPattern: Regex = Regex("[0-9a-f]{32}")
 
-    // ── Channels ─────────────────────────────────────────────────────────────
+    // Channels
 
     /** The sealed capsule; broadcast, so only the author writes and anyone (any future phone) can read. */
     fun capsuleChannel(capsuleId: String): String = "$APP_ID/c/$capsuleId"
@@ -73,7 +73,7 @@ object CapsuleProtocol {
 
     fun isGroupId(value: String): Boolean = groupIdPattern.matches(value)
 
-    // ── Keys derived from the recovery phrase ────────────────────────────────
+    // Keys derived from the recovery phrase
 
     /** The person's device-group id: `hex(HKDF(paperSeed, info = "vesta-timecapsule-group-v1"))[0:32]`. */
     fun groupIdOf(paperSeed: ByteArray): String = hkdf(paperSeed, GROUP_INFO, 16).joinToString("") { "%02x".format(it) }
@@ -105,7 +105,7 @@ object CapsuleProtocol {
     fun shareAad(capsuleId: String, recipientGroupId: String): ByteArray =
         "$SHARE_AAD\n$capsuleId\n$recipientGroupId".toByteArray(Charsets.UTF_8)
 
-    // ── Contact cards ────────────────────────────────────────────────────────
+    // Contact cards
 
     /** Signs [person] with the paper identity: the card is what a friend scans to add you. */
     fun encodeCard(person: Person, paper: VestaIdentity): String {
@@ -136,7 +136,7 @@ object CapsuleProtocol {
     private fun cardSigningInput(person: Person): ByteArray =
         (CARD_DOMAIN + "\n" + Jcs.canonicalize(JsonObject(person.toJson()))).toByteArray(Charsets.UTF_8)
 
-    // ── Writing a capsule ────────────────────────────────────────────────────
+    // Writing a capsule
 
     /**
      * The whole `capsule` payload: a random content key encrypts the letter, the key is split into one Shamir share per
@@ -202,7 +202,7 @@ object CapsuleProtocol {
         return null
     }
 
-    // ── Mailbox notes ────────────────────────────────────────────────────────
+    // Mailbox notes
 
     fun notePayload(note: Note, recipient: Person): JsonObject = notePayload(note, recipient.groupId, recipient.inboxPublicKey)
 
@@ -227,7 +227,7 @@ object CapsuleProtocol {
         }
     }
 
-    // ── Releasing shares ─────────────────────────────────────────────────────
+    // Releasing shares
 
     /** My share re-sealed to every *other* recipient, never in the clear, so the relay cannot collect shares. */
     fun releasePayload(envelope: Envelope, me: String): JsonObject {
@@ -255,7 +255,7 @@ object CapsuleProtocol {
         return null
     }
 
-    // ── Helpers ──────────────────────────────────────────────────────────────
+    // Helpers
 
     fun newContentKey(): ByteArray = ByteArray(32).also { random.nextBytes(it) }
 

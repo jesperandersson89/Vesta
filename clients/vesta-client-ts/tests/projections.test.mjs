@@ -1,5 +1,5 @@
 // Mirrors VestaCore.Tests.Projections / tests/test_projections.py.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -27,7 +27,7 @@ const seq = (event, sequence) => ({
     receivedAt: "2026-01-01T00:00:00.000Z",
 });
 
-// ── EventReducer base contract ───────────────────────────────────────────────
+// EventReducer base contract
 
 class Counter extends EventReducer {
     constructor() {
@@ -73,7 +73,7 @@ test("EventReducer.applyBatch", () => {
     assert.equal(r.lastSequence, 3);
 });
 
-// ── AppendOnlyLog ────────────────────────────────────────────────────────────
+// AppendOnlyLog
 
 test("AppendOnlyLog appends in order", () => {
     const log = new AppendOnlyLog((e) =>
@@ -105,7 +105,7 @@ test("AppendOnlyLog dedups local + sequenced", () => {
     assert.equal(log.lastSequence, 1);
 });
 
-// ── LwwRegister ──────────────────────────────────────────────────────────────
+// LwwRegister
 
 test("LwwRegister latest wins", () => {
     const reg = new LwwRegister((e) =>
@@ -138,7 +138,7 @@ test("LwwRegister empty", () => {
     assert.equal(reg.lastModified, "");
 });
 
-// ── LwwMap ───────────────────────────────────────────────────────────────────
+// LwwMap
 
 const scoreMap = () =>
     new LwwMap((e) => {

@@ -1,5 +1,5 @@
 // Shared sealed-box vectors, identical to SealingTests.cs, test_sealing.py and SealingTests.kt.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

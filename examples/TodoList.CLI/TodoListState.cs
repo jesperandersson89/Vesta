@@ -3,7 +3,7 @@ using Vesta;
 
 namespace TodoList.CLI;
 
-// ─── Event Schema ────────────────────────────────────────────────────────────
+// Event schema
 //
 // Channel: "todo/{list-name}"
 //
@@ -16,9 +16,7 @@ namespace TodoList.CLI;
 // Conflict resolution:
 //   - item-added: append-only (all adds are valid, no conflicts)
 //   - item-toggled/renamed: last-writer-wins by event timestamp
-//   - item-removed: tombstone — item no longer shows in list
-//
-// ─────────────────────────────────────────────────────────────────────────────
+//   - item-removed: tombstone, the item no longer shows in the list
 
 /// <summary>
 /// Represents a single todo item, projected from the event log.
@@ -120,7 +118,7 @@ public sealed class TodoListState
         Guid id = Guid.Parse(idStr);
 
         if (_items.ContainsKey(id))
-            return; // Duplicate add — idempotent
+            return; // Duplicate add, idempotent
 
         string title = evt.Payload.GetProperty("title").GetString()!;
         string createdBy = evt.Payload.TryGetProperty("createdBy", out JsonElement cb)
@@ -144,7 +142,7 @@ public sealed class TodoListState
         Guid id = Guid.Parse(idStr);
 
         if (!_items.TryGetValue(id, out TodoItem? item))
-            return; // Item doesn't exist (yet) — skip
+            return; // Item doesn't exist (yet), skip
 
         // LWW: only apply if this event is newer
         if (evt.Timestamp <= item.LastModified)

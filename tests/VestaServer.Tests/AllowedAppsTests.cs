@@ -6,7 +6,7 @@ using Vesta;
 namespace VestaServer.Tests;
 
 /// <summary>
-/// Integration tests for the <c>Protocol:AllowedApps</c> operator allow-list — the simple
+/// Integration tests for the <c>Protocol:AllowedApps</c> operator allow-list: the simple
 /// "flip a flag in appsettings" admission gate. With a non-empty allow-list only the listed
 /// app namespaces may be used or registered, independent of <c>RequireAppRegistration</c>.
 /// </summary>

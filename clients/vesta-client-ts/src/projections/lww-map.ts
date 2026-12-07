@@ -64,7 +64,7 @@ export class LwwMap<K, V> extends EventReducer<ReadonlyMap<K, V>> {
 
         const existing = this._entries.get(update.key);
         if (existing && event.timestamp <= existing.timestamp) {
-            return; // stale — keep existing
+            return; // stale, keep existing
         }
 
         if (update.kind === "remove") {

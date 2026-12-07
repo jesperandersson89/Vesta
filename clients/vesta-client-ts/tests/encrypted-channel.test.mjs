@@ -1,7 +1,7 @@
 // Encrypted channel glue: admin creates, member requests keys and reads history + live events,
 // rotation after removal locks the member out. Runs through a tiny in-process fake relay that sequences
 // PUBLISH into EVENT for every connected socket. Mirrors the C# EncryptedChannelFlowTests.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -240,7 +240,7 @@ test("key grants from an untrusted signer are ignored; an admin re-opening does 
     await tick(50);
     assert.equal(memberChannel.currentEpoch, 1);
 
-    // Admin re-opens with the same store: the member's historical request is already granted → no new grant.
+    // Admin re-opens with the same store: the member's historical request is already granted, so no new grant.
     adminChannel.close();
     const reopened = await admin.openEncryptedChannel(channelId, { isAdmin: true, keyStore: store });
     await tick(100);

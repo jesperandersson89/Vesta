@@ -35,7 +35,7 @@ public class AppRateLimiterTests
       limiter.TryAcquire("app", "client", ratePerMinute: 10);
     Assert.False(limiter.TryAcquire("app", "client", ratePerMinute: 10));
 
-    // Advance 30s — at 10/min that refills 5 tokens.
+    // Advance 30s: at 10/min that refills 5 tokens.
     now = now.AddSeconds(30);
     for (int i = 0; i < 5; i++)
       Assert.True(limiter.TryAcquire("app", "client", ratePerMinute: 10));
@@ -52,9 +52,9 @@ public class AppRateLimiterTests
       Assert.True(limiter.TryAcquire("app-a", "client-1", ratePerMinute: 5));
     Assert.False(limiter.TryAcquire("app-a", "client-1", ratePerMinute: 5));
 
-    // Different client — fresh bucket.
+    // Different client: fresh bucket.
     Assert.True(limiter.TryAcquire("app-a", "client-2", ratePerMinute: 5));
-    // Different app — fresh bucket.
+    // Different app: fresh bucket.
     Assert.True(limiter.TryAcquire("app-b", "client-1", ratePerMinute: 5));
   }
 }

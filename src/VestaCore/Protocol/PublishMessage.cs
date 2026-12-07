@@ -2,7 +2,7 @@
 namespace Vesta;
 
 /// <summary>
-/// CLIENT → SERVER: Publish a new event to a channel.
+/// Client to server: Publish a new event to a channel.
 /// </summary>
 public sealed record PublishMessage(
     string ChannelId,
@@ -10,7 +10,7 @@ public sealed record PublishMessage(
 ) : ProtocolMessage;
 
 /// <summary>
-/// CLIENT → SERVER: Subscribe to a channel, optionally resuming from a sequence.
+/// Client to server: Subscribe to a channel, optionally resuming from a sequence.
 /// </summary>
 public sealed record SubscribeMessage(
     string ChannelId,
@@ -18,14 +18,14 @@ public sealed record SubscribeMessage(
 ) : ProtocolMessage;
 
 /// <summary>
-/// CLIENT → SERVER: Stop receiving real-time events for a channel.
+/// Client to server: Stop receiving real-time events for a channel.
 /// </summary>
 public sealed record UnsubscribeMessage(
     string ChannelId
 ) : ProtocolMessage;
 
 /// <summary>
-/// CLIENT → SERVER: Request a batch of historical events from a channel.
+/// Client to server: Request a batch of historical events from a channel.
 /// </summary>
 public sealed record FetchMessage(
     string ChannelId,

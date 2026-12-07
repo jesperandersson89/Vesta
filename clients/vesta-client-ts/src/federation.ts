@@ -1,11 +1,11 @@
 /**
- * Server-to-server discovery (federation) — the TypeScript mirror of the C#
+ * Server-to-server discovery (federation), the TypeScript mirror of the C#
  * `VestaCore.Relay.ServerDescriptor` / `VestaCore.Relay.DescriptorSigner` /
  * `VestaClient.Federation.FederationClient`.
  *
  * A discovery-enabled relay self-signs and publishes a `ServerDescriptor` advertising itself
  * and the discoverable apps it hosts. Peers gossip these by anti-entropy pull, so a client
- * reaching any relay in the mesh can learn which relays host a given app — without a central
+ * reaching any relay in the mesh can learn which relays host a given app, without a central
  * hub. Discovered relays are always show-only: verified but never auto-adopted.
  */
 
@@ -14,7 +14,7 @@ import * as ed from "@noble/ed25519";
 import { base64UrlToBytes, canonicalize, deriveClientId, normalizeTimestampForSigning } from "./signing.js";
 import type { VestaAppConfig } from "./relay.js";
 
-// ─── Types ───────────────────────────────────────────────────────────────────
+// Types
 
 /** An app a relay advertises as discoverable. */
 export interface DiscoverableApp {
@@ -41,7 +41,7 @@ export interface ServerDescriptor {
     signature?: string;
 }
 
-/** A relay discovered through federation — verified but never auto-adopted. */
+/** A relay discovered through federation, verified but never auto-adopted. */
 export interface DiscoveredRelay {
     relayPublicKey: string;
     urls: string[];
@@ -52,7 +52,7 @@ export interface DiscoveredRelay {
     acceptsUnregisteredApps?: boolean | null;
 }
 
-// ─── Signing / verification ──────────────────────────────────────────────────
+// Signing / verification
 
 /** Canonical signing-input bytes for a descriptor (matches C# DescriptorSigner.BuildSigningInput). */
 export function buildDescriptorSigningInput(descriptor: ServerDescriptor): Uint8Array {
@@ -88,14 +88,14 @@ export function verifyDescriptor(descriptor: ServerDescriptor): boolean {
     }
 }
 
-// ─── FederationClient ────────────────────────────────────────────────────────
+// FederationClient
 
 /**
  * Pulls signed `ServerDescriptor` records from a relay's public `/federation/*` HTTP surface so
  * a client whose relays are failing can discover other relays in the mesh.
  *
- * Every descriptor is verified two ways before being surfaced: (1) signature — proves the
- * relay key authored it; (2) ownership — the advertised `ownerClientId` is compared against the
+ * Every descriptor is verified two ways before being surfaced: the signature proves the
+ * relay key authored it, and the advertised `ownerClientId` is compared against the
  * client id derived from the app's compiled-in `ownerPublicKey`; a relay claiming to host the
  * app under a different owner is dropped as a spoof.
  */
@@ -172,8 +172,8 @@ export class FederationClient {
     }
 
     /**
-     * Derive the HTTP(S) federation base URL from a relay's WebSocket URL: `ws` → `http`,
-     * `wss` → `https`, with any path/query stripped.
+     * Derive the HTTP(S) federation base URL from a relay's WebSocket URL: `ws` to `http`,
+     * `wss` to `https`, with any path/query stripped.
      */
     static toFederationBaseUrl(relayUrl: string): string | null {
         let parsed: URL;
