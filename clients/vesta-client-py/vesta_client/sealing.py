@@ -1,5 +1,5 @@
 """
-Generic sealed box (PLANNING #35): encrypt arbitrary bytes to one recipient's X25519 public key.
+Generic sealed box: encrypt arbitrary bytes to one recipient's X25519 public key.
 
 The same ECIES construction as :func:`vesta_client.channel_crypto.seal_key`, generalised to any plaintext and a
 caller-chosen AAD, with its own HKDF label so a sealed box and a sealed channel key can never be confused:

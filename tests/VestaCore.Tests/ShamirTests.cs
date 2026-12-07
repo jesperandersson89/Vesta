@@ -2,7 +2,7 @@ using Vesta;
 
 namespace VestaCore.Tests;
 
-/// <summary>Shared #35 Shamir vectors; pinned identically in <c>test_shamir.py</c>, <c>shamir.test.mjs</c> and <c>ShamirTests.kt</c>.</summary>
+/// <summary>Shared Shamir vectors; pinned identically in <c>test_shamir.py</c>, <c>shamir.test.mjs</c> and <c>ShamirTests.kt</c>.</summary>
 public class ShamirTests
 {
     private static readonly byte[] Secret = "vesta-shamir-v1!"u8.ToArray();

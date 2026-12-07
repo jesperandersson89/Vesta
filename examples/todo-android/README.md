@@ -18,7 +18,7 @@ update; see [Moving to another relay](#moving-to-another-relay).)
 A relay is the server the app connects to: it stores and forwards events and enforces who may read which channel, but
 it never sees a password or an account key, and it is not an authority over your users' data. You can:
 
-- **use a managed relay** (for example one from [Atrium](../../PLANNING.md#boundaries)), or
+- **use a managed relay** (for example one from Atrium), or
 - **run your own**: see [docs/operating-a-relay.md](../../docs/operating-a-relay.md). A relay must be `wss://`
   (TLS) for a real app, because Android blocks cleartext `ws://` to public hosts.
 

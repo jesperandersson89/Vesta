@@ -9,7 +9,7 @@ browser, and (later) native iOS and Android UIs.
   [Trust rules](#trust-rules) are part of the contract.
 
 For how the candidate list itself is built (config, owner-signed manifest, user override) see
-[PLANNING.md](../PLANNING.md) #20. For how relays find each other see
+[design.md](design.md#building-blocks-in-the-sdk). For how relays find each other see
 [protocol.md](protocol.md#server-to-server-discovery-federation).
 
 ## When the prompt appears

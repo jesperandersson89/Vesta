@@ -4,7 +4,7 @@ using Vesta;
 
 namespace VestaCore.Tests;
 
-/// <summary>Shared #35 sealed-box vectors; pinned identically in <c>test_sealing.py</c>, <c>sealing.test.mjs</c> and <c>SealingTests.kt</c>.</summary>
+/// <summary>Shared sealed-box vectors; pinned identically in <c>test_sealing.py</c>, <c>sealing.test.mjs</c> and <c>SealingTests.kt</c>.</summary>
 public class SealingTests
 {
     private static readonly byte[] SeedB = Enumerable.Range(32, 32).Select(i => (byte)i).ToArray();

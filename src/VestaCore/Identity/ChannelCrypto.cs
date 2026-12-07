@@ -127,7 +127,7 @@ public sealed record SealedChannelKey(int Epoch, string Epk, string N, string Ct
 }
 
 /// <summary>
-/// The encryption primitives for end-to-end encrypted channels (PLANNING #33, phase B). Byte-compatible
+/// The encryption primitives for end-to-end encrypted channels. Byte-compatible
 /// with <c>channel-crypto.ts</c> and <c>channel_crypto.py</c>; the shared vectors live in the three test suites.
 /// <list type="bullet">
 /// <item><b>Payload:</b> AES-256-GCM over the RFC 8785 canonical JSON of the app payload, 96-bit nonce,

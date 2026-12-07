@@ -37,7 +37,7 @@ public data class ChannelKeyGrant(
 )
 
 /**
- * The two control events that distribute channel keys on an encrypted channel (PLANNING #33 phase C). Both
+ * The two control events that distribute channel keys on an encrypted channel. Both
  * are ordinary signed events with `vesta.*` types, so the relay lets them through the envelope check.
  *
  * - `vesta.channel-key-request`: payload `{ publicKey, x25519PublicKey }` (both base64url). Self-authenticating:

@@ -155,4 +155,4 @@ The three implementations share identical semantics: `applyLocal` never advances
 ## See also
 
 - [events.md](events.md) — what an event looks like before you project it
-- [PLANNING.md §Conflict Resolution Strategy](../PLANNING.md) — design rationale and the broader pattern taxonomy
+- [design.md](design.md): the reasoning behind last-writer-wins and append-only as the two built-in policies

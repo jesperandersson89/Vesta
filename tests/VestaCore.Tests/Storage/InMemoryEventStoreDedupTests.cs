@@ -5,7 +5,7 @@ namespace VestaCore.Tests.Storage;
 
 /// <summary>
 /// Idempotent-append regression tests for <see cref="InMemoryEventStore"/>.
-/// Part of TODO #11 (reconnect / outbox correctness): a client that retries
+/// Part of reconnect and outbox correctness: a client that retries
 /// a publish after a dropped ACK must get the original sequence back, not a
 /// fresh one — otherwise the server stores duplicates and the broadcast feed
 /// is corrupted with phantom sequences.

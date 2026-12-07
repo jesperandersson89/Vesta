@@ -36,7 +36,7 @@ public sealed class EncryptedChannelOptions
 }
 
 /// <summary>
-/// An end-to-end encrypted channel on a <see cref="VestaConnection"/> (PLANNING #33 phase C). Encrypts on
+/// An end-to-end encrypted channel on a <see cref="VestaConnection"/>. Encrypts on
 /// <see cref="PublishAsync"/>, decrypts incoming events into <see cref="OnEvent"/> (payload replaced by the
 /// plaintext; the original ciphertext event is in <see cref="DecryptedEvent.Sealed"/>), requests keys from an
 /// admin when it has none, buffers events whose epoch key has not arrived, and — when opened as admin —

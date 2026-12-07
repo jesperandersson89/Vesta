@@ -1,6 +1,6 @@
 # vesta-client (Android)
 
-Kotlin / Android client library for the [Vesta protocol](../../PLANNING.md): self-sovereign Ed25519 identity,
+Kotlin / Android client library for the [Vesta protocol](../../docs/protocol.md): self-sovereign Ed25519 identity,
 signed events, offline-first sync (local cache + outbox) against any Vesta relay, relay failover, per-channel
 end-to-end encryption, identity backup and device groups. A peer of the C#, TypeScript and Python SDKs: same wire
 format, same behaviour, same cross-language test vectors.
@@ -161,5 +161,5 @@ channel-key crypto) are pinned in the tests; a mismatch with the C#/TS/Python SD
 
 ## Publishing
 
-Maintainers: see the `## Releasing` section of [PLANNING.md](../../PLANNING.md). The version lives in
+Maintainers: see the Releasing section of [CONTRIBUTING.md](../../CONTRIBUTING.md#releasing). The version lives in
 `gradle.properties` (`VERSION_NAME`) and must agree with the other SDKs (`.github/scripts/check-version.ps1`).

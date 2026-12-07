@@ -7,7 +7,7 @@ namespace Vesta;
 /// group by replaying its <c>vesta/identity/{groupId}</c> channel.
 ///
 /// <para>
-/// Trust rules (Phase 1):
+/// Trust rules:
 /// </para>
 /// <list type="bullet">
 ///   <item>
@@ -27,7 +27,7 @@ namespace Vesta;
 ///   <item>
 ///     A <c>vesta.identity.unlink</c> event is honored only if signed by a
 ///     trusted member, and removes <c>targetClientId</c> from the trusted set.
-///     (Conflict resolution for mutual revocation is a Phase 2 concern.)
+///     (Resolving mutual revocation, two members unlinking each other, is not handled.)
 ///   </item>
 ///   <item>
 ///     Signature verification of the event itself is the caller's
@@ -91,7 +91,7 @@ public sealed class DeviceGroupProjection : EventReducer<DeviceGroup>
         // Founder bootstrap: if the group is empty, the first announce establishes the founder.
         // We cannot recover the founder's public key from the event alone — store empty string
         // as a placeholder. A reciprocal link event from the founder, or a verifiable public-key
-        // lookup, can fill this in later. For Phase 1 this is acceptable: the trust set keys
+        // lookup, can fill this in later. That is acceptable here: the trust set keys
         // on clientId, the public key is informational.
         if (_members.Count == 0)
         {

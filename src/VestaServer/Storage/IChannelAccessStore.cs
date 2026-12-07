@@ -162,7 +162,7 @@ public interface IChannelAccessStore
   /// an already-deleted channel succeeds without changing the original
   /// <c>deleted_at</c> timestamp. Returns false if the channel does not exist
   /// (and was therefore not deleted). Existing events are retained until a
-  /// future hard-delete sweep (see TODO #12b).
+  /// future hard-delete sweep (the channel pruner).
   /// </summary>
   Task<bool> DeleteChannelAsync(string channelId, CancellationToken cancellationToken = default);
 

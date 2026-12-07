@@ -58,7 +58,7 @@ public class DecryptFailure(public val sealed: SequencedEvent, public val error:
 }
 
 /**
- * An end-to-end encrypted channel on a [VestaConnection] (PLANNING #33 phase C; see `docs/encryption.md`).
+ * An end-to-end encrypted channel on a [VestaConnection] (see `docs/encryption.md`).
  * Encrypts on [publish], decrypts incoming events into [events] (payload replaced by the plaintext; the original
  * ciphertext event is [DecryptedEvent.sealed]), requests keys from an admin when it has none, buffers events
  * whose epoch key has not arrived and, when opened as admin, answers key requests and rotates keys. The relay

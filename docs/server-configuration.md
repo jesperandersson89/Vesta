@@ -137,7 +137,7 @@ All ten per-app limits are enforced today (set via `IAppStore.SetQuotasAsync`, `
 | `retention_days`          | Background sweep (`AppQuotaPruner`)    | n/a — silent deletion                       |
 | `max_events_per_channel`  | Background sweep (`AppQuotaPruner`)    | n/a — silent deletion                       |
 
-`publish_rate_per_minute` uses an in-memory token bucket per `(appId, clientId)` — good enough for a single-host relay (multi-host needs a shared backend, tracked under TODO #15). The bucket refills continuously at `rate / 60` tokens per second and caps at the configured rate.
+`publish_rate_per_minute` uses an in-memory token bucket per `(appId, clientId)` — good enough for a single-host relay (multi-host would need a shared backend). The bucket refills continuously at `rate / 60` tokens per second and caps at the configured rate.
 
 `total_storage_bytes` is checked against an in-process cached rollup maintained by `IAppStorageAccountant` (default `InMemoryAppStorageAccountant`). The pruner sweep seeds and refreshes the cache via `SUM(pg_column_size(payload))` per app namespace; successful PUBLISHes increment it in-line. On a cold cache (server restart before the first sweep), PUBLISH is allowed.
 
@@ -181,7 +181,7 @@ The server exposes a small HTTP surface under `/admin/*` for operator tooling an
 3. `POST /admin/auth/verify { "publicKey": "...", "nonce": "...", "signature": "..." }` → `{ "token": "...", "expiresAt": "..." }` — server verifies the signature, checks the key against `Admin:BootstrapPublicKeys`, and issues a 32-byte bearer token cached for `AdminApi:TokenTtl` (default 1 h). Returns `401` on signature failure or unknown key.
 4. Subsequent requests carry `Authorization: Bearer <token>`. Missing or expired tokens return `401`.
 
-Tokens are kept in-process; a server restart invalidates everything. Multi-host deployments need a shared backend (tracked under TODO #15).
+Tokens are kept in-process; a server restart invalidates everything. Multi-host deployments need a shared backend.
 
 `/admin/auth/*` is rate limited per client IP (fixed one-minute window, `429` when exceeded). Admin tokens are bearer tokens: terminate TLS in front of the relay and never expose `/admin/*` over plain HTTP. Behind a TLS-terminating proxy every request shares the proxy's IP unless you opt in to `X-Forwarded-For` handling with `ForwardedHeaders:Enabled=true` — only do that when the relay is reachable exclusively through your trusted proxy, because it trusts the header from any sender.
 
@@ -441,7 +441,7 @@ Migrations run automatically at server startup when Postgres is configured (`Dat
 dotnet ef migrations add <Name> --project src/VestaServer/VestaServer.csproj
 ```
 
-**Never hand-write migration files.** A migration is two files (`<timestamp>_<Name>.cs` + `<timestamp>_<Name>.Designer.cs`) that must agree. The `.Designer.cs` carries the `[Migration]` attribute — without it, EF silently skips the migration and the schema is wrong. See [.github/copilot-instructions.md](../.github/copilot-instructions.md) for the full rule.
+**Do not hand-write migration files.** A migration is two files (`<timestamp>_<Name>.cs` + `<timestamp>_<Name>.Designer.cs`) that must agree. The `.Designer.cs` carries the `[Migration]` attribute, and without it EF silently skips the migration and the schema is wrong. See [CONTRIBUTING.md](../CONTRIBUTING.md#database-migrations) for the full rule.
 
 ## Endpoints
 
@@ -478,4 +478,4 @@ dotnet ef migrations add <Name> --project src/VestaServer/VestaServer.csproj
 ## See also
 
 - [events.md](events.md) — TTL events and the `metadata.ttlSeconds` contract
-- [PLANNING.md §Server-side Architecture](../PLANNING.md) — design rationale
+- [design.md](design.md): why the relay is built the way it is

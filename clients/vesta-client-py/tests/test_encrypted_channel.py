@@ -1,4 +1,4 @@
-"""Encrypted channel glue (phase C) through an in-process fake relay; mirrors the C# and TS flow tests."""
+"""Encrypted channel glue through an in-process fake relay; mirrors the C# and TS flow tests."""
 
 from __future__ import annotations
 

@@ -120,13 +120,13 @@ dependencies {
 `VestaProtocol.Client` depends on `VestaProtocol.Core` (protocol types); npm and PyPI ship a single
 `vesta-client` package per language; the Android AAR is `vesta-client` on Maven Central
 ([clients/vesta-client-android](clients/vesta-client-android/README.md)). See the `## Releasing` runbook in
-[PLANNING.md](PLANNING.md) for how these are published.
+[CONTRIBUTING.md](CONTRIBUTING.md#releasing) for how these are published.
 
 ### Get a relay to connect to
 
 Vesta apps connect to a **relay** (the server). **You do not deploy a relay to build an app** — relays are run by *operators*, and your app just needs a relay URL plus your identity:
 
-- **Production:** use a relay someone operates, e.g. an [Atrium](PLANNING.md#boundaries) managed endpoint. Real relays are `wss://` (TLS); mobile platforms refuse anything else.
+- **Production:** use a relay someone operates, e.g. an Atrium managed endpoint. Real relays are `wss://` (TLS); mobile platforms refuse anything else.
 - **Development:** run a throwaway local relay (needs Docker):
 
   ```bash

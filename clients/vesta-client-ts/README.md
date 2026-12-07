@@ -1,6 +1,6 @@
 # vesta-client
 
-TypeScript client library for the [Vesta protocol](../../PLANNING.md).
+TypeScript client library for the [Vesta protocol](../../docs/protocol.md).
 
 ## Installation
 

@@ -30,7 +30,7 @@ public sealed class KestrelRelayFixture : IDisposable
 }
 
 /// <summary>
-/// End-to-end #33 phase C through the real relay (in-memory store, Kestrel): an admin creates an encrypted
+/// End-to-end encrypted channel flow through the real relay (in-memory store, Kestrel): an admin creates an encrypted
 /// channel, a member joins and gets keys, both publish and read plaintext, the admin removes the member and
 /// rotates, and the removed member can neither read new events nor publish.
 /// </summary>

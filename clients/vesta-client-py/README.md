@@ -1,6 +1,6 @@
 # vesta-client (Python)
 
-Python client library for the [Vesta protocol](../../PLANNING.md).
+Python client library for the [Vesta protocol](../../docs/protocol.md).
 
 ## Installation
 

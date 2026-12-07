@@ -1,4 +1,4 @@
-"""Shared #35 sealed-box vectors; identical to SealingTests.cs, sealing.test.mjs and SealingTests.kt."""
+"""Shared sealed-box vectors, identical to SealingTests.cs, sealing.test.mjs and SealingTests.kt."""
 
 from __future__ import annotations
 

@@ -2,8 +2,8 @@ namespace VestaServer.Data.Entities;
 
 /// <summary>
 /// EF Core entity mapping for the "apps" table.
-/// An app owns a namespace — the first slug segment of every channel ID it uses.
-/// Quota columns are reserved for TODO #9b and currently always null (no limits enforced).
+/// An app owns a namespace: the first slug segment of every channel ID it uses.
+/// The nullable quota columns hold per-app limits; null means no limit.
 /// </summary>
 public sealed class AppEntity
 {
@@ -30,8 +30,7 @@ public sealed class AppEntity
   /// <summary>When true only the app owner may create channels in the namespace.</summary>
   public bool OwnerOnlyChannelCreation { get; set; }
 
-  // === Reserved for TODO #9b (per-app quotas & rate limits) ===
-  // Nullable means "no limit". Server does not enforce these yet.
+  // Per-app quotas and rate limits. Nullable means "no limit".
   public int? MaxChannels { get; set; }
   public int? MaxEventsPerChannel { get; set; }
   public int? MaxPayloadBytes { get; set; }

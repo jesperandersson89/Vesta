@@ -8,8 +8,8 @@ namespace VestaServer.Connections;
 /// 60-second window. Buckets refill continuously at <c>rate / 60</c> tokens per second
 /// and are capped at the configured rate (no burst beyond the per-minute allowance).
 ///
-/// In-memory and per-process — this is good enough for the relay's current single-host
-/// deployment. A multi-host deployment (TODO #15) would need a shared backend.
+/// In-memory and per-process, which is good enough for a single-host relay.
+/// A multi-host deployment would need a shared backend.
 /// </summary>
 public sealed class AppRateLimiter
 {

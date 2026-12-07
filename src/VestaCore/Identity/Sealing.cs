@@ -27,7 +27,7 @@ public sealed record SealedBox(string Epk, string N, string Ct)
 }
 
 /// <summary>
-/// Generic sealed box (PLANNING #35): encrypt arbitrary bytes to one recipient's X25519 public key. The same ECIES
+/// Generic sealed box: encrypt arbitrary bytes to one recipient's X25519 public key. The same ECIES
 /// construction as <see cref="ChannelCrypto.SealKey(ChannelKey, string, string, ReadOnlySpan{byte})"/>, generalised to any
 /// plaintext and a caller-chosen AAD, with its own HKDF label so a sealed box and a sealed channel key can never be
 /// confused: ephemeral X25519 × recipient X25519 → HKDF-SHA256(salt = epk ‖ recipientPub, info = "vesta-seal-v1")

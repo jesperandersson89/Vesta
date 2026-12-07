@@ -3,7 +3,7 @@ name: Release SDK packages
 # Publishes VestaProtocol.Core + VestaProtocol.Client (NuGet), vesta-client (npm), vesta-client (PyPI) and
 # io.github.jesperandersson89:vesta-client (Maven Central, Android) from a single shared version, tagged as vX.Y.Z.
 # NuGet, npm and PyPI authenticate via OIDC trusted publishing; Maven Central uses a Portal token + GPG key from the
-# `release` environment secrets — see the "Releasing" section in PLANNING.md for the one-time registry setup.
+# `release` environment secrets, see "Releasing" in CONTRIBUTING.md for the one-time registry setup.
 
 on:
   push:
@@ -220,7 +220,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
 
       # Maven Central has no OIDC trusted publishing: a Central Portal user token and the GPG signing key
-      # live in the `release` environment secrets (see "Releasing" in PLANNING.md).
+      # live in the `release` environment secrets (see "Releasing" in CONTRIBUTING.md).
       - name: Publish to Maven Central (skip if this version is already there)
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}

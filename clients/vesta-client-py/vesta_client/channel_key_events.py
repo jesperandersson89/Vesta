@@ -1,5 +1,5 @@
 """
-The two control events that distribute channel keys on an encrypted channel (PLANNING #33 phase C).
+The two control events that distribute channel keys on an encrypted channel.
 Both are ordinary signed events with ``vesta.*`` types, so the relay lets them through the envelope
 check and they ride the normal catch-up. Mirrors the C# ``ChannelKeyEvents``.
 

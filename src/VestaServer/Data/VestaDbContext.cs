@@ -103,7 +103,7 @@ public sealed class VestaDbContext(DbContextOptions<VestaDbContext> options) : D
             entity.Property(e => e.ThrottlePerMinute).HasColumnName("throttle_per_minute");
             entity.Property(e => e.OwnerOnlyChannelCreation).HasColumnName("owner_only_channel_creation").HasDefaultValue(false);
 
-            // Reserved for TODO #9b — all nullable, server does not enforce yet.
+            // Per-app quotas, all nullable (null means no limit).
             entity.Property(e => e.MaxChannels).HasColumnName("max_channels");
             entity.Property(e => e.MaxEventsPerChannel).HasColumnName("max_events_per_channel");
             entity.Property(e => e.MaxPayloadBytes).HasColumnName("max_payload_bytes");

@@ -74,7 +74,7 @@ public sealed record RegisterAppMessage(
 /// in <c>Admin:BootstrapPublicKeys</c>). The channel is marked deleted; any
 /// subsequent PUBLISH, SUBSCRIBE, FETCH, or CREATE_CHANNEL for that ID is
 /// rejected with <c>CHANNEL_DELETED</c>. Existing events are retained until a
-/// future hard-delete sweep (see TODO #12b).
+/// future hard-delete sweep (the channel pruner).
 /// </summary>
 public sealed record DeleteChannelMessage(
     string ChannelId

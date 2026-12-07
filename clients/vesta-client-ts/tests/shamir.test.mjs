@@ -1,4 +1,4 @@
-// Shared #35 Shamir vectors; identical to ShamirTests.cs, test_shamir.py and ShamirTests.kt.
+// Shared Shamir vectors, identical to ShamirTests.cs, test_shamir.py and ShamirTests.kt.
 // Run after `npm run build` — imports the compiled output from `dist/`.
 
 import { test } from "node:test";

@@ -8,7 +8,7 @@ using VestaServer.Storage;
 namespace VestaServer.Tests;
 
 /// <summary>
-/// Relay side of per-channel encryption (#33 phase A): the <c>encrypted</c> flag on CREATE_CHANNEL,
+/// Relay side of per-channel encryption: the <c>encrypted</c> flag on CREATE_CHANNEL,
 /// the WELCOME <c>features</c> list, the envelope shape check on PUBLISH, REVOKE_ACCESS and the
 /// <c>max_encrypted_channels</c> quota. The relay never sees a key; these tests only use envelopes.
 /// </summary>

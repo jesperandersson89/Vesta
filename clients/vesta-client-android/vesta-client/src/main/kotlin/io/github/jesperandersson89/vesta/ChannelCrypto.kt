@@ -91,7 +91,7 @@ public class ChannelKeyPair private constructor(private val privateKey: X25519Pr
 }
 
 /**
- * Encryption primitives for end-to-end encrypted channels (PLANNING #33, phase B), byte-compatible with the
+ * Encryption primitives for end-to-end encrypted channels (see `docs/encryption.md`), byte-compatible with the
  * C#, TypeScript and Python SDKs; the shared vectors are pinned in `ChannelCryptoTests`.
  *
  * - [encryptPayload] / [decryptPayload]: AES-256-GCM over the RFC 8785 canonical JSON of the app payload,

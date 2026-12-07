@@ -452,7 +452,7 @@ async Task RemoveItemAsync(int index)
 // todo list itself already syncs across devices that share credentials. Device-group pairing
 // instead proves that two distinct Ed25519 identities (two different local keypairs, e.g. one
 // per device) belong to the same person via signed link events on a dedicated identity channel
-// (`vesta/identity/{groupId}`) — see PLANNING.md "Cross-Device Identity (Device Groups)".
+// (`vesta/identity/{groupId}`); see docs/identity.md.
 
 string? LoadGroupId()
     => File.Exists(groupFilePath)

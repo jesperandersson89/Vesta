@@ -5,7 +5,7 @@ using Vesta;
 namespace VestaCore.Tests;
 
 /// <summary>
-/// Shared #33 phase-B vectors (generated with Python <c>cryptography</c>; pinned identically in
+/// Shared vectors (generated with Python <c>cryptography</c>; pinned identically in
 /// <c>channel-crypto.test.mjs</c> and <c>test_channel_crypto.py</c>). Any SDK must reproduce every value.
 /// </summary>
 public class ChannelCryptoTests

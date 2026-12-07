@@ -88,7 +88,7 @@ None of these can be enforced by Vesta, so design for them:
 | reject an impossible action (a task completed before it was created) | Accepted and relayed. Validate in the reducer, or have a trusted writer re-check and confirm. |
 | keep clients from lying about time                  | `timestamp` is author-claimed (signed, but the author chose it). See below.                        |
 | trust `metadata`, `replace` or `volatile`           | These transport hints are **unsigned**; keep anything that matters in `payload`.                   |
-| hide payloads from the operator                     | Payloads are stored in the clear today; per-channel encryption is planned ([PLANNING.md](../PLANNING.md)). Until then, do not put secrets in events. |
+| hide payloads from the operator                     | Use an [encrypted channel](encryption.md). Payloads on ordinary channels are stored in the clear, so do not put secrets in events there. |
 
 ### Time
 

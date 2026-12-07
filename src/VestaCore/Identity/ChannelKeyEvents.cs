@@ -13,7 +13,7 @@ public sealed record ChannelKeyRequest(string ClientId, byte[] PublicKey, byte[]
 public sealed record ChannelKeyGrant(string AdminClientId, string RecipientClientId, IReadOnlyList<SealedChannelKey> Keys);
 
 /// <summary>
-/// The two control events that distribute channel keys on an encrypted channel (PLANNING #33 phase C).
+/// The two control events that distribute channel keys on an encrypted channel.
 /// Both are ordinary signed events with <c>vesta.*</c> types, so the relay lets them through the
 /// envelope check and they ride the normal catch-up.
 /// <list type="bullet">

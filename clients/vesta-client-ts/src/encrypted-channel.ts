@@ -1,5 +1,5 @@
 /**
- * An end-to-end encrypted channel on a `VestaConnection` (PLANNING #33 phase C). Encrypts on `publish`,
+ * An end-to-end encrypted channel on a `VestaConnection`. Encrypts on `publish`,
  * decrypts incoming events into the `event` listener (payload replaced by the plaintext; the original
  * ciphertext event is `sealed`), requests keys from an admin when it has none, buffers events whose epoch
  * key has not arrived, and — when opened as admin — answers key requests and rotates keys. The relay never

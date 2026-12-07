@@ -27,9 +27,9 @@ public sealed class AdminApiOptions
 ///   <item><c>POST /admin/auth/verify { publicKey, nonce, signature }</c> \u2192 verifies the signature, checks the public key against <see cref="IAdminStore"/>, issues a bearer token (cached for <see cref="AdminApiOptions.TokenTtl"/>).</item>
 ///   <item>Subsequent admin requests carry <c>Authorization: Bearer &lt;token&gt;</c>.</item>
 /// </list>
-/// Tokens are kept in-process \u2014 a server restart invalidates everything,
+/// Tokens are kept in-process, so a server restart invalidates everything,
 /// which matches the bootstrap nature of the admin allow-list. Multi-host
-/// deployments would need a shared backend (tracked under TODO #15).
+/// deployments would need a shared backend.
 /// </summary>
 public sealed class AdminAuthService(IAdminStore adminStore, Microsoft.Extensions.Options.IOptions<AdminApiOptions> options)
 {

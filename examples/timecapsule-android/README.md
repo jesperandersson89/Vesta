@@ -9,7 +9,7 @@ its app store listing are gone. That is something a hosted app cannot honestly p
 
 Jetpack Compose on top of the published [`vesta-client`](../../clients/vesta-client-android/README.md) library
 (`io.github.jesperandersson89:vesta-client`, see [`gradle/libs.versions.toml`](gradle/libs.versions.toml)); it needs
-**0.5.0 or newer**, the first release with `Shamir` and `Sealing`. Design and rationale: PLANNING.md #35.
+**0.5.0 or newer**, the first release with `Shamir` and `Sealing`. The capsule format is in [FORMAT.md](FORMAT.md).
 
 ## Choose your relay (this is your decision as the developer)
 
@@ -126,8 +126,8 @@ letters.
 
 Nobody can open a capsule **alone** before its date. *k* recipients who collude with a modified app can open it early;
 the app says so ("your friends promise not to peek"). Phone clocks are trusted: setting yours forward releases only
-*your* share early, which the model already allows. Rejected alternatives, with reasons, are in PLANNING.md #35 (drand
-timelock, author-held release, time-lock puzzles).
+*your* share early, which the model already allows. The app does not use timelock encryption (for example drand),
+author-held release or time-lock puzzles.
 
 Known costs, accepted for v1: a lost phone keeps the inbox key (rotating it would need every author to re-seal); there
 is no forward secrecy; a capsule cannot be retracted yet.
@@ -138,7 +138,7 @@ is no forward secrecy; a capsule cannot be retracted yet.
 - The mailbox is the index a restored phone rebuilds everything from.
 - [FORMAT.md](FORMAT.md) documents the format so a script can open a capsule without this app.
 
-Not in this version (see PLANNING.md #35): adding a second phone by pairing (only restore-from-phrase), relay
+Not in this version: adding a second phone by pairing (only restore-from-phrase), relay
 independence with `VestaAppConfig` + owner-signed manifests, a `.vcapsule` export file, a reference opener script, an
 offline "open together" by QR in one room, retraction, and photos.
 

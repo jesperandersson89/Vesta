@@ -54,7 +54,7 @@ Channel: `{appId}/{sha256(username:password)[:16]}`
 This is a **separate mechanism** from the username/password channel sharing above — it proves
 two distinct Ed25519 identities (e.g. two different machines) belong to the same person via
 signed link events on a dedicated identity channel (`vesta/identity/{groupId}`), independent of
-which todo list they're editing. See `PLANNING.md` → "Cross-Device Identity (Device Groups)".
+which todo list they're editing. See [identity.md](../../docs/identity.md) for device groups.
 
 | Command | Run on | Effect |
 | --- | --- | --- |

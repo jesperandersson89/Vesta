@@ -14,7 +14,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Shared #33 phase-B vectors; identical to ChannelCryptoTests.cs, channel-crypto.test.mjs and test_channel_crypto.py. */
+/** Shared vectors, identical to ChannelCryptoTests.cs, channel-crypto.test.mjs and test_channel_crypto.py. */
 class ChannelCryptoTests {
     private val seedA: ByteArray = ByteArray(32) { it.toByte() }
     private val seedB: ByteArray = ByteArray(32) { (32 + it).toByte() }

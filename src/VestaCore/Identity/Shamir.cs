@@ -26,7 +26,7 @@ public sealed record ShamirShare(int Index, byte[] Value)
 }
 
 /// <summary>
-/// Shamir secret sharing over GF(256) (PLANNING #35, Feature K): split a secret into <c>n</c> shares so that any
+/// Shamir secret sharing over GF(256): split a secret into <c>n</c> shares so that any
 /// <c>k</c> of them rebuild it and <c>k − 1</c> reveal nothing. Byte-compatible with <c>shamir.py</c>,
 /// <c>shamir.ts</c> and the Kotlin <c>Shamir</c>; the shared vectors live in the four test suites.
 /// <list type="bullet">

@@ -3,7 +3,7 @@ using Vesta;
 namespace VestaClient.Tests;
 
 /// <summary>
-/// Client side of encrypted channels, phase A: WELCOME <c>features</c>, the
+/// Client side of encrypted channels: WELCOME <c>features</c>, the
 /// <see cref="VestaConnection.CreateChannelAsync"/> <c>encrypted</c> gate, <see cref="VestaConnection.RevokeAccessAsync"/>
 /// and the <c>ENCRYPTION_REQUIRED</c> classification. Mirrors <c>encrypted-channels.test.mjs</c> and
 /// <c>test_encrypted_channels.py</c>.

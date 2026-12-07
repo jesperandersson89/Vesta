@@ -1,5 +1,5 @@
 """
-An end-to-end encrypted channel on a :class:`VestaConnection` (PLANNING #33 phase C). Encrypts on
+An end-to-end encrypted channel on a :class:`VestaConnection`. Encrypts on
 :meth:`EncryptedChannel.publish`, decrypts incoming events into the ``on_event`` callback (payload replaced
 by the plaintext; the original ciphertext event is ``sealed``), requests keys from an admin when it has
 none, buffers events whose epoch key has not arrived, and - when opened as admin - answers key requests

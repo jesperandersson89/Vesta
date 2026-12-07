@@ -1,8 +1,8 @@
 """
-Cross-device identity (device groups) — Python SDK.
+Cross-device identity (device groups) in the Python SDK.
 
-Mirrors ``VestaCore.Identity`` from the C# implementation. See ``PLANNING.md``
-→ "Cross-Device Identity" for the design rationale.
+Mirrors ``VestaCore.Identity`` from the C# implementation. See ``docs/design.md``
+for the design rationale.
 """
 
 from __future__ import annotations
@@ -207,7 +207,7 @@ class DeviceGroupProjection:
     Client-side reducer that materializes the current membership of a device
     group by replaying its ``vesta/identity/{group_id}`` channel.
 
-    Trust rules (Phase 1):
+    Trust rules:
 
     * The author of the first ``announce`` event is self-trusted (founder).
     * A ``link`` event is honored only if its signer is already trusted; it

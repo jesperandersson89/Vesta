@@ -1,5 +1,5 @@
 """
-Shamir secret sharing over GF(256) (PLANNING #35, Feature K): split a secret into ``n`` shares so that any
+Shamir secret sharing over GF(256): split a secret into ``n`` shares so that any
 ``k`` of them rebuild it and ``k - 1`` reveal nothing.
 
 Byte-compatible with the C# ``Shamir``, the TypeScript ``shamir.ts`` and the Kotlin ``Shamir``; the shared

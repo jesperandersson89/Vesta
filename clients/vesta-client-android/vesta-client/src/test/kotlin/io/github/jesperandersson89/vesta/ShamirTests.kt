@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/** Shared #35 Shamir vectors; identical to ShamirTests.cs, shamir.test.mjs and test_shamir.py. */
+/** Shared Shamir vectors; identical to ShamirTests.cs, shamir.test.mjs and test_shamir.py. */
 class ShamirTests {
     private val secret: ByteArray = "vesta-shamir-v1!".toByteArray(Charsets.UTF_8)
     private val coefficients: ByteArray = ByteArray(32) { (0x80 + it).toByte() }

@@ -1,4 +1,4 @@
-"""Shared #33 phase-B vectors; identical to ChannelCryptoTests.cs and channel-crypto.test.mjs."""
+"""Shared vectors, identical to ChannelCryptoTests.cs and channel-crypto.test.mjs."""
 
 from __future__ import annotations
 

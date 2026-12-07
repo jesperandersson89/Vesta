@@ -8,7 +8,7 @@ using VestaServer.Storage;
 namespace VestaServer.Tests;
 
 /// <summary>
-/// Integration tests for the per-app quota enforcement added in TODO #9b:
+/// Integration tests for per-app quota enforcement:
 /// <c>max_payload_bytes</c>, <c>publish_rate_per_minute</c>, and <c>max_channels</c>.
 /// </summary>
 public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>

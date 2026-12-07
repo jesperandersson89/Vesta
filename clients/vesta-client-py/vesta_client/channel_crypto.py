@@ -1,5 +1,5 @@
 """
-Encryption primitives for end-to-end encrypted channels (PLANNING #33, phase B).
+Encryption primitives for end-to-end encrypted channels (see ``docs/encryption.md``).
 
 Byte-compatible with the C# ``ChannelCrypto`` and the TypeScript ``channel-crypto.ts``; the shared
 vectors live in ``tests/test_channel_crypto.py``.

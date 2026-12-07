@@ -1,4 +1,4 @@
-"""Shared #35 Shamir vectors; identical to ShamirTests.cs, shamir.test.mjs and ShamirTests.kt."""
+"""Shared Shamir vectors, identical to ShamirTests.cs, shamir.test.mjs and ShamirTests.kt."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Encrypted channels (relay phase A): WELCOME ``features``, ``create_channel(encrypted=...)`` gating,
+"""Encrypted channels (relay side): WELCOME ``features``, ``create_channel(encrypted=...)`` gating,
 ``revoke_access`` and ENCRYPTION_REQUIRED classification. Mirrors the C# / TS tests."""
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
-// Encrypted channels (relay phase A): WELCOME `features`, `createChannel({ encrypted })` gating,
+// Encrypted channels (relay side): WELCOME `features`, `createChannel({ encrypted })` gating,
 // `revokeAccess`, and ENCRYPTION_REQUIRED classification. Mirrors the C# EncryptedChannelClientTests.
-// Run after `npm run build` — imports the compiled output from `dist/`.
+// Run after `npm run build`; imports the compiled output from `dist/`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

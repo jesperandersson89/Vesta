@@ -7,7 +7,7 @@ namespace VestaServer.Storage;
 
 /// <summary>
 /// PostgreSQL implementation of <see cref="IEventStore"/> using raw Npgsql.
-/// Uses the "channel_sequences" table for atomic per-channel sequence generation (Option B).
+/// Uses the "channel_sequences" table for atomic per-channel sequence generation.
 /// The event hot path (append/read) bypasses EF Core for performance.
 /// </summary>
 public sealed class NpgsqlEventStore(NpgsqlDataSource dataSource) : IEventStore

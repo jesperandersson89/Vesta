@@ -165,4 +165,4 @@ A client reconnecting after downtime sends `FETCH { channelId, sinceSequence }` 
 
 - [projections.md](projections.md) — turning event streams into materialized state
 - [protocol.md](protocol.md) — the full wire message reference
-- [PLANNING.md §Event Schema](../PLANNING.md) — design rationale
+- [design.md](design.md): why events are signed and ordered the way they are

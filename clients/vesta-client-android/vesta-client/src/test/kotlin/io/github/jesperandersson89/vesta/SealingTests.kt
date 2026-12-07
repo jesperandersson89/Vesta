@@ -8,7 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/** Shared #35 sealed-box vectors; identical to SealingTests.cs, sealing.test.mjs and test_sealing.py. */
+/** Shared sealed-box vectors; identical to SealingTests.cs, sealing.test.mjs and test_sealing.py. */
 class SealingTests {
     private val seedB: ByteArray = ByteArray(32) { (32 + it).toByte() }
     private val ephemeral: ChannelKeyPair = ChannelKeyPair.fromPrivateKey(ByteArray(32) { 0x07 })

@@ -494,7 +494,7 @@ public sealed class ProtocolHandler(
             return;
         }
 
-        // Per-app quota enforcement (TODO #9b: max_payload_bytes + publish rate).
+        // Per-app quota enforcement (max payload size and publish rate).
         if (!await EnforcePublishQuotasAsync(connection, publish, cancellationToken))
             return;
 
