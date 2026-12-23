@@ -161,37 +161,6 @@ public sealed class HistoryCopyTests : IDisposable
         Assert.Equal(7, (await store.GetChannelPositionsAsync())[Channel]);
     }
 
-    [Fact]
-    public async Task Open_DatabaseFromBeforeHistoryCopy_KeepsItsPositionAndTreatsOldEventsAsNotCopyable()
-    {
-        string connectionString = $"Data Source={Path.Combine(_directory, "old.db")}";
-        VestaEvent Event(string type) => new(
-            Guid.NewGuid(), Channel, DateTimeOffset.UtcNow, "c", type, JsonSerializer.SerializeToElement("x"));
-        using (SqliteClientEventStore old = new(connectionString))
-        {
-            await old.StoreEventAsync(new SequencedEvent(Event("old"), 4, DateTimeOffset.UtcNow));
-            await old.EnqueueOutboxAsync(Event("queued"));
-        }
-        using (SqliteConnection raw = new(connectionString))
-        {
-            raw.Open();
-            using SqliteCommand downgrade = raw.CreateCommand();
-            downgrade.CommandText = """
-                DROP INDEX idx_events_own; ALTER TABLE events DROP COLUMN own; ALTER TABLE outbox DROP COLUMN hints;
-                DROP TABLE positions; DROP TABLE timelines;
-                """;
-            downgrade.ExecuteNonQuery();
-        }
-
-        using SqliteClientEventStore store = new(connectionString);
-        await store.StoreOwnEventAsync(new SequencedEvent(Event("new"), 5, DateTimeOffset.UtcNow));
-
-        Assert.Equal("queued", Assert.Single(await store.GetPendingOutboxAsync()).Event.EventType);
-        Assert.Equal("new", Assert.Single(await store.GetOwnEventsAsync(Channel, 0, 100)).Event.EventType);
-        Assert.Equal(5, await store.GetLatestSequenceAsync(Channel));
-        Assert.Equal(2, (await store.GetEventsAsync(Channel, 0)).Count);
-    }
-
     private RelayClient CreateClient(string name, HistoryCopy mode = HistoryCopy.OwnEvents, Func<VestaEvent, bool>? filter = null)
         => new(Path.Combine(_directory, name), mode, filter);
 

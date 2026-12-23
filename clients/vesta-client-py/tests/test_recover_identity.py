@@ -12,6 +12,8 @@ import unittest
 from typing import Any
 from unittest import mock
 
+from welcome import WELCOME
+
 from vesta_client import IdentityBackupOptions, RelayBackup, VestaAppConfig, VestaConnection, VestaIdentity
 from vesta_client.relay import RelaysExhaustedError
 
@@ -29,7 +31,7 @@ class _ScriptedRelaySocket:
     async def send(self, data: str) -> None:
         msg = json.loads(data)
         if msg["type"] == "HELLO":
-            self._incoming.put_nowait(json.dumps({"type": "WELCOME", "serverId": "scripted", "channels": []}))
+            self._incoming.put_nowait(json.dumps({**WELCOME, "serverId": "scripted", "channels": []}))
         elif msg["type"] == "FETCH":
             self.fetches.append(msg)
             events = [

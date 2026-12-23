@@ -28,7 +28,7 @@ public class RequireAppRegistrationTests : IClassFixture<WebApplicationFactory<P
   public async Task RegisterApp_Succeeds()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-1", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-1", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws); // WELCOME
 
     await SendAsync(ws, new RegisterAppMessage("myapp"));
@@ -54,7 +54,7 @@ public class RequireAppRegistrationTests : IClassFixture<WebApplicationFactory<P
   public async Task RegisterApp_Duplicate_Rejected()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-2", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-2", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     await SendAsync(ws, new RegisterAppMessage("dupapp"));
@@ -71,7 +71,7 @@ public class RequireAppRegistrationTests : IClassFixture<WebApplicationFactory<P
   public async Task RegisterApp_InvalidId_Rejected()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-3", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-3", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     await SendAsync(ws, new RegisterAppMessage("Bad/Id"));
@@ -85,7 +85,7 @@ public class RequireAppRegistrationTests : IClassFixture<WebApplicationFactory<P
   public async Task Publish_UnknownApp_Rejected()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-4", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-4", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     VestaEvent evt = CreateEvent("unregistered/chat", "client-4");
@@ -101,7 +101,7 @@ public class RequireAppRegistrationTests : IClassFixture<WebApplicationFactory<P
   public async Task Publish_RegisteredApp_Accepted()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-5", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-5", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     await SendAsync(ws, new RegisterAppMessage("realapp"));
@@ -121,7 +121,7 @@ public class RequireAppRegistrationTests : IClassFixture<WebApplicationFactory<P
   public async Task Subscribe_UnknownApp_Rejected()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-6", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-6", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     await SendAsync(ws, new SubscribeMessage("ghost/room", FromSequence: null));
@@ -135,7 +135,7 @@ public class RequireAppRegistrationTests : IClassFixture<WebApplicationFactory<P
   public async Task CreateChannel_UnknownApp_Rejected()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-7", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-7", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     await SendAsync(ws, new CreateChannelMessage("ghost/priv", "private", []));
@@ -152,7 +152,7 @@ public class RequireAppRegistrationTests : IClassFixture<WebApplicationFactory<P
 
     // HELLO referencing a channel under an unregistered app; server should send an
     // UNKNOWN_APP error frame and still WELCOME the connection with that channel rejected.
-    await SendAsync(ws, new HelloMessage("client-8", ["nope/chat"], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-8", ["nope/chat"], new Dictionary<string, long>(), ProtocolVersion.Current));
 
     ProtocolMessage? first = await ReceiveAsync(ws);
     ErrorMessage error = Assert.IsType<ErrorMessage>(first);

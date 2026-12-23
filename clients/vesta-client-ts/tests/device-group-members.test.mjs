@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { VestaConnection, VestaIdentity, buildAnnounce, buildLink, deviceGroupChannel, generateGroupId } from "../dist/index.js";
+import { WELCOME } from "./welcome.mjs";
 
 class FakeRelaySocket {
     constructor(stored, maxPage) {
@@ -57,7 +58,7 @@ function connected(stored, maxPage, identity) {
     });
     conn.connect();
     socket.open();
-    socket.inject({ type: "WELCOME", serverId: "s1", channels: [] });
+    socket.inject({ ...WELCOME, serverId: "s1", channels: [] });
     return { conn, socket: () => socket };
 }
 

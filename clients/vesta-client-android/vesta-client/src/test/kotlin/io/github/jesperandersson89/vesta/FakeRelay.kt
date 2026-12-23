@@ -75,6 +75,8 @@ class FakeRelay : VestaSocketFactory {
                 socket.clientId = message.getValue("clientId").jsonPrimitive.content
                 socket.inject(
                     "WELCOME",
+                    "protocolVersion" to JsonPrimitive(ProtocolVersion.CURRENT),
+                    "epoch" to JsonPrimitive("fake"),
                     "serverId" to JsonPrimitive("fake"),
                     "channels" to JsonArray(emptyList()),
                     "features" to JsonArray(listOf(JsonPrimitive(RelayFeatures.ENCRYPTED_CHANNELS))),

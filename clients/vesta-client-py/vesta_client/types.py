@@ -1,6 +1,6 @@
 """Vesta protocol type definitions."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 
@@ -78,6 +78,21 @@ class SequencedEvent:
 # Server messages
 
 
+# The wire protocol version. A relay and a client only talk to each other when it is equal; it is raised only
+# for changes the other side cannot ignore.
+PROTOCOL_VERSION = 1
+
+PROTOCOL_VERSION_MISMATCH = "PROTOCOL_VERSION_MISMATCH"
+
+
+def describe_version_mismatch(relay: int, client: int) -> str:
+    """Explain a mismatch and say which side has to be upgraded. Version 0 means none was sent."""
+    return (
+        f"The relay speaks protocol version {relay} and the client version {client}. "
+        f"Upgrade the {'relay' if relay < client else 'client'}."
+    )
+
+
 @dataclass
 class ChallengeMessage:
     """Nonce the client must sign (and return as PROVE) before WELCOME."""
@@ -89,14 +104,16 @@ class ChallengeMessage:
 class WelcomeMessage:
     server_id: str
     channels: list[str]
-    # Optional relay capabilities (see ``RelayFeatures``); empty on relays that predate the field.
-    features: list[str] = field(default_factory=list)
-    # Identifies the sequence numbering of this relay's database; None on relays that predate the field.
-    epoch: str | None = None
+    # 0 when the relay sent none. No other field is worth reading when it is not PROTOCOL_VERSION.
+    protocol_version: int
+    # Optional relay capabilities (see ``RelayFeatures``).
+    features: list[str]
+    # Identifies the sequence numbering of this relay's database.
+    epoch: str
     # The last sequence assigned in each channel subscribed by the HELLO.
-    latest_sequences: dict[str, int] = field(default_factory=dict)
-    # Which of ``channels`` are private here; None on relays that predate the field.
-    private_channels: list[str] | None = None
+    latest_sequences: dict[str, int]
+    # Which of ``channels`` are private here.
+    private_channels: list[str]
 
 
 class RelayFeatures:
@@ -104,14 +121,11 @@ class RelayFeatures:
 
     # The relay understands ``encrypted`` on CREATE_CHANNEL, enforces the encrypted envelope on
     # encrypted channels and supports REVOKE_ACCESS. Never create an encrypted channel on a relay
-    # that does not advertise this: an older relay would ignore the flag and store plaintext.
+    # that does not advertise this: it would ignore the flag and store plaintext.
     ENCRYPTED_CHANNELS = "encrypted-channels"
 
     # The operator accepts clients re-publishing their own older events after a move from another relay.
     HISTORY_COPY = "history-copy"
-
-    # The relay honours ``private`` on PUBLISH. Events for private channels are held back from relays without it.
-    PRIVATE_PUBLISH = "private-publish"
 
 
 @dataclass
@@ -152,8 +166,8 @@ ServerMessage = (
 )
 
 
-def parse_server_message(data: dict[str, Any]) -> ServerMessage:
-    """Parse a raw JSON dict into a typed server message."""
+def parse_server_message(data: dict[str, Any]) -> ServerMessage | None:
+    """Parse a raw JSON dict into a typed server message, or None for a type this SDK does not know."""
     msg_type = data.get("type")
     match msg_type:
         case "CHALLENGE":
@@ -162,10 +176,11 @@ def parse_server_message(data: dict[str, Any]) -> ServerMessage:
             return WelcomeMessage(
                 server_id=data["serverId"],
                 channels=data["channels"],
-                features=list(data.get("features") or []),
-                epoch=data.get("epoch"),
-                latest_sequences=dict(data.get("latestSequences") or {}),
-                private_channels=data.get("privateChannels"),
+                protocol_version=data.get("protocolVersion", 0),
+                features=list(data.get("features", [])),
+                epoch=data.get("epoch", ""),
+                latest_sequences=dict(data.get("latestSequences", {})),
+                private_channels=list(data.get("privateChannels", [])),
             )
         case "EVENT":
             return EventMessage(
@@ -194,4 +209,4 @@ def parse_server_message(data: dict[str, Any]) -> ServerMessage:
                 channel_id=data.get("channelId"),
             )
         case _:
-            raise ValueError(f"Unknown message type: {msg_type}")
+            return None

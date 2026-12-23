@@ -71,7 +71,7 @@ public class HelloProofTests(WebApplicationFactory<Program> baseFactory) : IClas
         using VestaIdentity identity = VestaIdentity.Generate();
         using WebSocket ws = await ConnectAsync(factory);
 
-        await SendAsync(ws, new HelloMessage(identity.ClientId, [], new Dictionary<string, long>(), Base64Url.Encode(identity.PublicKey)));
+        await SendAsync(ws, new HelloMessage(identity.ClientId, [], new Dictionary<string, long>(), ProtocolVersion.Current, Base64Url.Encode(identity.PublicKey)));
 
         Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
     }
@@ -82,11 +82,11 @@ public class HelloProofTests(WebApplicationFactory<Program> baseFactory) : IClas
         await using WebApplicationFactory<Program> factory = CreateFactory(("Protocol:RequireHelloProof", "true"));
         using VestaIdentity identity = VestaIdentity.Generate();
         using WebSocket legacy = await ConnectAsync(factory);
-        await SendAsync(legacy, new HelloMessage(identity.ClientId, [], new Dictionary<string, long>(), Base64Url.Encode(identity.PublicKey)));
+        await SendAsync(legacy, new HelloMessage(identity.ClientId, [], new Dictionary<string, long>(), ProtocolVersion.Current, Base64Url.Encode(identity.PublicKey)));
         Assert.Equal("PROOF_REQUIRED", Assert.IsType<ErrorMessage>(await ReceiveAsync(legacy)).Code);
 
         using WebSocket keyless = await ConnectAsync(factory);
-        await SendAsync(keyless, new HelloMessage("no-key", [], new Dictionary<string, long>(), ProofSupported: true));
+        await SendAsync(keyless, new HelloMessage("no-key", [], new Dictionary<string, long>(), ProtocolVersion.Current, ProofSupported: true));
         Assert.Equal("PROOF_REQUIRED", Assert.IsType<ErrorMessage>(await ReceiveAsync(keyless)).Code);
     }
 
@@ -129,7 +129,7 @@ public class HelloProofTests(WebApplicationFactory<Program> baseFactory) : IClas
         await using WebApplicationFactory<Program> factory = CreateFactory(
             ("Admin:BootstrapPublicKeys:0", Base64Url.Encode(admin.PublicKey)));
         using WebSocket ws = await ConnectAsync(factory);
-        await SendAsync(ws, new HelloMessage(admin.ClientId, [], new Dictionary<string, long>(), Base64Url.Encode(admin.PublicKey)));
+        await SendAsync(ws, new HelloMessage(admin.ClientId, [], new Dictionary<string, long>(), ProtocolVersion.Current, Base64Url.Encode(admin.PublicKey)));
         Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
 
         await SendAsync(ws, new DeleteChannelMessage("any/thing"));
@@ -148,7 +148,7 @@ public class HelloProofTests(WebApplicationFactory<Program> baseFactory) : IClas
         for (int i = 0; i < 3; i++)
         {
             WebSocket squatter = await ConnectAsync(factory);
-            await SendAsync(squatter, new HelloMessage(player.ClientId, [], new Dictionary<string, long>()));
+            await SendAsync(squatter, new HelloMessage(player.ClientId, [], new Dictionary<string, long>(), ProtocolVersion.Current));
             Assert.IsType<WelcomeMessage>(await ReceiveAsync(squatter));
             squatters.Add(squatter);
         }
@@ -185,7 +185,7 @@ public class HelloProofTests(WebApplicationFactory<Program> baseFactory) : IClas
     private static async Task<ChallengeMessage> StartHelloAsync(WebSocket ws, VestaIdentity identity, IReadOnlyList<string> channels)
     {
         await SendAsync(ws, new HelloMessage(
-            identity.ClientId, channels, new Dictionary<string, long>(), Base64Url.Encode(identity.PublicKey), ProofSupported: true));
+            identity.ClientId, channels, new Dictionary<string, long>(), ProtocolVersion.Current, Base64Url.Encode(identity.PublicKey), ProofSupported: true));
         return Assert.IsType<ChallengeMessage>(await ReceiveAsync(ws));
     }
 

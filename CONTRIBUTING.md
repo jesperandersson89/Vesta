@@ -95,10 +95,11 @@ The relay needs PostgreSQL `LISTEN`/`NOTIFY`, so it cannot run on a database wit
 
 ## Releasing
 
-The four SDK packages share one version, committed in four places that must agree:
+The four SDK packages share one version, committed in five places that must agree:
 
 - `Directory.Build.props` (`VersionPrefix`)
 - `clients/vesta-client-ts/package.json`
+- `clients/vesta-client-ts/src/version.ts` (sent to the relay in `HELLO`)
 - `clients/vesta-client-py/vesta_client/__init__.py` (`pyproject.toml` reads it)
 - `clients/vesta-client-android/gradle.properties` (`VERSION_NAME`)
 
@@ -116,7 +117,7 @@ Maven Central has no trusted publishing, so the `release` environment needs `MAV
 
 Only `VestaCore` and `VestaClient` are packable; `IsPackable` is false everywhere else and should stay that way.
 
-After a release is live, Dependabot opens a pull request per registry to bump the packages the examples pin. Do not bump them in the release commit. `examples.yml` starts as soon as `release.yml` ends, which is usually too early: npm takes a few minutes to serve a new version, and nuget.org lists `VestaProtocol.Client` before its dependency `VestaProtocol.Core`. Expect that first run to fail, wait until the packages resolve, and re-run it with `gh workflow run examples.yml -f sdk_version=X.Y.Z`.
+After a release is live, bump the packages the examples pin by hand. Do not do it in the release commit, where they cannot resolve yet. `examples.yml` starts as soon as `release.yml` ends, which is usually too early: npm takes a few minutes to serve a new version, and nuget.org lists `VestaProtocol.Client` before its dependency `VestaProtocol.Core`. Expect that first run to fail, wait until the packages resolve, and re-run it with `gh workflow run examples.yml -f sdk_version=X.Y.Z`.
 
 ## Things that have caught people out
 

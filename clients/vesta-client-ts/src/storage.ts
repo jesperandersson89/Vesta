@@ -49,13 +49,12 @@ export interface ClientEventStore {
     /**
      * Store an event this device published, once the relay confirmed it. Only the publisher still sees the
      * transport hints, so this is where the store learns what `getOwnEvents` may return: `replace` withdraws the
-     * client's older events of that type, and an event with a TTL never qualifies. A store without these two
-     * methods works, but has no history to copy.
+     * client's older events of that type, and an event with a TTL never qualifies.
      */
-    storeOwnEvent?(sequenced: SequencedEvent): Promise<void>;
+    storeOwnEvent(sequenced: SequencedEvent): Promise<void>;
 
     /** Events stored with `storeOwnEvent` that a relay would still hold, in (after, through], ascending. */
-    getOwnEvents?(channelId: string, after: number, through: number, limit?: number): Promise<SequencedEvent[]>;
+    getOwnEvents(channelId: string, after: number, through: number, limit?: number): Promise<SequencedEvent[]>;
 
     /**
      * Latest sequence received for a channel, or 0 if none. Counts events that were already stored under an
@@ -66,15 +65,11 @@ export interface ClientEventStore {
     /** Map of channelId to latest cached sequence, for reconnect catch-up. */
     getChannelPositions(): Promise<Record<string, number>>;
 
-    /**
-     * The saved timeline of every channel: which local sequences came from which relay numbering. Without
-     * `getTimelines` / `saveTimeline` the connection remembers this only while it lives, and may skip events
-     * when the app restarts after moving between relays.
-     */
-    getTimelines?(): Promise<Record<string, TimelineSegment[]>>;
+    /** The saved timeline of every channel: which local sequences came from which relay numbering. */
+    getTimelines(): Promise<Record<string, TimelineSegment[]>>;
 
     /** Replace the saved timeline of a channel. Always called before events from a new relay are stored. */
-    saveTimeline?(channelId: string, segments: TimelineSegment[]): Promise<void>;
+    saveTimeline(channelId: string, segments: TimelineSegment[]): Promise<void>;
 
     // Outbox
 

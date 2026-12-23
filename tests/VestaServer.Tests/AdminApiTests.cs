@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -157,6 +158,27 @@ public class AdminApiTests : IClassFixture<AdminApiTests.Fixture>
     Assert.True(body.TryGetProperty("activeConnections", out _));
     Assert.True(body.TryGetProperty("totalApps", out _));
     Assert.True(body.TryGetProperty("totalChannels", out _));
+  }
+
+  [Theory]
+  [InlineData("vesta-ts/1.2.3", "vesta-ts/1.2.3")]
+  [InlineData("evil\nname", "unknown")]
+  [InlineData(null, "unknown")]
+  public async Task Metrics_CountsConnectionsPerClientSoftware(string? announced, string listedAs)
+  {
+    using WebSocket ws = await _fixture.Factory.Server.CreateWebSocketClient()
+        .ConnectAsync(new Uri(_fixture.Factory.Server.BaseAddress, "/ws"), CancellationToken.None);
+    HelloMessage hello = new("c", [], new Dictionary<string, long>(), ProtocolVersion.Current, Client: announced);
+    await ws.SendAsync(
+        JsonSerializer.SerializeToUtf8Bytes<ProtocolMessage>(hello, VestaJsonOptions.Default),
+        WebSocketMessageType.Text, true, CancellationToken.None);
+    await ws.ReceiveAsync(new ArraySegment<byte>(new byte[4096]), CancellationToken.None);
+
+    HttpClient client = await GetAuthenticatedClientAsync();
+    JsonElement metrics = await client.GetFromJsonAsync<JsonElement>("/admin/metrics");
+
+    Assert.True(metrics.GetProperty("clients").GetProperty(listedAs).GetInt32() >= 1);
+    Assert.False(metrics.GetProperty("clients").TryGetProperty("evil\nname", out _));
   }
 
   [Fact]

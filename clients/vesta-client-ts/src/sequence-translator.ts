@@ -4,7 +4,7 @@
  * that has only ever lived on one relay has a single segment starting at 0/0, so both numbers are equal.
  */
 export interface TimelineSegment {
-    /** The relay epoch, `url:<relay>` for a relay that does not announce one, or `""` for a numbering that is gone. */
+    /** The relay epoch, or `""` for a numbering that is gone. */
     epoch: string;
     relayStart: number;
     localStart: number;
@@ -23,7 +23,6 @@ interface Channel {
 }
 
 const RETIRED = "";
-const urlEpoch = (relay: string): string => `url:${relay}`;
 
 /**
  * Gives every channel one continuous local numbering, whichever relays its events came from.
@@ -70,10 +69,10 @@ export class SequenceTranslator {
 
     /**
      * Translate local positions for a HELLO to a relay whose epoch is not known yet: the position per known
-     * epoch, plus the plain `lastSequences` for relays that do not announce one.
+     * epoch, plus the plain `lastSequences` for channels with no known epoch. Those positions come from an app
+     * that keeps its own, and the relay takes them as its numbering unless they are ahead of it.
      */
     forHello(
-        relay: string,
         localPositions: Record<string, number>,
     ): { lastSequences: Record<string, number>; positions?: Record<string, Record<string, number>> } {
         this.epoch = RETIRED;
@@ -82,10 +81,10 @@ export class SequenceTranslator {
         const positions: Record<string, Record<string, number>> = {};
         for (const [channelId, local] of Object.entries(localPositions)) {
             const { segments } = this.get(channelId);
-            lastSequences[channelId] = segments.length === 0 ? local : positionIn(segments, urlEpoch(relay), local);
+            lastSequences[channelId] = segments.length === 0 ? local : 0;
 
             for (const { epoch } of segments) {
-                if (epoch === RETIRED || epoch.startsWith("url:")) continue;
+                if (epoch === RETIRED) continue;
                 const position = positionIn(segments, epoch, local);
                 if (position > 0) (positions[epoch] ??= {})[channelId] = position;
             }
@@ -95,26 +94,16 @@ export class SequenceTranslator {
 
     /** The relay said WELCOME: from here on, wire sequences are in its numbering. */
     enter(
-        relay: string,
-        epoch: string | null | undefined,
+        epoch: string,
         channels: readonly string[],
-        latestSequences?: Record<string, number> | null,
-        privateChannels?: readonly string[] | null,
+        latestSequences: Record<string, number>,
+        privateChannels: readonly string[],
     ): void {
-        this.epoch = epoch || urlEpoch(relay);
-
-        // The relay behind this URL was upgraded and now names its epoch: same numbering, better name.
-        if (epoch) {
-            for (const [channelId, channel] of this.channels) {
-                if (channel.segments.some((s) => s.epoch === epoch)) continue;
-                if (rename(channel, urlEpoch(relay), epoch)) this.changed.add(channelId);
-            }
-        }
-
+        this.epoch = epoch;
         for (const channelId of channels) {
-            const latest = latestSequences?.[channelId];
+            const latest: number | undefined = latestSequences[channelId];
             this.enterChannel(channelId, this.get(channelId), latest);
-            if (latest !== undefined && privateChannels) {
+            if (latest !== undefined) {
                 this.noteVisibility(channelId, privateChannels.includes(channelId));
             }
         }
@@ -234,8 +223,8 @@ export class SequenceTranslator {
             segments.unshift({ epoch: RETIRED, relayStart: 0, localStart: 0, private: true });
         }
 
-        // Positions saved before epochs existed (or by a store that does not keep timelines) are taken to be
-        // this relay's own, unless the check below proves otherwise.
+        // A position without a known origin comes from an app that keeps its own. It is taken to be this
+        // relay's, unless the check below proves otherwise.
         if (segments.length === 0) segments.push({ epoch: this.epoch, relayStart: 0, localStart: 0 });
 
         let position = positionIn(segments, this.epoch, channel.high);
@@ -275,12 +264,8 @@ function positionIn(segments: TimelineSegment[], epoch: string, local: number): 
     return position;
 }
 
-function rename(channel: Channel, from: string, to: string): boolean {
-    let changed = false;
+function rename(channel: Channel, from: string, to: string): void {
     for (const segment of channel.segments) {
-        if (segment.epoch !== from) continue;
-        segment.epoch = to;
-        changed = true;
+        if (segment.epoch === from) segment.epoch = to;
     }
-    return changed;
 }

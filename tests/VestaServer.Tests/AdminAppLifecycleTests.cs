@@ -570,7 +570,7 @@ public class AdminAppLifecycleTests : IClassFixture<AdminAppLifecycleTests.Fixtu
     Microsoft.AspNetCore.TestHost.WebSocketClient wsClient = _fixture.Factory.Server.CreateWebSocketClient();
     WebSocket ws = await wsClient.ConnectAsync(new Uri(_fixture.Factory.Server.BaseAddress, "/ws"), CancellationToken.None);
     string[] channels = subscribeTo is null ? [] : [subscribeTo];
-    await SendAsync(ws, new HelloMessage(clientId, channels, new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage(clientId, channels, new Dictionary<string, long>(), ProtocolVersion.Current));
     Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
     return ws;
   }

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { InMemoryClientEventStore, VestaConnection } from "../dist/index.js";
+import { WELCOME } from "./welcome.mjs";
 
 // Fake socket
 // A minimal stand-in for a WebSocket that lets the test drive both sides of
@@ -171,7 +172,7 @@ test("outbox flushes on WELCOME and clears on ACK", async () => {
 
     // Inject WELCOME; the connection should flush both outbox entries.
     socket.inject({
-        type: "WELCOME",
+        ...WELCOME,
         serverId: "test-server",
         channels: ["test/outbox"],
     });
@@ -216,7 +217,7 @@ test("ACK after live publish caches event with assigned sequence", async () => {
     const socket = sockets[0];
     socket.open();
     socket.inject({
-        type: "WELCOME",
+        ...WELCOME,
         serverId: "test-server",
         channels: ["test/outbox"],
     });

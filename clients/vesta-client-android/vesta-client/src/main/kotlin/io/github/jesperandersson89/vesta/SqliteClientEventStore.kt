@@ -27,50 +27,22 @@ public class SqliteClientEventStore(context: Context, name: String? = "vesta-cli
 
     private class Helper(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
+            // own: "<client> <type>" for own events a relay would still hold.
             db.execSQL(
-                "CREATE TABLE events (channel_id TEXT NOT NULL, sequence INTEGER NOT NULL, received_at TEXT NOT NULL, " +
-                    "event_json TEXT NOT NULL, PRIMARY KEY (channel_id, sequence))",
+                "CREATE TABLE events (channel_id TEXT NOT NULL, sequence INTEGER NOT NULL, event_id TEXT NOT NULL UNIQUE, " +
+                    "received_at TEXT NOT NULL, event_json TEXT NOT NULL, own TEXT, PRIMARY KEY (channel_id, sequence))",
             )
+            db.execSQL("CREATE INDEX idx_events_own ON events (channel_id, sequence) WHERE own IS NOT NULL")
+            db.execSQL("CREATE TABLE positions (channel_id TEXT NOT NULL PRIMARY KEY, sequence INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE timelines (channel_id TEXT NOT NULL PRIMARY KEY, segments TEXT NOT NULL)")
             db.execSQL(
                 "CREATE TABLE outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, " +
                     "event_json TEXT NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL, rejection_code TEXT)",
             )
-            addTimelines(db)
-            addOwnEvents(db)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            if (oldVersion < 2) upgradeToTimelines(db)
-            if (oldVersion < 3) addOwnEvents(db)
-        }
-
-        private fun upgradeToTimelines(db: SQLiteDatabase) {
-            addTimelines(db)
-            db.rawQuery("SELECT channel_id, sequence, event_json FROM events", null).use { cursor: Cursor ->
-                while (cursor.moveToNext()) {
-                    val id: String = Protocol.eventFromJson(Json.parseToJsonElement(cursor.getString(2)).jsonObject).id
-                    // An id cached twice under version 1 stays NULL the second time, which the index allows.
-                    db.updateWithOnConflict(
-                        "events", ContentValues().apply { put("event_id", id) }, "channel_id = ? AND sequence = ?",
-                        arrayOf(cursor.getString(0), cursor.getLong(1).toString()), SQLiteDatabase.CONFLICT_IGNORE,
-                    )
-                }
-            }
-        }
-
-        private fun addTimelines(db: SQLiteDatabase) {
-            db.execSQL("ALTER TABLE events ADD COLUMN event_id TEXT")
-            db.execSQL("CREATE UNIQUE INDEX idx_events_event_id ON events (event_id)")
-            db.execSQL("CREATE TABLE timelines (channel_id TEXT NOT NULL PRIMARY KEY, segments TEXT NOT NULL)")
-        }
-
-        private fun addOwnEvents(db: SQLiteDatabase) {
-            // Set to "<client> <type>" for own events a relay would still hold.
-            db.execSQL("ALTER TABLE events ADD COLUMN own TEXT")
-            db.execSQL("CREATE INDEX idx_events_own ON events (channel_id, sequence) WHERE own IS NOT NULL")
-            db.execSQL("CREATE TABLE positions (channel_id TEXT NOT NULL PRIMARY KEY, sequence INTEGER NOT NULL)")
-            db.execSQL("INSERT INTO positions SELECT channel_id, MAX(sequence) FROM events GROUP BY channel_id")
-        }
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int): Unit =
+            throw VestaException("The local Vesta database was made by an older SDK and is not upgraded. Delete it with Context.deleteDatabase to start over.")
     }
 
     override fun close() {

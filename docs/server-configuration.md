@@ -95,7 +95,7 @@ Use the strict mode for production. Leave it off for local development with the 
 
 1. A client that sends `proofSupported: true` and a `publicKey` in `HELLO` gets a `CHALLENGE { nonce }` (random, single-use, valid 30 s) and must answer `PROVE { signature }`, an Ed25519 signature over `"vesta-hello-v1\n{nonce}\n{clientId}"` (see [protocol.md](protocol.md#hello-key-possession-proof)). Only then does the relay subscribe channels and send `WELCOME`. All three SDKs do this automatically when constructed with an identity.
 2. The connection is then *authenticated*. Server admin status (`Admin:BootstrapPublicKeys`) is granted **only** to authenticated connections, because an operator's public key is not secret.
-3. `Protocol:RequireHelloProof = true` additionally rejects clients that cannot prove (`PROOF_REQUIRED`) and refuses every message except `HELLO`/`PROVE` until the proof succeeds. With it on, a private channel's membership check can no longer be satisfied by merely knowing a member's client id. It is **off by default** so older SDKs keep working; turn it on in production once your clients are current.
+3. `Protocol:RequireHelloProof = true` additionally rejects clients that cannot prove (`PROOF_REQUIRED`) and refuses every message except `HELLO`/`PROVE` until the proof succeeds. With it on, a private channel's membership check can no longer be satisfied by merely knowing a member's client id. It is **off by default** so clients without an identity can connect; turn it on in production.
 
 Write control (`PUBLISH`) is separately protected by event signatures when `RequireSignedEvents = true`; the proof is what makes *read* access (`SUBSCRIBE`, `FETCH`, catch-up) and the per-client-id connection cap trustworthy.
 
@@ -230,7 +230,7 @@ Tokens are kept in-process; a server restart invalidates everything. Multi-host 
 | `POST`   | `/admin/alerts/{id}/ack`  | Mark an alert acknowledged (`204`); it stays open until usage drops. |
 | `GET`    | `/admin/audit`            | Newest-first audit entries. `?limit=` (1–500, default 100), `?target=<exact target>`. |
 | `GET`    | `/admin/config`           | Effective grace periods, pruner flags, token TTL and alert thresholds (used by the GUI). |
-| `GET`    | `/admin/metrics`          | `{ activeConnections, totalApps, totalChannels, deletedApps, pausedApps, activeAlerts }`.       |
+| `GET`    | `/admin/metrics`          | `{ activeConnections, totalApps, totalChannels, deletedApps, pausedApps, activeAlerts, clients }`. `clients` counts the open connections per [client software](protocol.md#versions), e.g. `{ "vesta-ts/1.2.3": 4 }`. |
 
 ### App deletion
 

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { classifyErrorCode, InMemoryClientEventStore, VestaConnection } from "../dist/index.js";
+import { WELCOME } from "./welcome.mjs";
 
 // classifyErrorCode
 
@@ -135,7 +136,7 @@ test("ERROR with a fatal limit code dead-letters the matching outbox entry after
 
     conn.connect();
     socket.open();
-    socket.inject({ type: "WELCOME", serverId: "s1", channels: ["myapp/chat"] });
+    socket.inject({ ...WELCOME, serverId: "s1", channels: ["myapp/chat"] });
     await new Promise((r) => setImmediate(r)); // let flushOutbox() send the pending entry
 
     socket.inject({
@@ -176,7 +177,7 @@ test("ERROR with RATE_LIMITED emits 'limited' but does not dead-letter (transien
 
     conn.connect();
     socket.open();
-    socket.inject({ type: "WELCOME", serverId: "s1", channels: ["myapp/chat"] });
+    socket.inject({ ...WELCOME, serverId: "s1", channels: ["myapp/chat"] });
     await new Promise((r) => setImmediate(r));
 
     socket.inject({

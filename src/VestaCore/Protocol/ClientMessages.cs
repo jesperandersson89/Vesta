@@ -5,20 +5,30 @@ namespace Vesta;
 /// which channels it wants to subscribe to with last-seen positions.
 /// PublicKey is the base64url-encoded Ed25519 public key (32 bytes) for signature verification.
 /// ProofSupported advertises that the client can answer a <see cref="ChallengeMessage"/> with a
-/// <see cref="ProveMessage"/>; relays only challenge clients that set it, so legacy clients are unaffected.
+/// <see cref="ProveMessage"/>; relays only challenge clients that set it.
 /// </summary>
+/// <param name="ProtocolVersion">
+/// <see cref="Vesta.ProtocolVersion.Current"/>. The relay refuses any other version, including 0, which is
+/// what a client that sends none ends up with.
+/// </param>
 /// <param name="Positions">
 /// Last-seen sequence per channel, per relay epoch (see <see cref="WelcomeMessage.Epoch"/>). The client
 /// does not know which numbering it will meet before WELCOME, so it offers what it has and the relay
 /// picks the entry for its own epoch, falling back to <see cref="LastSequences"/>.
 /// </param>
+/// <param name="Client">
+/// Name and version of the client software, such as <c>vesta-dotnet/1.2.0</c>. For the operator's logs and
+/// statistics only: a client can send anything here, so no behaviour may depend on it.
+/// </param>
 public sealed record HelloMessage(
     string ClientId,
     IReadOnlyList<string> Channels,
     IReadOnlyDictionary<string, long> LastSequences,
+    int ProtocolVersion,
     string? PublicKey = null,
     bool? ProofSupported = null,
-    IReadOnlyDictionary<string, IReadOnlyDictionary<string, long>>? Positions = null
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, long>>? Positions = null,
+    string? Client = null
 ) : ProtocolMessage;
 
 /// <summary>

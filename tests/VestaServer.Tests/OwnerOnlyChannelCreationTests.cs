@@ -104,7 +104,7 @@ public class OwnerOnlyChannelCreationTests(WebApplicationFactory<Program> baseFa
     {
         Microsoft.AspNetCore.TestHost.WebSocketClient client = _factory.Server.CreateWebSocketClient();
         WebSocket ws = await client.ConnectAsync(new Uri(_factory.Server.BaseAddress, "/ws"), CancellationToken.None);
-        await SendAsync(ws, new HelloMessage(clientId, [], new Dictionary<string, long>()));
+        await SendAsync(ws, new HelloMessage(clientId, [], new Dictionary<string, long>(), ProtocolVersion.Current));
         Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
         return ws;
     }

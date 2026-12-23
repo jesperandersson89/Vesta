@@ -35,7 +35,7 @@ class OkHttpTransportTests {
                         received.add(text)
                         when (Json.parseToJsonElement(text).jsonObject.getValue("type").jsonPrimitive.content) {
                             "HELLO" -> webSocket.send("""{"type":"CHALLENGE","nonce":"n0nce"}""")
-                            "PROVE" -> webSocket.send("""{"type":"WELCOME","serverId":"mock","channels":["app/chat"],"features":["encrypted-channels"]}""")
+                            "PROVE" -> webSocket.send("""{"type":"WELCOME","protocolVersion":1,"epoch":"scripted","latestSequences":{},"privateChannels":[],"serverId":"mock","channels":["app/chat"],"features":["encrypted-channels"]}""")
                             "PUBLISH" -> {
                                 val event: JsonPrimitive = Json.parseToJsonElement(text).jsonObject.getValue("event").jsonObject.getValue("id").jsonPrimitive
                                 webSocket.send("""{"type":"ACK","channelId":"app/chat","eventId":"${event.content}","sequence":1}""")

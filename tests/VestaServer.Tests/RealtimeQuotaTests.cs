@@ -79,7 +79,7 @@ public class RealtimeQuotaTests(WebApplicationFactory<Program> baseFactory) : IC
     Assert.Equal(evt.Id, publishLimited.EventId);
 
     using WebSocket fourth = await ConnectAsync();
-    await SendAsync(fourth, new HelloMessage("rt-conn-4", ["rtconn/world"], new Dictionary<string, long>()));
+    await SendAsync(fourth, new HelloMessage("rt-conn-4", ["rtconn/world"], new Dictionary<string, long>(), ProtocolVersion.Current));
     Assert.Equal("CONNECTION_LIMITED", Assert.IsType<ErrorMessage>(await ReceiveAsync(fourth)).Code);
     WelcomeMessage welcome = Assert.IsType<WelcomeMessage>(await ReceiveAsync(fourth));
     Assert.DoesNotContain("rtconn/world", welcome.Channels);
@@ -143,7 +143,7 @@ public class RealtimeQuotaTests(WebApplicationFactory<Program> baseFactory) : IC
   private async Task<WebSocket> HelloAsync(string clientId)
   {
     WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage(clientId, [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage(clientId, [], new Dictionary<string, long>(), ProtocolVersion.Current));
     Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
     return ws;
   }

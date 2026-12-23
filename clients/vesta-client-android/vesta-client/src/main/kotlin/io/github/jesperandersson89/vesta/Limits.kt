@@ -7,9 +7,6 @@ public object RelayFeatures {
 
     /** The operator accepts clients re-publishing their own older events after a move from another relay. */
     public const val HISTORY_COPY: String = "history-copy"
-
-    /** The relay honours [PublishMessage.private]. Events for private channels are held back from relays without it. */
-    public const val PRIVATE_PUBLISH: String = "private-publish"
 }
 
 /** Codes the relay puts in `ERROR` messages that the SDK treats specially. */

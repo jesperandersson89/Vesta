@@ -543,6 +543,7 @@ public static class AdminEndpoints
       return Results.Ok(new
       {
         activeConnections = connections.ActiveCount,
+        clients = connections.CountBySoftware(),
         totalApps = appRows.Count(a => a.DeletedAt is null),
         totalChannels = channelRows.Count,
         deletedApps = appRows.Count(a => a.DeletedAt is not null),

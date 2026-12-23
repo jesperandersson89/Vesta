@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import unittest
-from dataclasses import replace
 from typing import Any
 from unittest import mock
 
@@ -71,19 +70,6 @@ class PrivateChannelMoveTests(unittest.IsolatedAsyncioTestCase):
         await self.open(TWO, self.store)
         self.assertEqual((self.relays[TWO].ids, self.errors), ([], [HELD]))
         self.assertEqual(len(await self.store.get_pending_outbox()), 2)
-
-    async def test_a_relay_that_cannot_check_gets_nothing(self) -> None:
-        self.relays[TWO].features = []
-        connection = await self.moved(self.store)
-        await connection.publish(make_event("confidential"))
-        await connection.publish(replace(make_event("typing"), volatile=True))
-        await asyncio.sleep(0.05)
-        self.assertEqual((self.relays[TWO].ids, self.errors), ([], [HELD, HELD]))
-        self.assertEqual([e.event.id for e in await self.store.get_pending_outbox()], ["confidential"])
-
-        storeless = await self.moved(None)
-        with self.assertRaisesRegex(RuntimeError, HELD):
-            await storeless.publish(make_event("confidential"))
 
     async def test_allow_public_channel_sends_what_was_held_and_stops_holding(self) -> None:
         connection = await self.moved(self.store)

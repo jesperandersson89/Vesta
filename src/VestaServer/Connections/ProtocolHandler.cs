@@ -1,5 +1,7 @@
 using System.Net.WebSockets;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Vesta;
@@ -49,7 +51,7 @@ public sealed class ProtocolOptions
     /// <summary>
     /// When true, every connection must complete the HELLO key-possession proof (CHALLENGE / PROVE)
     /// before it may do anything else; clients that cannot prove get <c>PROOF_REQUIRED</c>. Off by
-    /// default so legacy SDKs keep working. Turn it on in production: without it a client id is only
+    /// default so clients without an identity can connect. Turn it on in production: without it a client id is only
     /// a claim, so private-channel reads and the per-client connection cap can be spoofed.
     /// </summary>
     public bool RequireHelloProof { get; set; }
@@ -74,29 +76,34 @@ public sealed class ProtocolOptions
 /// Processes incoming messages, interacts with the event store,
 /// and coordinates broadcasts through the connection manager.
 /// </summary>
-public sealed class ProtocolHandler(
+public sealed partial class ProtocolHandler(
     IEventStore eventStore,
     IChannelAccessStore accessStore,
     ConnectionManager connectionManager,
     ILogger<ProtocolHandler> logger,
+    RelayEpoch relayEpoch,
     IAppStore? appStore = null,
     AppRateLimiter? rateLimiter = null,
     IAppStorageAccountant? storageAccountant = null,
     IAppUsageAccountant? usageAccountant = null,
     IOptions<ProtocolOptions>? protocolOptions = null,
     IAdminStore? adminStore = null,
-    RelayBaselineLimiter? baselineLimiter = null,
-    RelayEpoch? relayEpoch = null)
+    RelayBaselineLimiter? baselineLimiter = null)
 {
+    // The name ends up in logs and in the admin API, so only a short printable token is accepted.
+    [GeneratedRegex(@"^[A-Za-z0-9._+/-]{1,64}\z")]
+    private static partial Regex SoftwareName { get; }
+
     private static readonly string _serverId = Environment.MachineName + "-" + Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>Optional capabilities this relay advertises in WELCOME (see <see cref="RelayFeatures"/>).</summary>
     private IReadOnlyList<string> SupportedFeatures => _options.AllowHistoryCopy
-        ? [RelayFeatures.EncryptedChannels, RelayFeatures.PrivatePublish, RelayFeatures.HistoryCopy]
-        : [RelayFeatures.EncryptedChannels, RelayFeatures.PrivatePublish];
+        ? [RelayFeatures.EncryptedChannels, RelayFeatures.HistoryCopy]
+        : [RelayFeatures.EncryptedChannels];
 
     // Real client ids are base64url, so "*" can never collide with a per-client bucket.
     private const string AppThrottleBucketKey = "*throttle";
+    private static readonly TimeSpan DisconnectGrace = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan HelloProofWindow = TimeSpan.FromSeconds(30);
     private readonly ProtocolOptions _options = protocolOptions?.Value ?? new ProtocolOptions();
 
@@ -112,7 +119,19 @@ public sealed class ProtocolHandler(
         {
             while (connection.IsOpen && !cancellationToken.IsCancellationRequested)
             {
-                ProtocolMessage? message = await connection.ReceiveAsync(cancellationToken);
+                ProtocolMessage? message;
+                try
+                {
+                    message = await connection.ReceiveAsync(cancellationToken);
+                }
+                catch (JsonException ex)
+                {
+                    logger.LogDebug(ex, "Client {ConnectionId} sent an invalid message", connection.ConnectionId);
+                    await connection.SendAsync(
+                        new ErrorMessage("INVALID_MESSAGE", "The message is not valid JSON or lacks a required field"),
+                        cancellationToken);
+                    continue;
+                }
 
                 if (message is null)
                     break;
@@ -146,7 +165,8 @@ public sealed class ProtocolHandler(
         ProtocolMessage message,
         CancellationToken cancellationToken)
     {
-        if (_options.RequireHelloProof && !connection.Authenticated && message is not (HelloMessage or ProveMessage))
+        if (_options.RequireHelloProof && !connection.Authenticated &&
+            message is not (HelloMessage or ProveMessage or UnknownMessage))
         {
             await connection.SendAsync(
                 new ErrorMessage("PROOF_REQUIRED", "This relay requires HELLO with a key-possession proof first"),
@@ -220,6 +240,21 @@ public sealed class ProtocolHandler(
         connection.ClientId = null;
         connection.PublicKey = null;
         connection.Subscriptions.Clear();
+        connection.Software = hello.Client is not null && SoftwareName.IsMatch(hello.Client) ? hello.Client : null;
+
+        if (hello.ProtocolVersion != ProtocolVersion.Current)
+        {
+            logger.LogInformation(
+                "Refused {Software}: it speaks protocol version {Version}", connection.Software ?? "a client", hello.ProtocolVersion);
+            await connection.DisconnectAsync(
+                new ErrorMessage(
+                    ProtocolVersion.MismatchCode,
+                    ProtocolVersion.DescribeMismatch(relay: ProtocolVersion.Current, client: hello.ProtocolVersion)),
+                "Protocol version mismatch",
+                DisconnectGrace);
+            await connection.DrainAsync(cancellationToken);
+            return;
+        }
 
         byte[]? publicKeyBytes = null;
 
@@ -390,13 +425,17 @@ public sealed class ProtocolHandler(
 
         await connection.SendAsync(
             new WelcomeMessage(
-                _serverId, connection.Subscriptions.ToList(), SupportedFeatures, relayEpoch?.Value, latestSequences, privateChannels),
+                _serverId,
+                connection.Subscriptions.ToList(),
+                ProtocolVersion.Current,
+                SupportedFeatures,
+                relayEpoch.Value,
+                latestSequences,
+                privateChannels),
             cancellationToken);
 
         // Catch-up: send missed events for channels with lastSequences
-        IReadOnlyDictionary<string, long>? epochPositions = relayEpoch is null
-            ? null
-            : hello.Positions?.GetValueOrDefault(relayEpoch.Value);
+        IReadOnlyDictionary<string, long>? epochPositions = hello.Positions?.GetValueOrDefault(relayEpoch.Value);
         foreach (KeyValuePair<string, long> entry in hello.LastSequences)
         {
             if (!latestSequences.TryGetValue(entry.Key, out long latest))
@@ -413,8 +452,8 @@ public sealed class ProtocolHandler(
             await SendCatchUpAsync(connection, entry.Key, position + 1, cancellationToken);
         }
 
-        logger.LogInformation("Client {ClientId} said HELLO, subscribed to {ChannelCount} channels",
-            hello.ClientId, connection.Subscriptions.Count);
+        logger.LogInformation("Client {ClientId} ({Software}) said HELLO, subscribed to {ChannelCount} channels",
+            hello.ClientId, connection.Software ?? "unknown", connection.Subscriptions.Count);
     }
 
     private async Task HandlePublishAsync(

@@ -8,13 +8,16 @@ Vesta is a JSON-over-WebSocket protocol. Every message is a JSON object whose **
 client                            server
   │                                 │
   │── HELLO ──────────────────────▶│
-  │       (clientId, channels[],   │
+  │       (protocolVersion,        │
+  │        client?,                │
+  │        clientId, channels[],   │
   │        lastSequences{},        │
   │        positions{}?,           │
   │        publicKey?)             │
   │                                 │
   │◀──────────────────── WELCOME ──│
-  │             (serverId,         │
+  │             (protocolVersion,  │
+  │              serverId,         │
   │              channels[],       │
   │              epoch,            │
   │              latestSequences{})│
@@ -33,16 +36,26 @@ A client may subscribe to additional channels mid-session (`SUBSCRIBE`), request
 
 Catch-up (after `HELLO` or `SUBSCRIBE { fromSequence }`) arrives as one or more `EVENTS_BATCH` frames per channel, each holding at most the relay's `Protocol:MaxFetchLimit` events (default 1000), in ascending sequence order; a shorter-than-full batch is the last one. `FETCH` limits are clamped to the same value, so clients paging manually should continue from `lastSequence + 1`. Because the clamp is relay configuration the client cannot see, a short `FETCH` page does not prove the end of the channel: the SDKs' paging helpers (`FetchAllAsync` / `fetchAll` / `fetch_all`) keep requesting until the relay returns an empty page. Rejections of a `FETCH` (`ACCESS_DENIED`, `CHANNEL_DELETED`, `INVALID_CHANNEL`, `UNKNOWN_APP`, `APP_NOT_ALLOWED`) carry the `channelId` so a client can tell which request failed.
 
+### Versions
+
+`HELLO.protocolVersion` and `WELCOME.protocolVersion` carry the version of this protocol, currently `1`. The two must be equal; a missing version counts as 0. A relay answers a `HELLO` with another version with `ERROR { code: "PROTOCOL_VERSION_MISMATCH" }` and closes the connection. A client that gets another version in `WELCOME` gives up on that relay and tries the next one, and reports the same code as the reason. Either way the text says which side to upgrade.
+
+The number is raised only for changes the other side cannot ignore. Everything else stays compatible within a version:
+
+- New optional fields are ignored by a side that does not know them.
+- A relay capability that clients must know about before they use it gets a name in [`WELCOME.features`](#relay-features).
+- A message with an unknown `type` never ends the connection. The relay answers `UNKNOWN_MESSAGE`, the SDKs skip it.
+
+`HELLO.client` names the software, such as `vesta-dotnet/1.2.3` (also `vesta-ts`, `vesta-py`, `vesta-android`). It is optional, at most 64 characters from `A-Z a-z 0-9 . _ + / -`, and ignored when malformed. The relay logs it and counts connections per name in [`GET /admin/metrics`](server-configuration.md#admin-http-api); it never changes behaviour, and it proves nothing about the client.
+
 ### Positions and relay epochs
 
 A `sequence` only means something on the relay that assigned it: another relay, or the same relay after its database was wiped, numbers its channels from 1 again. Each relay database therefore has an **epoch**, a random id created with it and sent in `WELCOME.epoch`. Positions from different epochs are never compared.
 
 - `HELLO.positions` is `{ epoch: { channelId: sequence } }`: the last sequence the client saw under each epoch it knows. The client sends it before it knows which relay it reached; the relay uses the entry for its own epoch.
-- `HELLO.lastSequences` is the fallback, used for a channel with no entry under the relay's epoch. A client that knows its position belongs to another relay sends `0` here.
-- A position higher than the last assigned sequence cannot have come from this numbering, so the relay catches the client up from the start. This also covers clients that predate epochs, and a database restored from a backup.
+- `HELLO.lastSequences` is the fallback, used for a channel with no entry under the relay's epoch. It serves apps that keep positions themselves instead of using a local store. A client that knows its position belongs to another relay sends `0` here.
+- A position higher than the last assigned sequence cannot have come from this numbering, so the relay catches the client up from the start. This also covers a database restored from a backup.
 - `WELCOME.latestSequences` carries that last assigned sequence for each subscribed channel, so the client reaches the same conclusion. It counts events that have since expired or been pruned.
-
-Both sides ignore the fields when the other does not send them. Against a relay without an epoch, the SDKs tell numberings apart by URL.
 
 What apps see is different. The SDKs give each channel one continuous *local* numbering that carries on across relays, and translate at the wire. Event callbacks, the local store, projections, snapshots, `updateSequence` and `fromSequence` / `toSequence` all use local sequences. They equal the relay's own numbers until the channel has moved. After a move, `FETCH` only reaches what the *current* relay holds; read older history from the local store. Local sequences differ between devices, so do not put them in payloads: refer to events by `id`.
 
@@ -70,8 +83,7 @@ To make a formerly private channel public on purpose, call `AllowPublicChannelAs
 
 What this does not cover:
 
-- Relays without the `private-publish` [feature](#relay-features) (relay image `server-v0.4.0` and older, whatever the SDK version) cannot confirm anything, so events for channels known as private stay in the outbox there, even after re-creating the channel. Upgrade the relay before the apps.
-- A channel this device never learned was private, because it only used it on such an old relay, or only read it after subscribing mid-session.
+- A channel this device never learned was private, because it only read it after subscribing mid-session.
 - Who owns the channel. `private` means "not public", not "ours": on an open relay, someone who knows the channel id could create it first and add your users. Register the app with owner-only channel creation, or use [encrypted channels](encryption.md), where the relay and strangers only ever see ciphertext.
 - A channel someone already created as public. It cannot be changed to private (`CHANNEL_EXISTS`); an operator must delete it first.
 
@@ -94,8 +106,8 @@ After connecting, the client re-publishes the events this device published itsel
 These always stay behind:
 
 - Events with a TTL, and events the client has since replaced (`replace: true`). `volatile` events were never stored.
-- Private history, unless the channel is private on the new relay too. A channel nobody created explicitly is public, so an admin must first `CREATE_CHANNEL` it there. History from a relay that did not say whether the channel was private (`WELCOME.privateChannels`) counts as private.
-- Events stored before the SDK had this feature, because their TTL is unknown, and events the device only received, including ones from another device or a previous install.
+- Private history, unless the channel is private on the new relay too. A channel nobody created explicitly is public, so an admin must first `CREATE_CHANNEL` it there. History from a relay that never said whether the channel was private counts as private.
+- Events the device only received, including ones from another device or a previous install.
 
 Before turning it on, consider:
 
@@ -109,7 +121,7 @@ The setting is the app's, compiled in. The relay cannot tell a copied event from
 
 | `type`          | Record                 | Purpose                                                                                                                                                                                                                                                                                                                                      |
 | ---------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HELLO`          | `HelloMessage`         | Handshake. Declares `clientId`, channels to resume, last-seen sequence per channel (see [Positions and relay epochs](#positions-and-relay-epochs)), optional Ed25519 public key.                                                                                                                                                                                                                             |
+| `HELLO`          | `HelloMessage`         | Handshake. Declares the [protocol version and client software](#versions), `clientId`, channels to resume, last-seen sequence per channel (see [Positions and relay epochs](#positions-and-relay-epochs)), optional Ed25519 public key.                                                                                                                                                                                                                             |
 | `PUBLISH`        | `PublishMessage`       | Append an event to a channel. Optional `private: true` makes the relay refuse it unless the channel is private there (see [Private channels and a new relay](#private-channels-and-a-new-relay)). Server validates, assigns sequence, broadcasts. Idempotent on `event.id`: re-publishing an event the server has already stored returns the original `ACK` (same `sequence`) and does **not** allocate a new slot, so clients can safely retry after a dropped `ACK`.                                             |
 | `SUBSCRIBE`      | `SubscribeMessage`     | Subscribe to a channel, optionally resuming from `fromSequence`.                                                                                                                                                                                                                                                                             |
 | `PROVE`          | `ProveMessage`         | Answer to a `CHALLENGE`: Ed25519 signature over the nonce, proving the client holds the key behind its `clientId`. See [HELLO key-possession proof](#hello-key-possession-proof). |
@@ -117,7 +129,7 @@ The setting is the app's, compiled in. The relay cannot tell a copied event from
 | `FETCH`          | `FetchMessage`         | Request a batch of historical events: `(channelId, fromSequence, toSequence?, limit?)`.                                                                                                                                                                                                                                                      |
 | `CREATE_CHANNEL` | `CreateChannelMessage` | Explicitly create a channel: `(channelId, visibility, initialMembers[], encrypted?)`. Issuer becomes admin. `encrypted: true` marks the channel [end-to-end encrypted](#encrypted-channels) (requires `private`).                                                                                                                                                              |
 | `GRANT_ACCESS`   | `GrantAccessMessage`   | Admin-only: grant `member`/`admin`/`reader` role on a private or broadcast channel.                                                                                                                                                                                                                                                                                |
-| `REVOKE_ACCESS`  | `RevokeAccessMessage`  | Admin-only: remove a client's access entry `(channelId, clientId)` from a private or broadcast channel. Idempotent (an unknown client still gets `ACK`); an admin cannot revoke itself (`ACCESS_DENIED`), so a channel never loses its last admin. Relays that predate it answer `UNKNOWN_MESSAGE`; check for the `encrypted-channels` [feature](#relay-features). |
+| `REVOKE_ACCESS`  | `RevokeAccessMessage`  | Admin-only: remove a client's access entry `(channelId, clientId)` from a private or broadcast channel. Idempotent (an unknown client still gets `ACK`); an admin cannot revoke itself (`ACCESS_DENIED`), so a channel never loses its last admin. |
 | `REGISTER_APP`   | `RegisterAppMessage`   | Register an app namespace (`appId`, optional `discoverable`). Connecting client becomes the app owner. `discoverable` opts the app into [server-to-server discovery](#server-to-server-discovery-federation). See [server-configuration.md](server-configuration.md#app-registration).                                                                                                                                                                                       |
 | `DELETE_CHANNEL` | `DeleteChannelMessage` | **Server admin only.** Soft-delete a channel: stamps a deletion tombstone. Existing events are retained for a future hard-delete sweep; further `PUBLISH` / `SUBSCRIBE` / `FETCH` / `CREATE_CHANNEL` for that channel are rejected with `CHANNEL_DELETED`. Idempotent. See [server-configuration.md](server-configuration.md#server-admins). |
 
@@ -126,11 +138,11 @@ The setting is the app's, compiled in. The relay cannot tell a copied event from
 | `type`        | Record               | Purpose                                                                                                                                                                                                                                                        |
 | -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHALLENGE`    | `ChallengeMessage`   | Sent instead of `WELCOME` when a `HELLO` set `proofSupported` and carried a `publicKey`: `(nonce)`. The client must reply `PROVE` before the handshake completes. |
-| `WELCOME`      | `WelcomeMessage`     | Response to `HELLO`. Confirms connection and lists accessible channels. `features` lists optional relay capabilities (see [Relay features](#relay-features)); absent on older relays. `epoch` and `latestSequences` identify the relay's numbering (see [Positions and relay epochs](#positions-and-relay-epochs)); `privateChannels` lists which of the channels are private.                                                                                                                                                        |
+| `WELCOME`      | `WelcomeMessage`     | Response to `HELLO`. Confirms connection and lists accessible channels. `features` lists optional relay capabilities (see [Relay features](#relay-features)). `protocolVersion` must match the client's (see [Versions](#versions)). `epoch` and `latestSequences` identify the relay's numbering (see [Positions and relay epochs](#positions-and-relay-epochs)); `privateChannels` lists which of the channels are private.                                                                                                                                                        |
 | `EVENT`        | `EventMessage`       | A single real-time event pushed to subscribers: `(channelId, event, sequence, receivedAt)`.                                                                                                                                                                    |
 | `EVENTS_BATCH` | `EventsBatchMessage` | A batch of `SequencedEvent` (response to `FETCH` or initial catch-up after `HELLO`).                                                                                                                                                                           |
 | `ACK`          | `AckMessage`         | Acknowledges a `PUBLISH`: `(channelId, eventId, sequence)`. Also answers a successful `REGISTER_APP`, `CREATE_CHANNEL`, `GRANT_ACCESS` and `DELETE_CHANNEL` with the nil event id (`00000000-0000-0000-0000-000000000000`) and sequence `0`; all three SDKs surface it through their ack callback/event, so an app can tell a control request succeeded (failures arrive as `ERROR`). |
-| `ERROR`        | `ErrorMessage`       | `(code, message, eventId?, channelId?)`. Codes include `unauthorized`, `channel_not_found`, `invalid_signature`, `NOT_ADMIN` (caller is not a server admin), `CHANNEL_DELETED` (channel has been soft-deleted), `CHANNEL_NOT_FOUND` (target of `DELETE_CHANNEL` doesn't exist), plus the per-app limit codes `RATE_LIMITED`, `QUOTA_EXCEEDED`, `MESSAGE_QUOTA_EXCEEDED` (over `max_messages_per_month`), `CONNECTION_LIMITED` (per-connection cap such as subscriptions; not tied to an event), `UNKNOWN_APP`, `ACCESS_DENIED`, `APP_NOT_ALLOWED` (app not on the server's allow-list), `APP_PAUSED` (an operator paused the app: publishes and channel creation are refused until it is resumed; transient), `ENCRYPTION_REQUIRED` (a non-envelope payload was published to an [encrypted channel](#encrypted-channels)), `CHANNEL_NOT_PRIVATE` (see [Private channels and a new relay](#private-channels-and-a-new-relay); the event stays in the outbox). An operator-imposed throttle is reported as `RATE_LIMITED`. On publish rejections the relay stamps the optional `eventId` / `channelId` so the client can correlate the failure to the exact event. |
+| `ERROR`        | `ErrorMessage`       | `(code, message, eventId?, channelId?)`. Codes include `PROTOCOL_VERSION_MISMATCH` and `UNKNOWN_MESSAGE` (see [Versions](#versions)), `INVALID_MESSAGE` (not a well-formed message; the connection stays open), `unauthorized`, `channel_not_found`, `invalid_signature`, `NOT_ADMIN` (caller is not a server admin), `CHANNEL_DELETED` (channel has been soft-deleted), `CHANNEL_NOT_FOUND` (target of `DELETE_CHANNEL` doesn't exist), plus the per-app limit codes `RATE_LIMITED`, `QUOTA_EXCEEDED`, `MESSAGE_QUOTA_EXCEEDED` (over `max_messages_per_month`), `CONNECTION_LIMITED` (per-connection cap such as subscriptions; not tied to an event), `UNKNOWN_APP`, `ACCESS_DENIED`, `APP_NOT_ALLOWED` (app not on the server's allow-list), `APP_PAUSED` (an operator paused the app: publishes and channel creation are refused until it is resumed; transient), `ENCRYPTION_REQUIRED` (a non-envelope payload was published to an [encrypted channel](#encrypted-channels)), `CHANNEL_NOT_PRIVATE` (see [Private channels and a new relay](#private-channels-and-a-new-relay); the event stays in the outbox). An operator-imposed throttle is reported as `RATE_LIMITED`. On publish rejections the relay stamps the optional `eventId` / `channelId` so the client can correlate the failure to the exact event. |
 
 ### Limits and the client's reaction
 
@@ -145,13 +157,12 @@ The TypeScript and Python `ErrorMessage` types carry the same optional `eventId`
 
 ## Relay features
 
-`WELCOME.features` is an optional list of capability names the relay supports. A relay that predates the field sends none, and clients must treat that as "no optional features". Current names (`RelayFeatures` in C#/TS, `RelayFeatures` class in Python):
+`WELCOME.features` lists the optional capabilities the relay supports. Current names (`RelayFeatures` in C#/TS, `RelayFeatures` class in Python):
 
 | Feature              | Meaning                                                                                                                                                                                                       |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `encrypted-channels` | `CREATE_CHANNEL.encrypted` is understood and enforced, `REVOKE_ACCESS` exists. The SDKs refuse to create an encrypted channel on a relay without it (`NotSupportedException` / `Error` / `NotSupportedError`), because an older relay would ignore the flag and store plaintext. |
-| `private-publish`    | `PUBLISH.private` is honoured and `ACK.private` reported, so events for a private channel [cannot create a public one](#private-channels-and-a-new-relay). |
-| `history-copy`       | The operator accepts clients [bringing their own history along](#copying-history-to-a-new-relay), and `WELCOME.privateChannels` is filled in. |
+| `encrypted-channels` | `CREATE_CHANNEL.encrypted` is understood and enforced, `REVOKE_ACCESS` exists. The SDKs refuse to create an encrypted channel on a relay without it (`NotSupportedException` / `Error` / `NotSupportedError`), because such a relay would ignore the flag and store plaintext. |
+| `history-copy`       | The operator accepts clients [bringing their own history along](#copying-history-to-a-new-relay). |
 
 Clients read it as `connection.Features` / `connection.features` and `SupportsFeature(name)` / `supportsFeature(name)` / `supports_feature(name)`.
 
@@ -162,6 +173,8 @@ All messages use System.Text.Json polymorphic serialization with `type` as the d
 ```json
 {
     "type": "HELLO",
+    "protocolVersion": 1,
+    "client": "vesta-ts/1.2.3",
     "clientId": "Xk9mQ2pLvN3wR8tY5uA7bC",
     "channels": ["myapp/chat"],
     "lastSequences": { "myapp/chat": 0 },
@@ -185,7 +198,7 @@ client                              server
 
 - The signed bytes are the UTF-8 encoding of `vesta-hello-v1\n{nonce}\n{clientId}` (nonce exactly as received). `signature` is the base64url Ed25519 signature. Reference: [HelloProof.cs](../src/VestaCore/Identity/HelloProof.cs); `signHelloProof` (TS) and `sign_hello_proof` (Python). Test vector: seed 32 bytes of `0x00`, clientId `E545QOZLVJFyIIjZoNdBYo`, nonce `bm9uY2Utdm9uY2Utdm9uY2U`, giving signature `9hGCvE4icwU-17knAeGGHxw0xvyqpm38vbgrC0z8ZREQWCtRk9UoPGNP_o0bp0-ABGhIXJAY5rrDsblaYih_DQ`.
 - No identity is established until the proof passes. A wrong signature gets `PROOF_INVALID`, a late one `PROOF_EXPIRED`, a `PROVE` with no pending `HELLO` (including a replay) `UNEXPECTED_PROOF`; the connection then has no client id.
-- Relays only challenge clients that set `proofSupported`, and clients that receive `WELCOME` straight away (older relays ignore the unknown field) simply continue. A client without a key never sets the flag.
+- Relays only challenge clients that set `proofSupported`, and clients that receive `WELCOME` straight away simply continue. A client without a key never sets the flag.
 - `Protocol:RequireHelloProof` makes it mandatory: other clients get `PROOF_REQUIRED`, and nothing but `HELLO`/`PROVE` is accepted until the proof succeeds. Server admin status and `MaxConnectionsPerClientId` only ever apply to proven connections.
 
 ## Channel IDs

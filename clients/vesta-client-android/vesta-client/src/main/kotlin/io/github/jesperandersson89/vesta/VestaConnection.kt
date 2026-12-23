@@ -208,7 +208,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
     /** The relay's id from WELCOME. */
     public val serverId: String? get() = synchronized(lock) { serverIdValue }
 
-    /** Optional relay capabilities from WELCOME (see [RelayFeatures]); empty on older relays. */
+    /** Optional relay capabilities from WELCOME (see [RelayFeatures]). */
     public val features: List<String> get() = synchronized(lock) { featuresValue }
 
     public fun supportsFeature(feature: String): Boolean = features.contains(feature)
@@ -418,10 +418,6 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
      */
     public suspend fun publish(event: VestaEvent) {
         if (isConnected) {
-            if (sequences.isPrivate(event.channelId) && !supportsFeature(RelayFeatures.PRIVATE_PUBLISH)) {
-                hold(event)
-                return
-            }
             if (localStore != null) synchronized(lock) { pendingPublishes[event.id] = event }
             try {
                 sendRaw(toPublish(event))
@@ -449,20 +445,9 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
 
     private fun toPublish(event: VestaEvent): PublishMessage = PublishMessage(event.channelId, event, sequences.isPrivate(event.channelId))
 
-    // This relay predates PublishMessage.private, so it would create the channel as public without a word.
-    private suspend fun hold(event: VestaEvent) {
-        val error: ErrorMessage = notPrivate(event.channelId, event.id)
-        if (event.volatile != true) {
-            val store: ClientEventStore = localStore ?: throw VestaException("${error.code}: ${error.message}")
-            store.enqueueOutbox(event)
-        }
-        heldChannels += event.channelId
-        errorListeners.emit(error)
-    }
-
     private fun notPrivate(channelId: String, eventId: String? = null): ErrorMessage = ErrorMessage(
         code = VestaErrorCodes.CHANNEL_NOT_PRIVATE,
-        message = "Channel '$channelId' is private, but not confirmed to be private on this relay. Its events are held back.",
+        message = "Channel '$channelId' is private, but not on this relay. Its events are held back until it is.",
         eventId = eventId,
         channelId = channelId,
     )
@@ -534,7 +519,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
      * Creates a channel; the caller becomes its admin and is subscribed. `PRIVATE`: only members read and
      * publish. `BROADCAST`: anyone reads, only members publish. [encrypted] (private only) makes the relay
      * refuse any app payload that is not an encrypted envelope; it throws when the relay does not advertise
-     * [RelayFeatures.ENCRYPTED_CHANNELS], because an older relay would silently store plaintext.
+     * [RelayFeatures.ENCRYPTED_CHANNELS], because such a relay would silently store plaintext.
      */
     public fun createChannel(
         channelId: String,
@@ -718,7 +703,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
                 val registerFirst: Boolean = synchronized(lock) { registerOnConnect }
                 val local: Map<String, Long> = synchronized(lock) { lastSequences.toMap() }
                 sequences.observe(local)
-                val seen: SequenceTranslator.Seen = sequences.forHello(attempt.relay, local)
+                val seen: SequenceTranslator.Seen = sequences.forHello(local)
                 sendRaw(
                     HelloMessage(
                         clientId = clientId,
@@ -727,18 +712,27 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
                         publicKey = publicKey,
                         proofSupported = identity != null,
                         positions = if (registerFirst) emptyMap() else seen.positions,
+                        client = "vesta-android/${BuildConfig.SDK_VERSION}",
                     ),
                 )
             }
             is Frame.Message -> {
                 val decoded: ServerMessage = Protocol.decode(frame.text) ?: return
+                if (decoded is WelcomeMessage && decoded.protocolVersion != ProtocolVersion.CURRENT) {
+                    val reason: String = ProtocolVersion.describeMismatch(decoded.protocolVersion, ProtocolVersion.CURRENT)
+                    attempt.socket?.close(1000, "Protocol version mismatch")
+                    handleClosed(attempt, "${ProtocolVersion.MISMATCH_CODE}: $reason")
+                    return
+                }
                 val message: ServerMessage = toLocalSequences(mapInbound(decoded))
                 if (message is AckMessage && message.private != null) {
                     sequences.noteVisibility(message.channelId, message.private)
                     if (message.private && heldChannels.remove(message.channelId)) scope.launch { flushOutbox() }
                 }
-                if (message is WelcomeMessage) heldChannels.clear()
-                if (message is WelcomeMessage) sequences.enter(attempt.relay, message.epoch, channels, message.latestSequences, message.privateChannels)
+                if (message is WelcomeMessage) {
+                    heldChannels.clear()
+                    sequences.enter(message.epoch, channels, message.latestSequences, message.privateChannels)
+                }
                 saveTimelines()
                 if (!handleCopyReply(message)) handleMessage(message)
             }
@@ -1044,8 +1038,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         val store: ClientEventStore = localStore ?: return
         for (entry: OutboxEntry in store.getPendingOutbox()) {
             val channelId: String = entry.event.channelId
-            val checked: Boolean = supportsFeature(RelayFeatures.PRIVATE_PUBLISH) && sequences.mayBePrivateHere(channelId)
-            if (sequences.isPrivate(channelId) && !checked) {
+            if (sequences.isPrivate(channelId) && !sequences.mayBePrivateHere(channelId)) {
                 // One notice per channel and connection, so the app learns that the channel must be re-created.
                 if (heldChannels.add(channelId)) errorListeners.emit(notPrivate(channelId))
                 continue
@@ -1162,7 +1155,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             is WelcomeMessage -> message.copy(
                 channels = message.channels.map(map),
                 latestSequences = message.latestSequences.mapKeys { map(it.key) },
-                privateChannels = message.privateChannels?.map(map),
+                privateChannels = message.privateChannels.map(map),
             )
             is EventMessage -> message.copy(channelId = map(message.channelId), event = message.event.copy(channelId = map(message.event.channelId)))
             is EventsBatchMessage -> message.copy(

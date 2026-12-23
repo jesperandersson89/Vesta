@@ -6,7 +6,7 @@ package io.github.jesperandersson89.vesta
  * that has only ever lived on one relay has a single segment starting at 0/0, so both numbers are equal.
  */
 public data class TimelineSegment(
-    /** The relay epoch, `url:<relay>` for a relay that does not announce one, or empty for a numbering that is gone. */
+    /** The relay epoch, or empty for a numbering that is gone. */
     val epoch: String,
     val relayStart: Long,
     val localStart: Long,
@@ -32,10 +32,8 @@ internal class SequenceTranslator {
         /** What the connected relay says now; `null` when it has not said. */
         var privateHere: Boolean? = null
 
-        fun rename(from: String, to: String): Boolean {
-            val before: List<TimelineSegment> = segments
-            segments = before.map { if (it.epoch == from) it.copy(epoch = to) else it }
-            return segments != before
+        fun rename(from: String, to: String) {
+            segments = segments.map { if (it.epoch == from) it.copy(epoch = to) else it }
         }
     }
 
@@ -70,18 +68,19 @@ internal class SequenceTranslator {
 
     /**
      * Translates local positions for a HELLO to a relay whose epoch is not known yet: the position per known
-     * epoch, plus the plain `lastSequences` for relays that do not announce one.
+     * epoch, plus the plain `lastSequences` for channels with no known epoch. The latter come from an app that
+     * keeps its own positions, and the relay takes them as its numbering unless they are ahead of it.
      */
-    fun forHello(relay: String, localPositions: Map<String, Long>): Seen = synchronized(lock) {
+    fun forHello(localPositions: Map<String, Long>): Seen = synchronized(lock) {
         epoch = RETIRED
         for (channel: Channel in channels.values) channel.privateHere = null
         val lastSequences: MutableMap<String, Long> = LinkedHashMap()
         val positions: MutableMap<String, MutableMap<String, Long>> = LinkedHashMap()
         for ((channelId: String, local: Long) in localPositions) {
             val segments: List<TimelineSegment> = get(channelId).segments
-            lastSequences[channelId] = if (segments.isEmpty()) local else positionIn(segments, urlEpoch(relay), local)
+            lastSequences[channelId] = if (segments.isEmpty()) local else 0
             for (known: String in segments.map { it.epoch }.distinct()) {
-                if (known == RETIRED || known.startsWith(URL_PREFIX)) continue
+                if (known == RETIRED) continue
                 val position: Long = positionIn(segments, known, local)
                 if (position > 0) positions.getOrPut(known) { LinkedHashMap() }[channelId] = position
             }
@@ -91,27 +90,16 @@ internal class SequenceTranslator {
 
     /** The relay said WELCOME: from here on, wire sequences are in its numbering. */
     fun enter(
-        relay: String,
-        relayEpoch: String?,
+        relayEpoch: String,
         channelIds: List<String>,
         latestSequences: Map<String, Long>,
-        privateChannels: List<String>? = null,
+        privateChannels: List<String>,
     ): Unit = synchronized(lock) {
-        val named: Boolean = !relayEpoch.isNullOrEmpty()
-        epoch = if (named) relayEpoch.orEmpty() else urlEpoch(relay)
-
-        // The relay behind this URL was upgraded and now names its epoch: same numbering, better name.
-        if (named) {
-            for ((channelId: String, channel: Channel) in channels) {
-                if (channel.segments.any { it.epoch == epoch }) continue
-                if (channel.rename(urlEpoch(relay), epoch)) changed += channelId
-            }
-        }
-
+        epoch = relayEpoch
         for (channelId: String in channelIds) {
             val latest: Long? = latestSequences[channelId]
             enterChannel(channelId, get(channelId), latest)
-            if (latest != null && privateChannels != null) noteVisibility(channelId, channelId in privateChannels)
+            if (latest != null) noteVisibility(channelId, channelId in privateChannels)
         }
     }
 
@@ -215,8 +203,8 @@ internal class SequenceTranslator {
             channel.segments = listOf(TimelineSegment(RETIRED, 0, 0, private = true)) + channel.segments
         }
 
-        // Positions saved before epochs existed (or by a store that does not keep timelines) are taken to be
-        // this relay's own, unless the check below proves otherwise.
+        // A position without a known origin comes from an app that keeps its own. It is taken to be this
+        // relay's, unless the check below proves otherwise.
         if (channel.segments.isEmpty()) channel.segments = listOf(TimelineSegment(epoch, 0, 0))
 
         var position: Long = positionIn(channel.segments, epoch, channel.high)
@@ -234,9 +222,6 @@ internal class SequenceTranslator {
 
     private companion object {
         const val RETIRED: String = ""
-        const val URL_PREFIX: String = "url:"
-
-        fun urlEpoch(relay: String): String = URL_PREFIX + relay
 
         fun localEnd(segments: List<TimelineSegment>, index: Int): Long =
             if (index + 1 < segments.size) segments[index + 1].localStart else Long.MAX_VALUE

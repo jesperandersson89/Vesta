@@ -228,14 +228,9 @@ interface ClientEventStoreFile {
     events: Record<string, SequencedEvent[]>;
     outbox: Record<string, { event: VestaEvent; createdAt: string; status: OutboxStatus; seq: number }>;
     nextOutboxSeq: number;
-    timelines?: Record<string, TimelineSegment[]>;
-    own?: string[];
-    positions?: Record<string, number>;
-}
-
-// Files written before `positions` existed only have the events to go by.
-function latestIn(file: ClientEventStoreFile, channelId: string): number {
-    return Math.max(file.positions?.[channelId] ?? 0, file.events[channelId]?.at(-1)?.sequence ?? 0);
+    timelines: Record<string, TimelineSegment[]>;
+    own: string[];
+    positions: Record<string, number>;
 }
 
 /**
@@ -247,7 +242,14 @@ export class FileClientEventStore implements ClientEventStore {
     constructor(private readonly path: string) {}
 
     private readAll(): ClientEventStoreFile {
-        return readJson<ClientEventStoreFile>(this.path) ?? { events: {}, outbox: {}, nextOutboxSeq: 0 };
+        return readJson<ClientEventStoreFile>(this.path) ?? {
+            events: {},
+            outbox: {},
+            nextOutboxSeq: 0,
+            timelines: {},
+            own: [],
+            positions: {},
+        };
     }
 
     private writeAll(file: ClientEventStoreFile): void {
@@ -258,11 +260,11 @@ export class FileClientEventStore implements ClientEventStore {
         const file = this.readAll();
         const { channelId } = sequenced.event;
         const list = file.events[channelId] ?? [];
-        const position = latestIn(file, channelId);
+        const position = file.positions[channelId] ?? 0;
         const known = list.some((e) => e.sequence === sequenced.sequence || e.event.id === sequenced.event.id);
         if (known && sequenced.sequence <= position) return;
 
-        file.positions = { ...file.positions, [channelId]: Math.max(position, sequenced.sequence) };
+        file.positions[channelId] = Math.max(position, sequenced.sequence);
         if (!known) {
             list.push(sequenced);
             list.sort((a, b) => a.sequence - b.sequence);
@@ -274,7 +276,7 @@ export class FileClientEventStore implements ClientEventStore {
     async storeOwnEvent(sequenced: SequencedEvent): Promise<void> {
         await this.storeEvent(sequenced);
         const file = this.readAll();
-        file.own = updateOwn(file.own ?? [], file.events[sequenced.event.channelId] ?? [], sequenced.event);
+        file.own = updateOwn(file.own, file.events[sequenced.event.channelId] ?? [], sequenced.event);
         this.writeAll(file);
     }
 
@@ -298,21 +300,20 @@ export class FileClientEventStore implements ClientEventStore {
     }
 
     async getLatestSequence(channelId: string): Promise<number> {
-        return latestIn(this.readAll(), channelId);
+        return this.readAll().positions[channelId] ?? 0;
     }
 
     async getChannelPositions(): Promise<Record<string, number>> {
-        const file = this.readAll();
-        return Object.fromEntries(Object.keys(file.events).map((channelId) => [channelId, latestIn(file, channelId)]));
+        return this.readAll().positions;
     }
 
     async getTimelines(): Promise<Record<string, TimelineSegment[]>> {
-        return this.readAll().timelines ?? {};
+        return this.readAll().timelines;
     }
 
     async saveTimeline(channelId: string, segments: TimelineSegment[]): Promise<void> {
         const file = this.readAll();
-        file.timelines = { ...file.timelines, [channelId]: segments };
+        file.timelines[channelId] = segments;
         this.writeAll(file);
     }
 

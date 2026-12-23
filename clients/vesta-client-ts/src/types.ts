@@ -37,6 +37,9 @@ export interface SequencedEvent {
 /** Client to server: Initial handshake. */
 export interface HelloMessage {
     type: "HELLO";
+    protocolVersion: number;
+    /** Name and version of the client software, for the operator's logs and statistics only. */
+    client?: string;
     clientId: string;
     channels: string[];
     lastSequences: Record<string, number>;
@@ -149,19 +152,20 @@ export interface DeleteChannelMessage {
 
 /**
  * Server to client: Handshake confirmation. `features` names optional relay capabilities (see
- * `RelayFeatures`); it is absent on relays that predate the field, which means "none".
+ * `RelayFeatures`).
  */
 export interface WelcomeMessage {
     type: "WELCOME";
     serverId: string;
     channels: string[];
-    features?: string[] | null;
-    /** Identifies the sequence numbering of this relay's database; absent on relays that predate the field. */
-    epoch?: string | null;
+    protocolVersion: number;
+    features: string[];
+    /** Identifies the sequence numbering of this relay's database. */
+    epoch: string;
     /** The last sequence assigned in each channel subscribed by the HELLO. */
-    latestSequences?: Record<string, number> | null;
-    /** Which of `channels` are private here; absent on relays that predate the field. */
-    privateChannels?: string[] | null;
+    latestSequences: Record<string, number>;
+    /** Which of `channels` are private here. */
+    privateChannels: string[];
 }
 
 /** Names of optional relay capabilities advertised in `WelcomeMessage.features`. */
@@ -169,13 +173,11 @@ export const RelayFeatures = {
     /**
      * The relay understands `CreateChannelMessage.encrypted`, enforces the encrypted envelope on
      * encrypted channels and supports `REVOKE_ACCESS`. Never create an encrypted channel on a relay
-     * that does not advertise this: an older relay would ignore the flag and store plaintext.
+     * that does not advertise this: it would ignore the flag and store plaintext.
      */
     EncryptedChannels: "encrypted-channels",
     /** The operator accepts clients re-publishing their own older events after a move from another relay. */
     HistoryCopy: "history-copy",
-    /** The relay honours `PublishMessage.private`. Events for private channels are held back from relays without it. */
-    PrivatePublish: "private-publish",
 } as const;
 
 /** Server to client: A single real-time event. */

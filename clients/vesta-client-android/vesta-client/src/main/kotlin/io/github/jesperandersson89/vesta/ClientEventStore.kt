@@ -31,13 +31,12 @@ public interface ClientEventStore {
     /**
      * Stores an event this device published, once the relay confirmed it. Only the publisher still sees the
      * transport hints, so this is where the store learns what [getOwnEvents] may return: `replace` withdraws the
-     * client's older events of that type, and an event with a TTL never qualifies. Stores that keep the
-     * defaults of these two methods work, but have no history to copy.
+     * client's older events of that type, and an event with a TTL never qualifies.
      */
-    public suspend fun storeOwnEvent(sequenced: SequencedEvent): Unit = storeEvent(sequenced)
+    public suspend fun storeOwnEvent(sequenced: SequencedEvent)
 
     /** Events stored with [storeOwnEvent] that a relay would still hold, above [after] up to [through], ascending. */
-    public suspend fun getOwnEvents(channelId: String, after: Long, through: Long, limit: Int = 100): List<SequencedEvent> = emptyList()
+    public suspend fun getOwnEvents(channelId: String, after: Long, through: Long, limit: Int = 100): List<SequencedEvent>
 
     /**
      * Latest sequence received for [channelId], or 0 when nothing is cached. Counts events that were already
@@ -48,15 +47,11 @@ public interface ClientEventStore {
     /** channelId to latest cached sequence, for reconnect catch-up. */
     public suspend fun getChannelPositions(): Map<String, Long>
 
-    /**
-     * The saved timeline of every channel: which local sequences came from which relay numbering. Stores that
-     * keep the default remember this only for the lifetime of the connection, and may skip events when the app
-     * restarts after moving between relays.
-     */
-    public suspend fun getTimelines(): Map<String, List<TimelineSegment>> = emptyMap()
+    /** The saved timeline of every channel: which local sequences came from which relay numbering. */
+    public suspend fun getTimelines(): Map<String, List<TimelineSegment>>
 
     /** Replaces the saved timeline of a channel. Always called before events from a new relay are stored. */
-    public suspend fun saveTimeline(channelId: String, segments: List<TimelineSegment>) {}
+    public suspend fun saveTimeline(channelId: String, segments: List<TimelineSegment>)
 
     /** Appends an event to the outbox; an id that is already queued is ignored. */
     public suspend fun enqueueOutbox(event: VestaEvent)

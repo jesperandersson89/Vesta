@@ -10,7 +10,6 @@ namespace Vesta;
 /// </summary>
 internal sealed class SequenceTranslator
 {
-    private const string UrlPrefix = "url:";
     private const string Retired = "";
 
     private readonly object _gate = new();
@@ -69,10 +68,11 @@ internal sealed class SequenceTranslator
 
     /// <summary>
     /// Translate local positions for a HELLO to a relay whose epoch is not known yet: the position per known
-    /// epoch, plus the plain <c>lastSequences</c> for relays that do not announce one.
+    /// epoch, plus the plain <c>lastSequences</c> for channels with no known epoch. Those positions come from an
+    /// app that keeps its own, and the relay takes them as its numbering unless they are ahead of it.
     /// </summary>
     public (Dictionary<string, long> LastSequences, Dictionary<string, IReadOnlyDictionary<string, long>>? Positions)
-        ForHello(Uri relay, IReadOnlyDictionary<string, long> localPositions)
+        ForHello(IReadOnlyDictionary<string, long> localPositions)
     {
         lock (_gate)
         {
@@ -83,11 +83,11 @@ internal sealed class SequenceTranslator
             foreach ((string channelId, long local) in localPositions)
             {
                 List<TimelineSegment> segments = Get(channelId).Segments;
-                lastSequences[channelId] = segments.Count == 0 ? local : PositionIn(segments, UrlEpoch(relay), local);
+                lastSequences[channelId] = segments.Count == 0 ? local : 0;
 
                 foreach (string epoch in segments.Select(s => s.Epoch).Distinct())
                 {
-                    if (epoch == Retired || epoch.StartsWith(UrlPrefix, StringComparison.Ordinal)) continue;
+                    if (epoch == Retired) continue;
 
                     long position = PositionIn(segments, epoch, local);
                     if (position == 0) continue;
@@ -106,36 +106,23 @@ internal sealed class SequenceTranslator
 
     /// <summary>The relay said WELCOME: from here on, wire sequences are in its numbering.</summary>
     public void Enter(
-        Uri relay,
-        string? epoch,
+        string epoch,
         IEnumerable<string> channels,
-        IReadOnlyDictionary<string, long>? latestSequences,
-        IReadOnlyCollection<string>? privateChannels = null)
+        IReadOnlyDictionary<string, long> latestSequences,
+        IReadOnlyCollection<string> privateChannels)
     {
         lock (_gate)
         {
-            string urlEpoch = UrlEpoch(relay);
-            _epoch = string.IsNullOrEmpty(epoch) ? urlEpoch : epoch;
-
-            // The relay behind this URL was upgraded and now names its epoch: same numbering, better name.
-            if (_epoch != urlEpoch)
-            {
-                foreach ((string channelId, Channel channel) in _channels)
-                {
-                    if (!channel.Segments.Any(s => s.Epoch == _epoch) && Rename(channel, urlEpoch, _epoch))
-                        _changed.Add(channelId);
-                }
-            }
-
+            _epoch = epoch;
             foreach (string channelId in channels)
             {
-                long? latest = latestSequences is not null && latestSequences.TryGetValue(channelId, out long value)
+                long? latest = latestSequences.TryGetValue(channelId, out long value)
                     ? value
                     : null;
                 Channel channel = Get(channelId);
                 EnterChannel(channelId, channel, latest);
 
-                if (latest is not null && privateChannels is not null)
+                if (latest is not null)
                     NoteVisibility(channelId, privateChannels.Contains(channelId));
             }
         }
@@ -292,8 +279,8 @@ internal sealed class SequenceTranslator
         if (wasPrivate && !segments.Any(s => s.Private == true))
             segments.Insert(0, new TimelineSegment(Retired, 0, 0, Private: true));
 
-        // Positions saved before epochs existed (or by a store that does not keep timelines) are taken to be
-        // this relay's own, unless the check below proves otherwise.
+        // A position without a known origin comes from an app that keeps its own. It is taken to be this
+        // relay's, unless the check below proves otherwise.
         if (segments.Count == 0) segments.Add(new TimelineSegment(_epoch, 0, 0));
 
         long position = PositionIn(segments, _epoch, channel.High);
@@ -338,16 +325,13 @@ internal sealed class SequenceTranslator
         }
     }
 
-    private static bool Rename(Channel channel, string from, string to)
+    private static void Rename(Channel channel, string from, string to)
     {
-        bool changed = false;
         for (int i = 0; i < channel.Segments.Count; i++)
         {
-            if (channel.Segments[i].Epoch != from) continue;
-            channel.Segments[i] = channel.Segments[i] with { Epoch = to };
-            changed = true;
+            if (channel.Segments[i].Epoch == from)
+                channel.Segments[i] = channel.Segments[i] with { Epoch = to };
         }
-        return changed;
     }
 
     private Channel Get(string channelId)
@@ -356,8 +340,6 @@ internal sealed class SequenceTranslator
             _channels[channelId] = channel = new Channel();
         return channel;
     }
-
-    private static string UrlEpoch(Uri relay) => UrlPrefix + relay.AbsoluteUri;
 
     private sealed class Channel
     {

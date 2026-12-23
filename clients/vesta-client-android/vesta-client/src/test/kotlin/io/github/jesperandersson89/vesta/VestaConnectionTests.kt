@@ -127,7 +127,37 @@ class VestaConnectionTests {
         val second: FakeSocket = factory.socket(1)
         second.open()
         waitUntil { second.sent.isNotEmpty() }
-        assertEquals("7", second.sent[0].getValue("lastSequences").jsonObject.getValue("app/chat").jsonPrimitive.content)
+        val position: JsonObject = second.sent[0].getValue("positions").jsonObject.getValue("scripted").jsonObject
+        assertEquals("7", position.getValue("app/chat").jsonPrimitive.content)
+    }
+
+    @Test
+    fun hello_announcesTheProtocolVersionAndTheClientSoftware() = runBlocking {
+        val hello: JsonObject = welcomed(connection()).sent[0]
+        assertEquals("1", hello.getValue("protocolVersion").jsonPrimitive.content)
+        assertTrue(hello.getValue("client").jsonPrimitive.content.matches(Regex("""vesta-android/\d+\.\d+\.\d+""")))
+    }
+
+    @Test
+    fun welcome_withAnotherProtocolVersion_failsTheAttemptWithTheReason() = runBlocking {
+        val cases: Map<String, String> = mapOf(
+            """{"type":"WELCOME","serverId":"old","channels":[]}""" to "Upgrade the relay.",
+            """{"type":"WELCOME","protocolVersion":99,"serverId":"new","channels":[]}""" to "Upgrade the client.",
+        )
+        for ((index: Int, case: Map.Entry<String, String>) in cases.entries.withIndex()) {
+            val connection: VestaConnection = connection()
+            val failed = async { connection.relayAttemptFailed.first() }
+            kotlinx.coroutines.delay(20)
+            connection.connect()
+            val socket: FakeSocket = factory.socket(index)
+            socket.open()
+            waitUntil { socket.sent.isNotEmpty() }
+            socket.receive(case.key)
+            val reason: String = withTimeout(5_000) { failed.await() }.reason
+            assertTrue(reason, reason.startsWith("PROTOCOL_VERSION_MISMATCH: ") && reason.endsWith(case.value))
+            assertFalse(connection.isConnected)
+            assertEquals(1000, socket.closedWith)
+        }
     }
 
     @Test

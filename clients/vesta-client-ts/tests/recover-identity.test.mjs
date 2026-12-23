@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { RelayBackup, VestaConnection, VestaIdentity } from "../dist/index.js";
+import { WELCOME } from "./welcome.mjs";
 
 const FAST = { memoryKiB: 256, iterations: 1 };
 
@@ -37,7 +38,7 @@ class FakeRelaySocket {
     send(data) {
         const msg = JSON.parse(data);
         if (msg.type === "HELLO") {
-            setImmediate(() => this.inject({ type: "WELCOME", serverId: "scripted", channels: [] }));
+            setImmediate(() => this.inject({ ...WELCOME, serverId: "scripted", channels: [] }));
         } else if (msg.type === "FETCH") {
             this.fetches.push(msg);
             setImmediate(() => {

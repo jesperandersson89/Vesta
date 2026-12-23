@@ -29,7 +29,7 @@ public class CatchUpPagingTests : IClassFixture<WebApplicationFactory<Program>>
 
         using WebSocket latecomer = await ConnectAsync();
         await SendAsync(latecomer, new HelloMessage(
-            "latecomer-001", [channel], new Dictionary<string, long> { [channel] = 0 }));
+            "latecomer-001", [channel], new Dictionary<string, long> { [channel] = 0 }, ProtocolVersion.Current));
         Assert.IsType<WelcomeMessage>(await ReceiveAsync(latecomer));
 
         List<long> sequences = await ReadBatchesAsync(latecomer, expectedEvents: 7);
@@ -49,7 +49,7 @@ public class CatchUpPagingTests : IClassFixture<WebApplicationFactory<Program>>
 
         using WebSocket reader = await ConnectAsync();
         await SendAsync(reader, new HelloMessage(
-            "reader-001", [channel], new Dictionary<string, long> { [channel] = last }));
+            "reader-001", [channel], new Dictionary<string, long> { [channel] = last }, ProtocolVersion.Current));
 
         WelcomeMessage welcome = Assert.IsType<WelcomeMessage>(await ReceiveAsync(reader));
         Assert.Equal(5, welcome.LatestSequences![channel]);
@@ -80,6 +80,7 @@ public class CatchUpPagingTests : IClassFixture<WebApplicationFactory<Program>>
         "reader-001",
         [channel],
         new Dictionary<string, long> { [channel] = 0 },
+        ProtocolVersion.Current,
         Positions: positions.ToDictionary(
             p => p.Epoch,
             p => (IReadOnlyDictionary<string, long>)new Dictionary<string, long> { [channel] = p.Sequence }));
@@ -100,7 +101,7 @@ public class CatchUpPagingTests : IClassFixture<WebApplicationFactory<Program>>
         await PublishManyAsync(publisher, channel, count: 7);
 
         using WebSocket reader = await ConnectAsync();
-        await SendAsync(reader, new HelloMessage("reader-001", [], new Dictionary<string, long>()));
+        await SendAsync(reader, new HelloMessage("reader-001", [], new Dictionary<string, long>(), ProtocolVersion.Current));
         Assert.IsType<WelcomeMessage>(await ReceiveAsync(reader));
         await SendAsync(reader, new SubscribeMessage(channel, FromSequence: 1));
 
@@ -125,7 +126,7 @@ public class CatchUpPagingTests : IClassFixture<WebApplicationFactory<Program>>
 
     private async Task<WelcomeMessage> PublishManyAsync(WebSocket ws, string channel, int count)
     {
-        await SendAsync(ws, new HelloMessage("publisher-001", [channel], new Dictionary<string, long>()));
+        await SendAsync(ws, new HelloMessage("publisher-001", [channel], new Dictionary<string, long>(), ProtocolVersion.Current));
         WelcomeMessage welcome = Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
 
         for (int i = 0; i < count; i++)

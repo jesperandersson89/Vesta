@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { VestaConnection } from "../dist/index.js";
+import { WELCOME } from "./welcome.mjs";
 
 const CHANNEL = "myapp/world";
 
@@ -84,7 +85,7 @@ function connect(relayOptions) {
     });
     conn.connect();
     socket.open();
-    socket.inject({ type: "WELCOME", serverId: "s1", channels: [CHANNEL] });
+    socket.inject({ ...WELCOME, serverId: "s1", channels: [CHANNEL] });
     return { conn, socket };
 }
 

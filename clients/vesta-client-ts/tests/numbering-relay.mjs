@@ -1,6 +1,7 @@
 // A scripted relay with its own numbering, shared by the relay-move and history-copy tests.
 
 import { VestaConnection } from "../dist/index.js";
+import { WELCOME } from "./welcome.mjs";
 
 export const CHANNEL = "move/log";
 
@@ -11,7 +12,7 @@ export async function settle() {
 
 /** Numbers and catches up like the real relay (ProtocolHandler.CompleteHelloAsync). */
 export class NumberingRelay {
-    constructor(epoch, { features = ["history-copy", "private-publish"], privateChannels = [], refuse = () => null } = {}) {
+    constructor(epoch, { features = ["history-copy"], privateChannels = [], refuse = () => null } = {}) {
         this.epoch = epoch;
         this.features = features;
         this.privateChannels = privateChannels;
@@ -48,7 +49,7 @@ export class NumberingRelay {
                 const msg = JSON.parse(data);
                 if (msg.type === "HELLO") {
                     reply({
-                        type: "WELCOME",
+                        ...WELCOME,
                         serverId: "fake",
                         channels: msg.channels,
                         epoch: this.epoch,
@@ -64,7 +65,7 @@ export class NumberingRelay {
                     reply({ type: "ACK", channelId: CHANNEL, eventId, sequence: 0, private: true });
                 } else if (msg.type === "PUBLISH") {
                     const isPrivate = this.privateChannels.includes(CHANNEL);
-                    const refused = msg.private && !isPrivate && this.features.includes("private-publish");
+                    const refused = msg.private && !isPrivate;
                     const code = refused ? "CHANNEL_NOT_PRIVATE" : this.refuse(msg.event);
                     if (code) {
                         reply({ type: "ERROR", code, message: code, eventId: msg.event.id, channelId: CHANNEL });

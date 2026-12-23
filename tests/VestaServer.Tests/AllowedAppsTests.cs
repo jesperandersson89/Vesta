@@ -30,7 +30,7 @@ public class AllowedAppsTests : IClassFixture<WebApplicationFactory<Program>>
   public async Task Publish_AllowedApp_Accepted_WithoutRegistration()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-1", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-1", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws); // WELCOME
 
     VestaEvent evt = CreateEvent("myapp/chat", "client-1");
@@ -46,7 +46,7 @@ public class AllowedAppsTests : IClassFixture<WebApplicationFactory<Program>>
   public async Task Publish_DisallowedApp_Rejected()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-2", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-2", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     VestaEvent evt = CreateEvent("intruder/chat", "client-2");
@@ -62,7 +62,7 @@ public class AllowedAppsTests : IClassFixture<WebApplicationFactory<Program>>
   public async Task Subscribe_DisallowedApp_Rejected()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-3", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-3", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     await SendAsync(ws, new SubscribeMessage("intruder/room", FromSequence: null));
@@ -76,7 +76,7 @@ public class AllowedAppsTests : IClassFixture<WebApplicationFactory<Program>>
   public async Task RegisterApp_DisallowedApp_Rejected()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-4", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-4", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     await SendAsync(ws, new RegisterAppMessage("intruder"));
@@ -90,7 +90,7 @@ public class AllowedAppsTests : IClassFixture<WebApplicationFactory<Program>>
   public async Task RegisterApp_AllowedApp_Succeeds()
   {
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-5", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-5", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     await SendAsync(ws, new RegisterAppMessage("myapp"));

@@ -16,6 +16,8 @@ import unittest
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from welcome import WELCOME
+
 from vesta_client import (
     InMemoryClientEventStore,
     SequencedEvent,
@@ -296,7 +298,7 @@ class ConnectionOutboxIntegrationTests(unittest.TestCase):
 
             # Inject WELCOME so the patched connect() returns.
             fake.inject(
-                {"type": "WELCOME", "serverId": "test-server", "channels": ["test/outbox"]}
+                {**WELCOME, "serverId": "test-server", "channels": ["test/outbox"]}
             )
             await conn.connect()
 
@@ -344,7 +346,7 @@ class ConnectionOutboxIntegrationTests(unittest.TestCase):
             fake = _FakeWebSocket()
             conn = _make_connection_with_fake_socket(store, fake)
             fake.inject(
-                {"type": "WELCOME", "serverId": "test-server", "channels": ["test/outbox"]}
+                {**WELCOME, "serverId": "test-server", "channels": ["test/outbox"]}
             )
             await conn.connect()
             await asyncio.sleep(0)

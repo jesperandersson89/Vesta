@@ -11,12 +11,15 @@ public sealed record ChallengeMessage(string Nonce) : ProtocolMessage;
 
 /// <summary>
 /// Server to client: Response to HELLO. Confirms connection and lists available channels.
-/// <see cref="Features"/> names optional relay capabilities (see <see cref="RelayFeatures"/>); it is
-/// <c>null</c> on relays that predate the field, which clients must treat as "no optional features".
+/// <see cref="Features"/> names optional relay capabilities (see <see cref="RelayFeatures"/>).
 /// </summary>
+/// <param name="ProtocolVersion">
+/// <see cref="Vesta.ProtocolVersion.Current"/>. A client gives up on a relay with any other version, including
+/// 0, which is what a relay that sends none ends up with. No other field is worth reading in that case.
+/// </param>
 /// <param name="Epoch">
 /// Identifies the sequence numbering of this relay's database. Sequences from different epochs are not
-/// comparable. <c>null</c> on relays that predate the field.
+/// comparable.
 /// </param>
 /// <param name="LatestSequences">
 /// The last sequence assigned in each channel subscribed by the HELLO. A client whose position is
@@ -24,15 +27,16 @@ public sealed record ChallengeMessage(string Nonce) : ProtocolMessage;
 /// </param>
 /// <param name="PrivateChannels">
 /// Which of <paramref name="Channels"/> are private here. Clients use it to keep private history out of a
-/// channel that is not. <c>null</c> on relays that predate the field.
+/// channel that is not.
 /// </param>
 public sealed record WelcomeMessage(
     string ServerId,
     IReadOnlyList<string> Channels,
-    IReadOnlyList<string>? Features = null,
-    string? Epoch = null,
-    IReadOnlyDictionary<string, long>? LatestSequences = null,
-    IReadOnlyList<string>? PrivateChannels = null
+    int ProtocolVersion,
+    IReadOnlyList<string> Features,
+    string Epoch,
+    IReadOnlyDictionary<string, long> LatestSequences,
+    IReadOnlyList<string> PrivateChannels
 ) : ProtocolMessage;
 
 /// <summary>
@@ -58,7 +62,7 @@ public sealed record EventsBatchMessage(
 /// </summary>
 /// <param name="Private">
 /// Whether the channel is private on this relay. Sent for CREATE_CHANNEL and for the first publish to a channel
-/// that WELCOME did not cover; <c>null</c> otherwise and on older relays.
+/// that WELCOME did not cover; <c>null</c> otherwise.
 /// </param>
 public sealed record AckMessage(
     string ChannelId,

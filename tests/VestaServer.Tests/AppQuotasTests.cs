@@ -32,7 +32,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
     await store.SetQuotasAsync("sizeapp", new AppQuotas(MaxPayloadBytes: 32));
 
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-size", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-size", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws); // WELCOME
 
     // 128 bytes of payload, over the 32-byte cap.
@@ -59,7 +59,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
     await store.SetQuotasAsync("smallok", new AppQuotas(MaxPayloadBytes: 1024));
 
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-small", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-small", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     VestaEvent small = CreateEvent("smallok/chat", "client-small", """{"x":1}""");
@@ -78,7 +78,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
     await store.SetQuotasAsync("rateapp", new AppQuotas(PublishRatePerMinute: 3));
 
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-rate", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-rate", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     for (int i = 0; i < 3; i++)
@@ -106,7 +106,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
     await store.SetQuotasAsync("chanapp", new AppQuotas(MaxChannels: 2));
 
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-chan", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-chan", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     await SendAsync(ws, new CreateChannelMessage("chanapp/a", "private", []));
@@ -130,7 +130,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
     await store.RegisterAsync("freeapp", "owner-5");
 
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-free", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-free", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     for (int i = 0; i < 5; i++)
@@ -156,7 +156,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
     accountant.Set("storageapp", 95);
 
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-storage", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-storage", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     // ~30-byte payload; 95 + 30 > 100, so it is rejected.
@@ -180,7 +180,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
 
     // Don't seed the accountant: cold cache should allow until the next sweep.
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-cold", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-cold", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     VestaEvent evt = CreateEvent("coldapp/chat", "client-cold");
@@ -208,7 +208,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
     usage.SetMessages("messageapp", 3);
 
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-message", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-message", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     VestaEvent evt = CreateEvent("messageapp/chat", "client-message");
@@ -231,7 +231,7 @@ public class AppQuotasTests : IClassFixture<WebApplicationFactory<Program>>
 
     // Don't seed the accountant: cold cache should allow until the next sweep.
     using WebSocket ws = await ConnectAsync();
-    await SendAsync(ws, new HelloMessage("client-coldmessage", [], new Dictionary<string, long>()));
+    await SendAsync(ws, new HelloMessage("client-coldmessage", [], new Dictionary<string, long>(), ProtocolVersion.Current));
     await ReceiveAsync(ws);
 
     VestaEvent evt = CreateEvent("coldmessageapp/chat", "client-coldmessage");

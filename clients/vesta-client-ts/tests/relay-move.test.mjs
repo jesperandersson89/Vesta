@@ -87,51 +87,44 @@ test("a volatile event does not reset the catch-up position", async () => {
 
 // SequenceTranslator
 
-const HOME = "wss://home.example/ws";
-const AWAY = "wss://away.example/ws";
-
-function seen(relay, epoch, sequence) {
+function seen(epoch, sequence) {
     const translator = new SequenceTranslator();
-    translator.enter(relay, epoch, [CHANNEL]);
+    translator.enter(epoch, [CHANNEL], {}, []);
     translator.toLocal(CHANNEL, sequence);
     return translator;
 }
 
 test("translator: a rolled-back relay with the same epoch is numbered after the old events", () => {
-    const translator = seen(HOME, "e1", 100);
-    translator.enter(HOME, "e1", [CHANNEL], { [CHANNEL]: 80 });
+    const translator = seen("e1", 100);
+    translator.enter("e1", [CHANNEL], { [CHANNEL]: 80 }, []);
 
     assert.equal(translator.toLocal(CHANNEL, 1), 101);
     assert.equal(translator.toLocal(CHANNEL, 81), 181);
-    assert.equal(translator.forHello(HOME, { [CHANNEL]: 181 }).positions.e1[CHANNEL], 81);
+    assert.equal(translator.forHello({ [CHANNEL]: 181 }).positions.e1[CHANNEL], 81);
 });
 
-test("translator: relays without an epoch are told apart by URL, and keep the position once upgraded", () => {
-    const translator = seen(HOME, null, 100);
-    translator.enter(AWAY, null, [CHANNEL]);
-    assert.equal(translator.toLocal(CHANNEL, 1), 101);
-    assert.equal(translator.forHello(AWAY, { [CHANNEL]: 101 }).lastSequences[CHANNEL], 1);
-    assert.equal(translator.forHello(HOME, { [CHANNEL]: 101 }).lastSequences[CHANNEL], 100);
-
-    translator.enter(HOME, "e1", [CHANNEL], { [CHANNEL]: 103 });
-    assert.equal(translator.toRelayFrom(CHANNEL, 102), 101);
-    assert.equal(translator.forHello(AWAY, { [CHANNEL]: 101 }).positions.e1[CHANNEL], 100);
+test("translator: only a position with no known epoch is offered to every relay", () => {
+    assert.deepEqual(new SequenceTranslator().forHello({ [CHANNEL]: 100 }), { lastSequences: { [CHANNEL]: 100 } });
+    assert.deepEqual(seen("e1", 100).forHello({ [CHANNEL]: 100 }), {
+        lastSequences: { [CHANNEL]: 0 },
+        positions: { e1: { [CHANNEL]: 100 } },
+    });
 });
 
 test("translator: flapping between relays without new events does not grow the timeline", () => {
-    const translator = seen(HOME, "e1", 100);
+    const translator = seen("e1", 100);
     for (let i = 0; i < 5; i++) {
-        translator.enter(AWAY, "e2", [CHANNEL], { [CHANNEL]: 0 });
-        translator.enter(HOME, "e1", [CHANNEL], { [CHANNEL]: 100 });
+        translator.enter("e2", [CHANNEL], { [CHANNEL]: 0 }, []);
+        translator.enter("e1", [CHANNEL], { [CHANNEL]: 100 }, []);
     }
-    assert.deepEqual(translator.takeChanges(), [[CHANNEL, [{ epoch: "e1", relayStart: 0, localStart: 0 }]]]);
+    assert.deepEqual(translator.takeChanges(), [[CHANNEL, [{ epoch: "e1", relayStart: 0, localStart: 0, private: false }]]]);
 });
 
 test("translator: a range spanning several visits covers every visit to the current relay", () => {
-    const translator = seen(HOME, "e1", 10);
-    translator.enter(AWAY, "e2", [CHANNEL], { [CHANNEL]: 0 });
+    const translator = seen("e1", 10);
+    translator.enter("e2", [CHANNEL], { [CHANNEL]: 0 }, []);
     translator.toLocal(CHANNEL, 5);
-    translator.enter(HOME, "e1", [CHANNEL], { [CHANNEL]: 12 });
+    translator.enter("e1", [CHANNEL], { [CHANNEL]: 12 }, []);
 
     assert.equal(translator.toLocal(CHANNEL, 11), 16);
     assert.equal(translator.toLocal(CHANNEL, 4), 4);

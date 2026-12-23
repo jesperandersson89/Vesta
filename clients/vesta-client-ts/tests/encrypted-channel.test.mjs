@@ -15,6 +15,7 @@ import {
     VestaConnection,
     VestaIdentity,
 } from "../dist/index.js";
+import { WELCOME } from "./welcome.mjs";
 
 const NIL = "00000000-0000-0000-0000-000000000000";
 
@@ -61,7 +62,7 @@ class FakeRelay {
     handle(sock, msg) {
         switch (msg.type) {
             case "HELLO":
-                sock.inject({ type: "WELCOME", serverId: "fake", channels: [], features: ["encrypted-channels"] });
+                sock.inject({ ...WELCOME, serverId: "fake", channels: [], features: ["encrypted-channels"] });
                 break;
             case "CREATE_CHANNEL":
                 if (this.members.has(msg.channelId)) {

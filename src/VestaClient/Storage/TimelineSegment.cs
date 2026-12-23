@@ -7,8 +7,7 @@ namespace Vesta;
 /// numbers are equal.
 /// </summary>
 /// <param name="Epoch">
-/// The relay epoch (<see cref="WelcomeMessage.Epoch"/>), <c>url:&lt;relay&gt;</c> for a relay that does not
-/// announce one, or empty for a numbering that no longer exists.
+/// The relay epoch (<see cref="WelcomeMessage.Epoch"/>), or empty for a numbering that no longer exists.
 /// </param>
 /// <param name="RelayStart">The relay sequence just before the first one in this segment.</param>
 /// <param name="LocalStart">The local sequence just before the first one in this segment.</param>

@@ -28,15 +28,6 @@ class ProtocolTests {
     }
 
     @Test
-    fun decode_welcome_withAndWithoutFeatures() {
-        val old: WelcomeMessage = Protocol.decode("""{"type":"WELCOME","serverId":"s","channels":["a/b"]}""") as WelcomeMessage
-        assertTrue(old.features.isEmpty())
-        val current: WelcomeMessage =
-            Protocol.decode("""{"type":"WELCOME","serverId":"s","channels":[],"features":["encrypted-channels"]}""") as WelcomeMessage
-        assertEquals(listOf(RelayFeatures.ENCRYPTED_CHANNELS), current.features)
-    }
-
-    @Test
     fun decode_eventBatch_readsSequencedEvents() {
         val event = VestaEvent("id1", "a/b", "2026-01-02T03:04:05Z", "cid", "t", JsonPrimitive("p"), replace = true)
         val batch = JsonObject(

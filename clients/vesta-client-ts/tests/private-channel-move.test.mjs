@@ -51,23 +51,6 @@ test("events queued offline are held with one notice, also after an app restart"
     conn.dispose();
 });
 
-test("a relay that cannot check gets nothing; without a store, publish throws", async () => {
-    const old = () => new NumberingRelay("e2", { features: [] });
-    const relay = old();
-    const { conn, store, errors } = await movedAdmin(relay);
-    conn.publish(makeEvent("confidential"));
-    conn.publish(makeEvent("typing", { volatile: true }));
-    await settle();
-    assert.deepEqual([relay.ids, errors.length], [[], 2]);
-    assert.deepEqual((await store.getPendingOutbox()).map((e) => e.event.id), ["confidential"]);
-    conn.dispose();
-
-    const storeless = await movedAdmin(old(), undefined);
-    storeless.conn.localStore = undefined;
-    assert.throws(() => storeless.conn.publish(makeEvent("confidential")), /CHANNEL_NOT_PRIVATE/);
-    storeless.conn.dispose();
-});
-
 test("allowPublicChannel sends what was held and stops holding", async () => {
     const two = new NumberingRelay("e2");
     const { conn } = await movedAdmin(two);

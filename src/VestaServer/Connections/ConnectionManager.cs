@@ -108,6 +108,12 @@ public sealed class ConnectionManager
         return count;
     }
 
+    /// <summary>Open connections per client software, as the clients name themselves in HELLO.</summary>
+    public IReadOnlyDictionary<string, int> CountBySoftware() => _connections.Values
+        .Where(c => c.IsOpen)
+        .GroupBy(c => c.Software ?? "unknown", StringComparer.Ordinal)
+        .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+
     /// <summary>
     /// Get the count of active connections (for diagnostics).
     /// </summary>

@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -62,10 +63,15 @@ public data class HelloMessage(
      * before `WELCOME`, so it offers what it has; the relay picks its own epoch or falls back to [lastSequences].
      */
     val positions: Map<String, Map<String, Long>> = emptyMap(),
+    val protocolVersion: Int = ProtocolVersion.CURRENT,
+    /** The software behind the connection, such as `vesta-android/1.2.3`; for the relay's logs and statistics. */
+    val client: String? = null,
 ) : ClientMessage {
     override val type: String get() = "HELLO"
     override fun toJson(): JsonObject = obj(
         type,
+        "protocolVersion" to JsonPrimitive(protocolVersion),
+        "client" to client?.let { JsonPrimitive(it) },
         "clientId" to JsonPrimitive(clientId),
         "channels" to strings(channels),
         "lastSequences" to longs(lastSequences),
@@ -179,14 +185,16 @@ public data class ChallengeMessage(val nonce: String) : ServerMessage
 public data class WelcomeMessage(
     val serverId: String,
     val channels: List<String>,
-    /** Optional relay capabilities (see [RelayFeatures]); empty on relays that predate the field. */
-    val features: List<String> = emptyList(),
-    /** Identifies the sequence numbering of this relay's database; `null` on relays that predate the field. */
-    val epoch: String? = null,
+    /** 0 when the relay sent none. No other field is worth reading when it is not [ProtocolVersion.CURRENT]. */
+    val protocolVersion: Int,
+    /** Optional relay capabilities (see [RelayFeatures]). */
+    val features: List<String>,
+    /** Identifies the sequence numbering of this relay's database. */
+    val epoch: String,
     /** The last sequence assigned in each channel subscribed by the `HELLO`. */
-    val latestSequences: Map<String, Long> = emptyMap(),
-    /** Which of [channels] are private here; `null` on relays that predate the field. */
-    val privateChannels: List<String>? = null,
+    val latestSequences: Map<String, Long>,
+    /** Which of [channels] are private here. */
+    val privateChannels: List<String>,
 ) : ServerMessage
 
 public data class EventMessage(
@@ -245,10 +253,11 @@ public object Protocol {
         "WELCOME" -> WelcomeMessage(
             serverId = root.req("serverId"),
             channels = root.stringList("channels"),
+            protocolVersion = (root["protocolVersion"] as? JsonPrimitive)?.intOrNull ?: 0,
             features = root.stringList("features"),
-            epoch = root.str("epoch"),
+            epoch = root.str("epoch").orEmpty(),
             latestSequences = (root["latestSequences"] as? JsonObject)?.mapValues { it.value.jsonPrimitive.long }.orEmpty(),
-            privateChannels = (root["privateChannels"] as? JsonArray)?.map { it.jsonPrimitive.content },
+            privateChannels = root.stringList("privateChannels"),
         )
         "EVENT" -> EventMessage(
             channelId = root.req("channelId"),

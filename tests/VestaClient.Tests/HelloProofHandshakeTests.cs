@@ -109,7 +109,7 @@ public class HelloProofHandshakeTests
                     await ReceiveAsync(socket, messages);
                 }
 
-                await SendAsync(socket, new WelcomeMessage("scripted-relay", ["game/farm"]));
+                await SendAsync(socket, new WelcomeMessage("scripted-relay", ["game/farm"], ProtocolVersion.Current, [], "scripted", new Dictionary<string, long>(), []));
                 while (socket.State == WebSocketState.Open && await ReceiveAsync(socket, messages)) { }
             });
 

@@ -197,7 +197,8 @@ public class DeleteChannelTests : IClassFixture<DeleteChannelTests.Fixture>
     await SendAsync(ws, new HelloMessage(
         ClientId: "no-key-client",
         Channels: [],
-        LastSequences: new Dictionary<string, long>()));
+        LastSequences: new Dictionary<string, long>(),
+        ProtocolVersion.Current));
     Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
 
     await SendAsync(ws, new DeleteChannelMessage("any/thing"));
@@ -223,6 +224,7 @@ public class DeleteChannelTests : IClassFixture<DeleteChannelTests.Fixture>
         ClientId: identity.ClientId,
         Channels: channels,
         LastSequences: new Dictionary<string, long>(),
+        ProtocolVersion.Current,
         PublicKey: Base64Url.Encode(identity.PublicKey),
         ProofSupported: true));
 

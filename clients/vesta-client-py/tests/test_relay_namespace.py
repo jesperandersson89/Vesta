@@ -16,6 +16,8 @@ from unittest import mock
 import websockets
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from welcome import WELCOME
+
 from vesta_client import (
     InMemoryRelayOverrideStore,
     RelayAdoptResult,
@@ -84,7 +86,7 @@ class FakeSocket:
 
 def welcome(channels: list[str]) -> dict[str, Any]:
     return {
-        "type": "WELCOME",
+        **WELCOME,
         "serverId": "srv",
         "channels": channels,
         "serverTime": datetime.now(timezone.utc).isoformat(),

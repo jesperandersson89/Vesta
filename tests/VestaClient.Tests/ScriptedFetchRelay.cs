@@ -50,7 +50,8 @@ internal sealed class ScriptedFetchRelay : IAsyncDisposable
         {
             using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
             await ReceiveAsync(socket); // HELLO
-            await SendAsync(socket, new WelcomeMessage("scripted-relay", [], features));
+            await SendAsync(socket, new WelcomeMessage(
+                "scripted-relay", [], ProtocolVersion.Current, features ?? [], "scripted", new Dictionary<string, long>(), []));
 
             while (socket.State == WebSocketState.Open && await ReceiveAsync(socket) is { } message)
             {

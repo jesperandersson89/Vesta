@@ -6,6 +6,8 @@ import asyncio
 import json
 import unittest
 
+from welcome import WELCOME
+
 from vesta_client import VestaConnection
 from vesta_client.types import AckMessage, WelcomeMessage, parse_server_message
 
@@ -45,7 +47,7 @@ class _FakeWebSocket:
 async def _connected() -> tuple[VestaConnection, _FakeWebSocket]:
     fake = _FakeWebSocket()
     conn = VestaConnection(server_url="ws://test", client_id="test-client", channels=[], auto_reconnect=False)
-    fake.inject({"type": "WELCOME", "serverId": "s1", "channels": []})
+    fake.inject({**WELCOME, "serverId": "s1", "channels": []})
     conn._ws = fake  # type: ignore[assignment]
     msg = parse_server_message(json.loads(await fake.recv()))
     assert isinstance(msg, WelcomeMessage)

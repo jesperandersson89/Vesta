@@ -27,7 +27,8 @@ public class ProtocolMessageSerializationTests
         HelloMessage msg = new(
             ClientId: "Xk9mQ2pLvN3wR8tY5uA7bC",
             Channels: ["chat/general", "chat/random"],
-            LastSequences: new Dictionary<string, long> { ["chat/general"] = 41 }
+            LastSequences: new Dictionary<string, long> { ["chat/general"] = 41 },
+            ProtocolVersion: ProtocolVersion.Current
         );
 
         string json = JsonSerializer.Serialize<ProtocolMessage>(msg, Options);
@@ -44,7 +45,8 @@ public class ProtocolMessageSerializationTests
         HelloMessage original = new(
             ClientId: "Xk9mQ2pLvN3wR8tY5uA7bC",
             Channels: ["chat/general"],
-            LastSequences: new Dictionary<string, long> { ["chat/general"] = 10 }
+            LastSequences: new Dictionary<string, long> { ["chat/general"] = 10 },
+            ProtocolVersion: ProtocolVersion.Current
         );
 
         string json = JsonSerializer.Serialize<ProtocolMessage>(original, Options);
@@ -146,7 +148,12 @@ public class ProtocolMessageSerializationTests
     {
         WelcomeMessage original = new(
             ServerId: "server-01",
-            Channels: ["chat/general", "chat/random"]
+            Channels: ["chat/general", "chat/random"],
+            ProtocolVersion: ProtocolVersion.Current,
+            Features: [],
+            Epoch: "e1",
+            LatestSequences: new Dictionary<string, long> { ["chat/general"] = 7 },
+            PrivateChannels: []
         );
 
         string json = JsonSerializer.Serialize<ProtocolMessage>(original, Options);
@@ -237,12 +244,12 @@ public class ProtocolMessageSerializationTests
         // Verify all message types produce uppercase discriminators
         ProtocolMessage[] messages =
         [
-            new HelloMessage("c1", ["ch"], new Dictionary<string, long>()),
+            new HelloMessage("c1", ["ch"], new Dictionary<string, long>(), ProtocolVersion.Current),
             new PublishMessage("ch", CreateSampleEvent()),
             new SubscribeMessage("ch"),
             new UnsubscribeMessage("ch"),
             new FetchMessage("ch", 0),
-            new WelcomeMessage("s1", ["ch"]),
+            new WelcomeMessage("s1", ["ch"], ProtocolVersion.Current, [], "e1", new Dictionary<string, long>(), []),
             new EventMessage("ch", CreateSampleEvent(), 1, DateTimeOffset.UtcNow),
             new EventsBatchMessage("ch", []),
             new AckMessage("ch", Guid.NewGuid(), 1),

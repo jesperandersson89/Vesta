@@ -56,4 +56,4 @@ suspend fun FakeSocketFactory.socket(index: Int = 0): FakeSocket {
 }
 
 fun welcome(vararg channels: String, features: List<String> = emptyList()): String =
-    """{"type":"WELCOME","serverId":"relay-1","channels":[${channels.joinToString(",") { "\"$it\"" }}],"features":[${features.joinToString(",") { "\"$it\"" }}]}"""
+    """{"type":"WELCOME","protocolVersion":1,"epoch":"scripted","latestSequences":{},"privateChannels":[],"serverId":"relay-1","channels":[${channels.joinToString(",") { "\"$it\"" }}],"features":[${features.joinToString(",") { "\"$it\"" }}]}"""

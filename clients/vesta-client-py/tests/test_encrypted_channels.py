@@ -7,6 +7,8 @@ import asyncio
 import json
 import unittest
 
+from welcome import WELCOME
+
 from vesta_client import NotSupportedError, RelayFeatures, VestaConnection, classify_error_code
 from vesta_client.types import WelcomeMessage, parse_server_message
 
@@ -42,15 +44,11 @@ def _connected(features: list[str]) -> tuple[VestaConnection, _FakeWebSocket]:
 
 
 class EncryptedChannelTests(unittest.TestCase):
-    def test_welcome_features_are_parsed_and_default_to_empty(self) -> None:
-        modern = parse_server_message({"type": "WELCOME", "serverId": "s1", "channels": [], "features": ["encrypted-channels"]})
-        legacy = parse_server_message({"type": "WELCOME", "serverId": "s1", "channels": []})
-        null = parse_server_message({"type": "WELCOME", "serverId": "s1", "channels": [], "features": None})
+    def test_welcome_features_are_parsed(self) -> None:
+        welcome = parse_server_message({**WELCOME, "serverId": "s1", "channels": [], "features": ["encrypted-channels"]})
 
-        self.assertIsInstance(modern, WelcomeMessage)
-        self.assertEqual(modern.features, [RelayFeatures.ENCRYPTED_CHANNELS])  # type: ignore[union-attr]
-        self.assertEqual(legacy.features, [])  # type: ignore[union-attr]
-        self.assertEqual(null.features, [])  # type: ignore[union-attr]
+        self.assertIsInstance(welcome, WelcomeMessage)
+        self.assertEqual(welcome.features, [RelayFeatures.ENCRYPTED_CHANNELS])  # type: ignore[union-attr]
 
     def test_supports_feature_reflects_welcome(self) -> None:
         conn, _ = _connected(["encrypted-channels"])

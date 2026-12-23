@@ -32,7 +32,8 @@ public class RequireSignedEventsTests : IClassFixture<WebApplicationFactory<Prog
     await SendAsync(ws, new HelloMessage(
         ClientId: "anon-client",
         Channels: ["sig/required"],
-        LastSequences: new Dictionary<string, long>()));
+        LastSequences: new Dictionary<string, long>(),
+        ProtocolVersion.Current));
 
     ErrorMessage error = Assert.IsType<ErrorMessage>(await ReceiveAsync(ws));
     Assert.Equal("PUBLIC_KEY_REQUIRED", error.Code);
@@ -50,6 +51,7 @@ public class RequireSignedEventsTests : IClassFixture<WebApplicationFactory<Prog
         ClientId: identity.ClientId,
         Channels: ["sig/ok"],
         LastSequences: new Dictionary<string, long>(),
+        ProtocolVersion.Current,
         PublicKey: Base64Url.Encode(identity.PublicKey)));
     Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
 
@@ -83,6 +85,7 @@ public class RequireSignedEventsTests : IClassFixture<WebApplicationFactory<Prog
         ClientId: identity.ClientId,
         Channels: ["sig/unsigned"],
         LastSequences: new Dictionary<string, long>(),
+        ProtocolVersion.Current,
         PublicKey: Base64Url.Encode(identity.PublicKey)));
     Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
 
@@ -114,6 +117,7 @@ public class RequireSignedEventsTests : IClassFixture<WebApplicationFactory<Prog
         ClientId: identity.ClientId,
         Channels: ["sig/tamper"],
         LastSequences: new Dictionary<string, long>(),
+        ProtocolVersion.Current,
         PublicKey: Base64Url.Encode(identity.PublicKey)));
     Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
 

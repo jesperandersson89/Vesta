@@ -35,6 +35,13 @@ if (-not $tsVersion) {
     throw "Could not find version in $tsPackagePath"
 }
 
+$tsSourcePath = Join-Path $repoRoot 'clients/vesta-client-ts/src/version.ts'
+$tsSourceMatch = Select-String -Path $tsSourcePath -Pattern 'SDK_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+if (-not $tsSourceMatch) {
+    throw "Could not find SDK_VERSION in $tsSourcePath"
+}
+$tsSourceVersion = $tsSourceMatch.Matches[0].Groups[1].Value
+
 $pyInitPath = Join-Path $repoRoot 'clients/vesta-client-py/vesta_client/__init__.py'
 $pyMatch = Select-String -Path $pyInitPath -Pattern '__version__\s*=\s*"([^"]+)"' | Select-Object -First 1
 if (-not $pyMatch) {
@@ -51,12 +58,13 @@ $androidVersion = $androidMatch.Matches[0].Groups[1].Value
 
 Write-Host "Directory.Build.props (NuGet): $dotnetVersion"
 Write-Host "vesta-client-ts (npm):         $tsVersion"
+Write-Host "vesta-client-ts (HELLO):       $tsSourceVersion"
 Write-Host "vesta-client-py (PyPI):        $pyVersion"
 Write-Host "vesta-client-android (Maven):  $androidVersion"
 
-$versions = @(@($dotnetVersion, $tsVersion, $pyVersion, $androidVersion) | Select-Object -Unique)
+$versions = @(@($dotnetVersion, $tsVersion, $tsSourceVersion, $pyVersion, $androidVersion) | Select-Object -Unique)
 if ($versions.Count -ne 1) {
-    throw "Version mismatch across manifests: NuGet=$dotnetVersion npm=$tsVersion PyPI=$pyVersion Maven=$androidVersion"
+    throw "Version mismatch across manifests: NuGet=$dotnetVersion npm=$tsVersion version.ts=$tsSourceVersion PyPI=$pyVersion Maven=$androidVersion"
 }
 
 if ($Tag) {

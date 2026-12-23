@@ -49,7 +49,7 @@ public class BaselineLimitsTests(WebApplicationFactory<Program> baseFactory) : I
         await using WebApplicationFactory<Program> factory = CreateFactory(("Protocol:Defaults:MaxSubscriptionsPerConnection", "2"));
         using WebSocket ws = await ConnectAsync(factory);
 
-        await SendAsync(ws, new HelloMessage("sub-client", ["sub/a", "sub/b", "sub/c"], new Dictionary<string, long>()));
+        await SendAsync(ws, new HelloMessage("sub-client", ["sub/a", "sub/b", "sub/c"], new Dictionary<string, long>(), ProtocolVersion.Current));
 
         ErrorMessage error = Assert.IsType<ErrorMessage>(await ReceiveAsync(ws));
         Assert.Equal("CONNECTION_LIMITED", error.Code);
@@ -179,7 +179,7 @@ public class BaselineLimitsTests(WebApplicationFactory<Program> baseFactory) : I
 
     private static async Task HelloAsync(WebSocket ws, string clientId, string channel)
     {
-        await SendAsync(ws, new HelloMessage(clientId, [channel], new Dictionary<string, long>()));
+        await SendAsync(ws, new HelloMessage(clientId, [channel], new Dictionary<string, long>(), ProtocolVersion.Current));
         Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
     }
 

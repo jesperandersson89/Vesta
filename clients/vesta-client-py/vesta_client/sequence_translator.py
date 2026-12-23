@@ -23,9 +23,9 @@ class TimelineSegment:
     A channel that has only ever lived on one relay has a single segment starting at 0/0, so both numbers
     are equal.
 
-    ``epoch`` is the relay epoch, ``url:<relay>`` for a relay that does not announce one, or ``""`` for a
-    numbering that no longer exists. ``private`` says whether the channel was private on that relay (None when
-    the relay did not say; once true it stays true). Older history up to local sequence ``copied_through`` has been copied to it.
+    ``epoch`` is the relay epoch, or ``""`` for a numbering that no longer exists. ``private``
+    says whether the channel was private on that relay (None when the relay did not say; once true it stays
+    true). Older history up to local sequence ``copied_through`` has been copied to it.
     """
 
     epoch: str
@@ -43,10 +43,8 @@ class _Channel:
     # What the connected relay says now; None when it has not said.
     private_here: bool | None = None
 
-    def rename(self, old: str, new: str) -> bool:
-        before = self.segments
-        self.segments = [replace(s, epoch=new) if s.epoch == old else s for s in before]
-        return self.segments != before
+    def rename(self, old: str, new: str) -> None:
+        self.segments = [replace(s, epoch=new) if s.epoch == old else s for s in self.segments]
 
 
 class SequenceTranslator:
@@ -80,11 +78,13 @@ class SequenceTranslator:
             channel.high = max(channel.high, local)
 
     def for_hello(
-        self, relay: str, local_positions: Mapping[str, int]
+        self, local_positions: Mapping[str, int]
     ) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
         """
         Translate local positions for a HELLO to a relay whose epoch is not known yet. Returns the plain
-        ``lastSequences`` for relays that do not announce an epoch, and the position per known epoch.
+        ``lastSequences`` for channels with no known epoch, and the position per known epoch. The former come
+        from an app that keeps its own positions, and the relay takes them as its numbering unless they are
+        ahead of it.
         """
         self._epoch = _RETIRED
         for channel in self._channels.values():
@@ -93,11 +93,9 @@ class SequenceTranslator:
         positions: dict[str, dict[str, int]] = {}
         for channel_id, local in local_positions.items():
             segments = self._get(channel_id).segments
-            last_sequences[channel_id] = (
-                _position_in(segments, _url_epoch(relay), local) if segments else local
-            )
+            last_sequences[channel_id] = 0 if segments else local
             for epoch in {s.epoch for s in segments}:
-                if epoch == _RETIRED or epoch.startswith("url:"):
+                if epoch == _RETIRED:
                     continue
                 position = _position_in(segments, epoch, local)
                 if position > 0:
@@ -106,28 +104,18 @@ class SequenceTranslator:
 
     def enter(
         self,
-        relay: str,
-        epoch: str | None,
+        epoch: str,
         channels: Iterable[str],
-        latest_sequences: Mapping[str, int] | None = None,
-        private_channels: Iterable[str] | None = None,
+        latest_sequences: Mapping[str, int],
+        private_channels: Iterable[str],
     ) -> None:
         """The relay said WELCOME: from here on, wire sequences are in its numbering."""
-        self._epoch = epoch or _url_epoch(relay)
-
-        # The relay behind this URL was upgraded and now names its epoch: same numbering, better name.
-        if epoch:
-            for channel_id, channel in self._channels.items():
-                if any(s.epoch == epoch for s in channel.segments):
-                    continue
-                if channel.rename(_url_epoch(relay), epoch):
-                    self._changed[channel_id] = None
-
-        private = None if private_channels is None else set(private_channels)
+        self._epoch = epoch
+        private = set(private_channels)
         for channel_id in channels:
-            latest = (latest_sequences or {}).get(channel_id)
+            latest = latest_sequences.get(channel_id)
             self._enter_channel(channel_id, self._get(channel_id), latest)
-            if latest is not None and private is not None:
+            if latest is not None:
                 self.note_visibility(channel_id, channel_id in private)
 
     def note_visibility(self, channel_id: str, is_private: bool) -> None:
@@ -237,8 +225,8 @@ class SequenceTranslator:
         if was_private and not any(s.private for s in channel.segments):
             channel.segments.insert(0, TimelineSegment(_RETIRED, 0, 0, private=True))
 
-        # Positions saved before epochs existed (or by a store that does not keep timelines) are taken to
-        # be this relay's own, unless the check below proves otherwise.
+        # A position without a known origin comes from an app that keeps its own. It is taken to be this
+        # relay's, unless the check below proves otherwise.
         if not channel.segments:
             channel.segments.append(TimelineSegment(self._epoch, 0, 0))
 
@@ -256,10 +244,6 @@ class SequenceTranslator:
 
     def _get(self, channel_id: str) -> _Channel:
         return self._channels.setdefault(channel_id, _Channel())
-
-
-def _url_epoch(relay: str) -> str:
-    return f"url:{relay}"
 
 
 def _local_end(segments: list[TimelineSegment], index: int) -> float:

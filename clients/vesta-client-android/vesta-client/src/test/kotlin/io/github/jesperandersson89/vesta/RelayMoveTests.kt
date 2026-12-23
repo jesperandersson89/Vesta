@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Clients moving between relays that each number their channels from 1. Mirrors `RelayMoveTests.cs`. */
@@ -91,55 +92,50 @@ class RelayMoveTests {
 
 /** Mirrors `SequenceTranslatorTests.cs`. */
 class SequenceTranslatorTests {
-    private val home: String = "wss://home.example/ws"
-    private val away: String = "wss://away.example/ws"
-
-    private fun seen(epoch: String?, sequence: Long): SequenceTranslator = SequenceTranslator().apply {
-        enter(home, epoch, listOf(CHANNEL), emptyMap())
+    private fun seen(epoch: String, sequence: Long): SequenceTranslator = SequenceTranslator().apply {
+        enter(epoch, listOf(CHANNEL), emptyMap(), emptyList())
         toLocal(CHANNEL, sequence)
     }
 
-    private fun SequenceTranslator.hello(relay: String, local: Long): SequenceTranslator.Seen = forHello(relay, mapOf(CHANNEL to local))
+    private fun SequenceTranslator.hello(local: Long): SequenceTranslator.Seen = forHello(mapOf(CHANNEL to local))
 
     @Test
     fun enter_rolledBackRelayWithTheSameEpoch_numbersItsEventsAfterTheOldOnes() {
         val translator: SequenceTranslator = seen("e1", 100)
-        translator.enter(home, "e1", listOf(CHANNEL), mapOf(CHANNEL to 80L))
+        translator.enter("e1", listOf(CHANNEL), mapOf(CHANNEL to 80L), emptyList())
 
         assertEquals(101L, translator.toLocal(CHANNEL, 1))
         assertEquals(181L, translator.toLocal(CHANNEL, 81))
-        assertEquals(mapOf("e1" to mapOf(CHANNEL to 81L)), translator.hello(home, 181).positions)
+        assertEquals(mapOf("e1" to mapOf(CHANNEL to 81L)), translator.hello(181).positions)
     }
 
     @Test
-    fun forHello_relaysWithoutAnEpoch_areToldApartByUrlAndKeepThePositionOnceUpgraded() {
-        val translator: SequenceTranslator = seen(null, 100)
-        translator.enter(away, null, listOf(CHANNEL), emptyMap())
-        assertEquals(101L, translator.toLocal(CHANNEL, 1))
-        assertEquals(mapOf(CHANNEL to 1L), translator.hello(away, 101).lastSequences)
-        assertEquals(mapOf(CHANNEL to 100L), translator.hello(home, 101).lastSequences)
+    fun forHello_position_isOfferedToEveryRelayOnlyWithoutAKnownEpoch() {
+        val unknown: SequenceTranslator.Seen = SequenceTranslator().hello(100)
+        assertEquals(mapOf(CHANNEL to 100L), unknown.lastSequences)
+        assertTrue(unknown.positions.isEmpty())
 
-        translator.enter(home, "e1", listOf(CHANNEL), mapOf(CHANNEL to 103L))
-        assertEquals(101L, translator.toRelayFrom(CHANNEL, 102))
-        assertEquals(mapOf("e1" to mapOf(CHANNEL to 100L)), translator.hello(away, 101).positions)
+        val known: SequenceTranslator.Seen = seen("e1", 100).hello(100)
+        assertEquals(mapOf(CHANNEL to 0L), known.lastSequences)
+        assertEquals(mapOf("e1" to mapOf(CHANNEL to 100L)), known.positions)
     }
 
     @Test
     fun enter_flappingBetweenRelaysWithoutNewEvents_doesNotGrowTheTimeline() {
         val translator: SequenceTranslator = seen("e1", 100)
         repeat(5) {
-            translator.enter(away, "e2", listOf(CHANNEL), mapOf(CHANNEL to 0L))
-            translator.enter(home, "e1", listOf(CHANNEL), mapOf(CHANNEL to 100L))
+            translator.enter("e2", listOf(CHANNEL), mapOf(CHANNEL to 0L), emptyList())
+            translator.enter("e1", listOf(CHANNEL), mapOf(CHANNEL to 100L), emptyList())
         }
-        assertEquals(mapOf(CHANNEL to listOf(TimelineSegment("e1", 0, 0))), translator.takeChanges())
+        assertEquals(mapOf(CHANNEL to listOf(TimelineSegment("e1", 0, 0, private = false))), translator.takeChanges())
     }
 
     @Test
     fun toRelay_rangeSpanningSeveralVisits_coversEveryVisitToTheCurrentRelay() {
         val translator: SequenceTranslator = seen("e1", 10)
-        translator.enter(away, "e2", listOf(CHANNEL), mapOf(CHANNEL to 0L))
+        translator.enter("e2", listOf(CHANNEL), mapOf(CHANNEL to 0L), emptyList())
         translator.toLocal(CHANNEL, 5)
-        translator.enter(home, "e1", listOf(CHANNEL), mapOf(CHANNEL to 12L))
+        translator.enter("e1", listOf(CHANNEL), mapOf(CHANNEL to 12L), emptyList())
 
         assertEquals(16L, translator.toLocal(CHANNEL, 11))
         assertEquals(4L, translator.toLocal(CHANNEL, 4))

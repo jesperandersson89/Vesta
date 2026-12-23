@@ -28,7 +28,7 @@ public class EncryptedChannelTests(WebApplicationFactory<Program> baseFactory) :
     {
         Microsoft.AspNetCore.TestHost.WebSocketClient client = _factory.Server.CreateWebSocketClient();
         using WebSocket ws = await client.ConnectAsync(new Uri(_factory.Server.BaseAddress, "/ws"), CancellationToken.None);
-        await SendAsync(ws, new HelloMessage("feat-client", [], new Dictionary<string, long>()));
+        await SendAsync(ws, new HelloMessage("feat-client", [], new Dictionary<string, long>(), ProtocolVersion.Current));
 
         WelcomeMessage welcome = Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
 
@@ -182,7 +182,7 @@ public class EncryptedChannelTests(WebApplicationFactory<Program> baseFactory) :
     {
         Microsoft.AspNetCore.TestHost.WebSocketClient client = _factory.Server.CreateWebSocketClient();
         WebSocket ws = await client.ConnectAsync(new Uri(_factory.Server.BaseAddress, "/ws"), CancellationToken.None);
-        await SendAsync(ws, new HelloMessage(clientId, channels, new Dictionary<string, long>()));
+        await SendAsync(ws, new HelloMessage(clientId, channels, new Dictionary<string, long>(), ProtocolVersion.Current));
         Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
         return ws;
     }

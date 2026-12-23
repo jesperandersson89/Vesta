@@ -27,10 +27,8 @@ public interface IClientEventStore
     /// Store an event this device published, once the relay confirmed it. Only the publisher still sees the
     /// transport hints, so this is where the store learns what <see cref="GetOwnEventsAsync"/> may return:
     /// <c>Replace</c> withdraws the client's older events of that type, and an event with a TTL never qualifies.
-    /// Stores that keep the defaults of these two methods work, but have no history to copy.
     /// </summary>
-    Task StoreOwnEventAsync(SequencedEvent sequencedEvent, CancellationToken cancellationToken = default)
-        => StoreEventAsync(sequencedEvent, cancellationToken);
+    Task StoreOwnEventAsync(SequencedEvent sequencedEvent, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The events stored with <see cref="StoreOwnEventAsync"/> that a relay would still hold, with sequences
@@ -41,8 +39,7 @@ public interface IClientEventStore
         long afterSequence,
         long throughSequence,
         int limit = 100,
-        CancellationToken cancellationToken = default)
-        => Task.FromResult<IReadOnlyList<SequencedEvent>>([]);
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Read events from the local cache for a channel starting at a given sequence (inclusive).
@@ -103,19 +100,14 @@ public interface IClientEventStore
 
     /// <summary>
     /// The saved timeline of every channel: which local sequences came from which relay numbering.
-    /// Stores that keep the default remember this only for the lifetime of the connection, and may skip
-    /// events when the app restarts after moving between relays.
     /// </summary>
-    Task<IReadOnlyDictionary<string, IReadOnlyList<TimelineSegment>>> GetTimelinesAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<TimelineSegment>>>(
-            new Dictionary<string, IReadOnlyList<TimelineSegment>>());
+    Task<IReadOnlyDictionary<string, IReadOnlyList<TimelineSegment>>> GetTimelinesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Replace the saved timeline of a channel. Called when the channel is first seen and when it moves to
     /// another relay, always before events from that relay are stored.
     /// </summary>
-    Task SaveTimelineAsync(string channelId, IReadOnlyList<TimelineSegment> segments, CancellationToken cancellationToken = default)
-        => Task.CompletedTask;
+    Task SaveTimelineAsync(string channelId, IReadOnlyList<TimelineSegment> segments, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

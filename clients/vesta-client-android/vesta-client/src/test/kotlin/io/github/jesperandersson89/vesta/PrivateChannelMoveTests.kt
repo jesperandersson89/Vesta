@@ -94,22 +94,6 @@ class PrivateChannelMoveTests {
     }
 
     @Test
-    fun publish_toARelayThatCannotCheck_isHeldLocally() = runBlocking {
-        two.features = emptyList()
-        val connection: VestaConnection = moved(store)
-        connection.publish(event("confidential"))
-        connection.publish(event("typing").copy(volatile = true))
-        delay(50)
-        assertEquals(emptyList<String>(), two.ids)
-        assertEquals(listOf(HELD, HELD), errors)
-        assertEquals(listOf("confidential"), store.getPendingOutbox().map { it.event.id })
-
-        val storeless: VestaConnection = moved(null)
-        assertThrows(VestaException::class.java) { runBlocking { storeless.publish(event("confidential")) } }
-        Unit
-    }
-
-    @Test
     fun allowPublicChannel_sendsWhatWasHeldAndStopsHolding() = runBlocking {
         val connection: VestaConnection = moved(store)
         connection.publish(event("held"))

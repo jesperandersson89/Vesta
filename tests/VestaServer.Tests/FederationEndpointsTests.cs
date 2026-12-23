@@ -116,7 +116,7 @@ public class FederationEndpointsTests : IClassFixture<WebApplicationFactory<Prog
     private async Task RegisterAppAsync(string appId, string clientId, bool discoverable)
     {
         using WebSocket ws = await ConnectAsync();
-        await SendAsync(ws, new HelloMessage(clientId, [], new Dictionary<string, long>()));
+        await SendAsync(ws, new HelloMessage(clientId, [], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(ws); // WELCOME
 
         await SendAsync(ws, new RegisterAppMessage(appId, discoverable));

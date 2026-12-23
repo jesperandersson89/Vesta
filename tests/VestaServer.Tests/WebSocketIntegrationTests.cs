@@ -39,7 +39,8 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(ws, new HelloMessage(
             ClientId: "test-client-001",
             Channels: ["chat/general"],
-            LastSequences: new Dictionary<string, long>()));
+            LastSequences: new Dictionary<string, long>(),
+            ProtocolVersion.Current));
 
         ProtocolMessage? response = await ReceiveAsync(ws);
 
@@ -57,7 +58,8 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(ws, new HelloMessage(
             ClientId: "test-client-001",
             Channels: ["chat/pub"],
-            LastSequences: new Dictionary<string, long>()));
+            LastSequences: new Dictionary<string, long>(),
+            ProtocolVersion.Current));
         await ReceiveAsync(ws); // WELCOME
 
         VestaEvent evt = CreateEvent("chat/pub", clientId: "test-client-001");
@@ -82,13 +84,15 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(publisher, new HelloMessage(
             ClientId: "publisher-001",
             Channels: ["chat/broadcast"],
-            LastSequences: new Dictionary<string, long>()));
+            LastSequences: new Dictionary<string, long>(),
+            ProtocolVersion.Current));
         await ReceiveAsync(publisher); // WELCOME
 
         await SendAsync(subscriber, new HelloMessage(
             ClientId: "subscriber-001",
             Channels: ["chat/broadcast"],
-            LastSequences: new Dictionary<string, long>()));
+            LastSequences: new Dictionary<string, long>(),
+            ProtocolVersion.Current));
         await ReceiveAsync(subscriber); // WELCOME
 
         // Publisher sends an event
@@ -118,7 +122,8 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(publisher, new HelloMessage(
             ClientId: "publisher-001",
             Channels: ["chat/catchup"],
-            LastSequences: new Dictionary<string, long>()));
+            LastSequences: new Dictionary<string, long>(),
+            ProtocolVersion.Current));
         await ReceiveAsync(publisher); // WELCOME
 
         await SendAsync(publisher, new PublishMessage("chat/catchup", CreateEvent("chat/catchup", "msg.first", clientId: "publisher-001")));
@@ -131,7 +136,8 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(latecomer, new HelloMessage(
             ClientId: "latecomer-001",
             Channels: ["chat/catchup"],
-            LastSequences: new Dictionary<string, long> { ["chat/catchup"] = 0 }));
+            LastSequences: new Dictionary<string, long> { ["chat/catchup"] = 0 },
+            ProtocolVersion.Current));
 
         // WELCOME
         ProtocolMessage? welcome = await ReceiveAsync(latecomer);
@@ -153,7 +159,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
     {
         using WebSocket ws = await ConnectAsync();
 
-        await SendAsync(ws, new HelloMessage("client-001", ["chat/fetch"], new Dictionary<string, long>()));
+        await SendAsync(ws, new HelloMessage("client-001", ["chat/fetch"], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(ws); // WELCOME
 
         for (int i = 0; i < 3; i++)
@@ -179,10 +185,10 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         using WebSocket ws1 = await ConnectAsync();
         using WebSocket ws2 = await ConnectAsync();
 
-        await SendAsync(ws1, new HelloMessage("client-1", ["chat/unsub"], new Dictionary<string, long>()));
+        await SendAsync(ws1, new HelloMessage("client-1", ["chat/unsub"], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(ws1); // WELCOME
 
-        await SendAsync(ws2, new HelloMessage("client-2", ["chat/unsub"], new Dictionary<string, long>()));
+        await SendAsync(ws2, new HelloMessage("client-2", ["chat/unsub"], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(ws2); // WELCOME
 
         // ws2 unsubscribes
@@ -216,7 +222,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
     {
         using WebSocket ws = await ConnectAsync();
 
-        await SendAsync(ws, new HelloMessage("client-1", ["INVALID!"], new Dictionary<string, long>()));
+        await SendAsync(ws, new HelloMessage("client-1", ["INVALID!"], new Dictionary<string, long>(), ProtocolVersion.Current));
 
         // First message: ERROR for the invalid channel
         ProtocolMessage? first = await ReceiveAsync(ws);
@@ -236,7 +242,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
     {
         using WebSocket ws = await ConnectAsync();
 
-        await SendAsync(ws, new HelloMessage("client-1", ["iso-a", "iso-b"], new Dictionary<string, long>()));
+        await SendAsync(ws, new HelloMessage("client-1", ["iso-a", "iso-b"], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(ws); // WELCOME
 
         await SendAsync(ws, new PublishMessage("iso-a", CreateEvent("iso-a", clientId: "client-1")));
@@ -259,7 +265,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
     {
         // Admin creates a private channel without inviting "intruder"
         using WebSocket admin = await ConnectAsync();
-        await SendAsync(admin, new HelloMessage("admin-1", [], new Dictionary<string, long>()));
+        await SendAsync(admin, new HelloMessage("admin-1", [], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(admin); // WELCOME
 
         await SendAsync(admin, new CreateChannelMessage("priv/room1", "private", []));
@@ -268,7 +274,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
 
         // Intruder connects and tries to HELLO with the private channel
         using WebSocket intruder = await ConnectAsync();
-        await SendAsync(intruder, new HelloMessage("intruder-1", ["priv/room1"], new Dictionary<string, long>()));
+        await SendAsync(intruder, new HelloMessage("intruder-1", ["priv/room1"], new Dictionary<string, long>(), ProtocolVersion.Current));
 
         ProtocolMessage? first = await ReceiveAsync(intruder);
         ErrorMessage error = Assert.IsType<ErrorMessage>(first);
@@ -291,13 +297,13 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
     public async Task CreateChannel_Private_RejectsUninvitedPublish()
     {
         using WebSocket admin = await ConnectAsync();
-        await SendAsync(admin, new HelloMessage("admin-2", [], new Dictionary<string, long>()));
+        await SendAsync(admin, new HelloMessage("admin-2", [], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(admin);
         await SendAsync(admin, new CreateChannelMessage("priv/room2", "private", []));
         await ReceiveAsync(admin); // ACK
 
         using WebSocket intruder = await ConnectAsync();
-        await SendAsync(intruder, new HelloMessage("intruder-2", [], new Dictionary<string, long>()));
+        await SendAsync(intruder, new HelloMessage("intruder-2", [], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(intruder); // WELCOME
 
         await SendAsync(intruder, new PublishMessage("priv/room2", CreateEvent("priv/room2", clientId: "intruder-2")));
@@ -312,13 +318,13 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
     public async Task CreateChannel_Private_AllowsInvitedMember()
     {
         using WebSocket admin = await ConnectAsync();
-        await SendAsync(admin, new HelloMessage("admin-3", [], new Dictionary<string, long>()));
+        await SendAsync(admin, new HelloMessage("admin-3", [], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(admin);
         await SendAsync(admin, new CreateChannelMessage("priv/room3", "private", ["member-3"]));
         await ReceiveAsync(admin); // ACK
 
         using WebSocket member = await ConnectAsync();
-        await SendAsync(member, new HelloMessage("member-3", ["priv/room3"], new Dictionary<string, long>()));
+        await SendAsync(member, new HelloMessage("member-3", ["priv/room3"], new Dictionary<string, long>(), ProtocolVersion.Current));
         WelcomeMessage welcome = Assert.IsType<WelcomeMessage>(await ReceiveAsync(member));
         Assert.Contains("priv/room3", welcome.Channels);
 
@@ -338,14 +344,14 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
     public async Task GrantAccess_NonAdmin_ReturnsAccessDenied()
     {
         using WebSocket admin = await ConnectAsync();
-        await SendAsync(admin, new HelloMessage("admin-4", [], new Dictionary<string, long>()));
+        await SendAsync(admin, new HelloMessage("admin-4", [], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(admin);
         await SendAsync(admin, new CreateChannelMessage("priv/room4", "private", ["member-4"]));
         await ReceiveAsync(admin); // ACK
 
         // member is invited (can access) but is not admin, so can't grant access to others
         using WebSocket member = await ConnectAsync();
-        await SendAsync(member, new HelloMessage("member-4", [], new Dictionary<string, long>()));
+        await SendAsync(member, new HelloMessage("member-4", [], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(member); // WELCOME
 
         await SendAsync(member, new GrantAccessMessage("priv/room4", "outsider-4", "member"));
@@ -358,7 +364,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
 
         // Now outsider can access
         using WebSocket outsider = await ConnectAsync();
-        await SendAsync(outsider, new HelloMessage("outsider-4", ["priv/room4"], new Dictionary<string, long>()));
+        await SendAsync(outsider, new HelloMessage("outsider-4", ["priv/room4"], new Dictionary<string, long>(), ProtocolVersion.Current));
         WelcomeMessage welcome = Assert.IsType<WelcomeMessage>(await ReceiveAsync(outsider));
         Assert.Contains("priv/room4", welcome.Channels);
 
@@ -371,7 +377,7 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
     public async Task CreateChannel_Duplicate_ReturnsChannelExists()
     {
         using WebSocket admin = await ConnectAsync();
-        await SendAsync(admin, new HelloMessage("admin-5", [], new Dictionary<string, long>()));
+        await SendAsync(admin, new HelloMessage("admin-5", [], new Dictionary<string, long>(), ProtocolVersion.Current));
         await ReceiveAsync(admin);
 
         await SendAsync(admin, new CreateChannelMessage("priv/room5", "private", []));
@@ -392,7 +398,8 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(ws, new HelloMessage(
             ClientId: "alice",
             Channels: ["sig/mismatch"],
-            LastSequences: new Dictionary<string, long>()));
+            LastSequences: new Dictionary<string, long>(),
+            ProtocolVersion.Current));
         await ReceiveAsync(ws); // WELCOME
 
         // Try to publish an event claiming to be from "bob"
@@ -467,7 +474,8 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(ws, new HelloMessage(
             ClientId: "test-client-001",
             Channels: [],
-            LastSequences: new Dictionary<string, long>()));
+            LastSequences: new Dictionary<string, long>(),
+            ProtocolVersion.Current));
         await ReceiveAsync(ws); // WELCOME
 
         // App-typed event into a vesta/* channel: must be rejected.
@@ -488,7 +496,8 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(ws, new HelloMessage(
             ClientId: "test-client-001",
             Channels: [],
-            LastSequences: new Dictionary<string, long>()));
+            LastSequences: new Dictionary<string, long>(),
+            ProtocolVersion.Current));
         await ReceiveAsync(ws); // WELCOME
 
         VestaEvent evt = CreateEvent("vesta/identity/abc123def", eventType: "vesta.identity.announce", clientId: "test-client-001");
@@ -507,7 +516,8 @@ public class WebSocketIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         await SendAsync(ws, new HelloMessage(
             ClientId: "test-client-001",
             Channels: [],
-            LastSequences: new Dictionary<string, long>()));
+            LastSequences: new Dictionary<string, long>(),
+            ProtocolVersion.Current));
         await ReceiveAsync(ws); // WELCOME
 
         await SendAsync(ws, new CreateChannelMessage("vesta/identity/abc123def", Visibility: "private", InitialMembers: []));

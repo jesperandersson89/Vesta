@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import sqlite3
 import tempfile
 import unittest
 from collections.abc import Callable
@@ -187,27 +186,6 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([e.sequence for e in await store.get_events(CHANNEL, 0)], [1])
                 self.assertEqual(await store.get_latest_sequence(CHANNEL), 7)
                 self.assertEqual(await store.get_channel_positions(), {CHANNEL: 7})
-
-    async def test_a_database_from_before_these_columns_keeps_its_events_and_position(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "old.db")
-            old = SqliteClientEventStore(path)
-            await old.store_event(SequencedEvent(make_event("a"), 4, "t"))
-            old.close()
-            raw = sqlite3.connect(path)
-            raw.executescript(
-                "DROP INDEX idx_events_own; ALTER TABLE events DROP COLUMN own; DROP TABLE positions;"
-                "ALTER TABLE outbox DROP COLUMN volatile_flag; DROP TABLE timelines;"
-            )
-            raw.close()
-
-            store = SqliteClientEventStore(path)
-            self.assertEqual(await store.get_latest_sequence(CHANNEL), 4)
-            self.assertEqual(await store.get_own_events(CHANNEL, 0, 100), [])
-            await store.store_own_event(SequencedEvent(make_event("b"), 5, "t"))
-            self.assertEqual([e.event.id for e in await store.get_own_events(CHANNEL, 0, 100)], ["b"])
-            store.close()
-
 
 if __name__ == "__main__":
     unittest.main()

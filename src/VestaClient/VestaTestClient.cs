@@ -75,7 +75,9 @@ public sealed class VestaTestClient : IAsyncDisposable
         HelloMessage hello = new(
             ClientId: _clientId,
             Channels: channels.ToList(),
-            LastSequences: lastSequences ?? new Dictionary<string, long>());
+            LastSequences: lastSequences ?? new Dictionary<string, long>(),
+            ProtocolVersion: ProtocolVersion.Current,
+            Client: VestaConnection.ClientSoftware);
 
         await SendAsync(hello, cancellationToken);
 
@@ -222,8 +224,7 @@ public sealed class VestaTestClient : IAsyncDisposable
         }
         while (!result.EndOfMessage);
 
-        stream.Position = 0;
-        return await JsonSerializer.DeserializeAsync<ProtocolMessage>(stream, _jsonOptions, cancellationToken);
+        return ProtocolMessage.Parse(stream.GetBuffer().AsMemory(0, (int)stream.Length));
     }
 
     private async Task ReceiveLoopAsync(CancellationToken cancellationToken)

@@ -73,24 +73,6 @@ public sealed class PrivateChannelMoveTests : IDisposable
     }
 
     [Fact]
-    public async Task Publish_ToARelayThatCannotCheck_IsHeldLocally()
-    {
-        await using LoopbackRelay first = LoopbackRelay.Start();
-        await using ScriptedFetchRelay old = await ScriptedFetchRelay.StartAsync(eventCount: 0, maxPage: 10);
-        await using RelayClient admin = CreateClient("admin");
-        await admin.CreatePrivateAsync(first);
-
-        await admin.Connection.DisconnectAsync();
-        await admin.Connection.ConnectAsync(old.Url, [Channel]);
-        await admin.Connection.PublishAsync(admin.Event("confidential"));
-        await admin.Connection.PublishAsync(admin.Event("typing") with { Volatile = true });
-
-        Assert.Equal([VestaErrorCodes.ChannelNotPrivate, VestaErrorCodes.ChannelNotPrivate], admin.Errors);
-        OutboxEntry held = Assert.Single(await admin.Store.GetPendingOutboxAsync());
-        Assert.Equal(("confidential", OutboxStatus.Pending), (held.Event.EventType, held.Status));
-    }
-
-    [Fact]
     public async Task AllowPublicChannel_SendsWhatWasHeldAndStopsHolding()
     {
         await using LoopbackRelay first = LoopbackRelay.Start();

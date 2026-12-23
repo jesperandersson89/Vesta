@@ -56,35 +56,6 @@ class ClientEventStore(Protocol):
     async def get_latest_sequence(self, channel_id: str) -> int: ...
     async def get_channel_positions(self) -> dict[str, int]: ...
 
-    async def enqueue_outbox(self, event: VestaEvent) -> None: ...
-    async def get_pending_outbox(self) -> list[OutboxEntry]: ...
-    async def mark_outbox_sent(self, event_id: str) -> None: ...
-    async def mark_outbox_confirmed(self, event_id: str) -> None: ...
-    async def mark_outbox_rejected(self, event_id: str, code: str) -> None: ...
-
-
-@runtime_checkable
-class TimelineStore(Protocol):
-    """
-    Optional part of a :class:`ClientEventStore`: remembers which local sequences came from which relay
-    numbering. A store without it still works, but the connection then forgets this on restart and may skip
-    events after the app has moved between relays. Both built-in stores implement it.
-    """
-
-    async def get_timelines(self) -> dict[str, list[TimelineSegment]]: ...
-
-    async def save_timeline(self, channel_id: str, segments: list[TimelineSegment]) -> None:
-        """Replace a channel's timeline. Always called before events from a new relay are stored."""
-        ...
-
-
-@runtime_checkable
-class OwnEventStore(Protocol):
-    """
-    Optional part of a :class:`ClientEventStore`: remembers which events this device published, so they can be
-    copied to a new relay (``VestaAppConfig.history_copy``). Both built-in stores implement it.
-    """
-
     async def store_own_event(self, sequenced: SequencedEvent) -> None:
         """
         Store an event this device published, once the relay confirmed it. Only the publisher still sees the
@@ -98,6 +69,20 @@ class OwnEventStore(Protocol):
     ) -> list[SequencedEvent]:
         """Own events a relay would still hold, with sequences in ``(after, through]``, ascending."""
         ...
+
+    async def get_timelines(self) -> dict[str, list[TimelineSegment]]:
+        """The saved timeline of every channel: which local sequences came from which relay numbering."""
+        ...
+
+    async def save_timeline(self, channel_id: str, segments: list[TimelineSegment]) -> None:
+        """Replace a channel's timeline. Always called before events from a new relay are stored."""
+        ...
+
+    async def enqueue_outbox(self, event: VestaEvent) -> None: ...
+    async def get_pending_outbox(self) -> list[OutboxEntry]: ...
+    async def mark_outbox_sent(self, event_id: str) -> None: ...
+    async def mark_outbox_confirmed(self, event_id: str) -> None: ...
+    async def mark_outbox_rejected(self, event_id: str, code: str) -> None: ...
 
 
 def _expires(event: VestaEvent) -> bool:
@@ -267,10 +252,18 @@ class SqliteClientEventStore:
                     metadata     TEXT,
                     replace_flag INTEGER NOT NULL DEFAULT 0,
                     received_at  TEXT NOT NULL,
+                    own          INTEGER NOT NULL DEFAULT 0,
                     UNIQUE(channel_id, sequence)
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_channel_seq
                     ON events(channel_id, sequence);
+                CREATE INDEX IF NOT EXISTS idx_events_own
+                    ON events(channel_id, sequence) WHERE own = 1;
+
+                CREATE TABLE IF NOT EXISTS positions (
+                    channel_id   TEXT PRIMARY KEY,
+                    sequence     INTEGER NOT NULL
+                );
 
                 CREATE TABLE IF NOT EXISTS outbox (
                     id           TEXT PRIMARY KEY,
@@ -283,6 +276,7 @@ class SqliteClientEventStore:
                     signature    TEXT,
                     metadata     TEXT,
                     replace_flag INTEGER NOT NULL DEFAULT 0,
+                    volatile_flag INTEGER,
                     created_at   TEXT NOT NULL,
                     insert_seq   INTEGER NOT NULL,
                     status       TEXT NOT NULL DEFAULT 'pending'
@@ -296,27 +290,7 @@ class SqliteClientEventStore:
                 );
                 """
             )
-            self._add_column_if_missing("events", "own", "INTEGER NOT NULL DEFAULT 0")
-            self._add_column_if_missing("outbox", "volatile_flag", "INTEGER")
-            self._conn.executescript(
-                """
-                CREATE INDEX IF NOT EXISTS idx_events_own
-                    ON events(channel_id, sequence) WHERE own = 1;
-
-                CREATE TABLE IF NOT EXISTS positions (
-                    channel_id   TEXT PRIMARY KEY,
-                    sequence     INTEGER NOT NULL
-                );
-                INSERT OR IGNORE INTO positions (channel_id, sequence)
-                    SELECT channel_id, MAX(sequence) FROM events GROUP BY channel_id;
-                """
-            )
             self._conn.commit()
-
-    def _add_column_if_missing(self, table: str, column: str, definition: str) -> None:
-        columns = [row[1] for row in self._conn.execute(f"PRAGMA table_info({table})")]
-        if column not in columns:
-            self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     def _record_position(self, channel_id: str, sequence: int) -> None:
         self._conn.execute(

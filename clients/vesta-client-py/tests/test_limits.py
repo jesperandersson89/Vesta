@@ -12,6 +12,8 @@ import json
 import unittest
 from typing import Any
 
+from welcome import WELCOME
+
 from vesta_client import InMemoryClientEventStore, VestaConnection, VestaEvent, classify_error_code
 from vesta_client.types import WelcomeMessage, parse_server_message
 
@@ -156,7 +158,7 @@ class ConnectionLimitedTests(unittest.TestCase):
             notices = []
             conn.on_limited(lambda n: notices.append(n))
 
-            fake.inject({"type": "WELCOME", "serverId": "s1", "channels": ["myapp/chat"]})
+            fake.inject({**WELCOME, "serverId": "s1", "channels": ["myapp/chat"]})
             await conn.connect()
             await asyncio.sleep(0.05)  # let flush_outbox send the pending entry
 
@@ -193,7 +195,7 @@ class ConnectionLimitedTests(unittest.TestCase):
             notices = []
             conn.on_limited(lambda n: notices.append(n))
 
-            fake.inject({"type": "WELCOME", "serverId": "s1", "channels": ["myapp/chat"]})
+            fake.inject({**WELCOME, "serverId": "s1", "channels": ["myapp/chat"]})
             await conn.connect()
             await asyncio.sleep(0.05)
 

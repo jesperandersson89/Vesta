@@ -13,6 +13,8 @@ from unittest.mock import AsyncMock, patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from welcome import WELCOME
+
 from vesta_client import VestaConnection
 from vesta_client.identity import VestaIdentity, b64url_decode
 from vesta_client.signing import build_hello_proof_input, sign_hello_proof
@@ -69,7 +71,7 @@ def _connect(identity: VestaIdentity | None, replies: list[dict[str, Any]]) -> _
     return socket
 
 
-WELCOME = {"type": "WELCOME", "serverId": "srv", "channels": ["game/farm"]}
+SCRIPTED = {**WELCOME, "serverId": "srv", "channels": ["game/farm"]}
 
 
 class HelloProofTests(unittest.TestCase):
@@ -85,7 +87,7 @@ class HelloProofTests(unittest.TestCase):
     def test_challenge_is_answered_with_a_valid_prove(self) -> None:
         identity = VestaIdentity.generate()
 
-        socket = _connect(identity, [{"type": "CHALLENGE", "nonce": "abc123"}, WELCOME])
+        socket = _connect(identity, [{"type": "CHALLENGE", "nonce": "abc123"}, SCRIPTED])
 
         self.assertEqual(socket.sent[0]["type"], "HELLO")
         self.assertIs(socket.sent[0]["proofSupported"], True)
@@ -99,12 +101,12 @@ class HelloProofTests(unittest.TestCase):
     def test_relay_without_challenge_still_connects(self) -> None:
         identity = VestaIdentity.generate()
 
-        socket = _connect(identity, [WELCOME])
+        socket = _connect(identity, [SCRIPTED])
 
         self.assertEqual(len(socket.sent), 1)
 
     def test_identityless_client_does_not_advertise_proof(self) -> None:
-        socket = _connect(None, [WELCOME])
+        socket = _connect(None, [SCRIPTED])
 
         self.assertNotIn("proofSupported", socket.sent[0])
 

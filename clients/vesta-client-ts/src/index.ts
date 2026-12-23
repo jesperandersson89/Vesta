@@ -5,6 +5,7 @@ export type {
     VestaSocket,
 } from "./connection.js";
 export { remapChannel, setRelayPickerEnabled, VestaConnection } from "./connection.js";
+export { PROTOCOL_VERSION, SDK_VERSION } from "./version.js";
 export { createEvent } from "./events.js";
 export { loadIdentityFile, loadOrCreateIdentity, VestaIdentity } from "./identity.js";
 export type { SerializedIdentity } from "./identity.js";

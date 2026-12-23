@@ -353,10 +353,17 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
                 parent_id       TEXT,
                 signature       TEXT,
                 received_at     TEXT NOT NULL,
+                own             INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(channel_id, sequence)
             );
 
             CREATE INDEX IF NOT EXISTS idx_events_channel_seq ON events(channel_id, sequence);
+            CREATE INDEX IF NOT EXISTS idx_events_own ON events(channel_id, sequence) WHERE own = 1;
+
+            CREATE TABLE IF NOT EXISTS positions (
+                channel_id      TEXT PRIMARY KEY,
+                sequence        INTEGER NOT NULL
+            );
 
             CREATE TABLE IF NOT EXISTS outbox (
                 id              TEXT PRIMARY KEY,
@@ -368,7 +375,8 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
                 parent_id       TEXT,
                 signature       TEXT,
                 created_at      TEXT NOT NULL,
-                status          TEXT NOT NULL DEFAULT 'pending'
+                status          TEXT NOT NULL DEFAULT 'pending',
+                hints           TEXT NOT NULL
             );
 
             CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status, created_at);
@@ -378,32 +386,6 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
                 segments        TEXT NOT NULL
             );
             """;
-        cmd.ExecuteNonQuery();
-
-        AddColumnIfMissing("events", "own", "INTEGER NOT NULL DEFAULT 0");
-        AddColumnIfMissing("outbox", "hints", "TEXT");
-
-        cmd.CommandText = """
-            CREATE INDEX IF NOT EXISTS idx_events_own ON events(channel_id, sequence) WHERE own = 1;
-
-            CREATE TABLE IF NOT EXISTS positions (
-                channel_id      TEXT PRIMARY KEY,
-                sequence        INTEGER NOT NULL
-            );
-
-            INSERT OR IGNORE INTO positions (channel_id, sequence)
-            SELECT channel_id, MAX(sequence) FROM events GROUP BY channel_id;
-            """;
-        cmd.ExecuteNonQuery();
-    }
-
-    private void AddColumnIfMissing(string table, string column, string definition)
-    {
-        using SqliteCommand cmd = _connection.CreateCommand();
-        cmd.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}'";
-        if ((long)cmd.ExecuteScalar()! > 0) return;
-
-        cmd.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition}";
         cmd.ExecuteNonQuery();
     }
 
@@ -460,9 +442,7 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
             _ => OutboxStatus.Pending
         };
 
-        TransportHints hints = reader.IsDBNull(10)
-            ? new TransportHints(null, false, null)
-            : JsonSerializer.Deserialize<TransportHints>(reader.GetString(10))!;
+        TransportHints hints = JsonSerializer.Deserialize<TransportHints>(reader.GetString(10))!;
 
         VestaEvent evt = new(
             id, channelId, timestamp, clientId, eventType, payload, parentId, signature,

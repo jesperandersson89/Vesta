@@ -11,6 +11,8 @@ import json
 import unittest
 from typing import Any
 
+from welcome import WELCOME
+
 from vesta_client import VestaConnection
 from vesta_client.types import WelcomeMessage, parse_server_message
 
@@ -86,7 +88,7 @@ async def _connect(fake: _FakeRelaySocket) -> VestaConnection:
         channels=[CHANNEL],
         auto_reconnect=False,
     )
-    fake.inject({"type": "WELCOME", "serverId": "s1", "channels": [CHANNEL]})
+    fake.inject({**WELCOME, "serverId": "s1", "channels": [CHANNEL]})
     conn._ws = fake  # type: ignore[assignment]
     msg = parse_server_message(json.loads(await fake.recv()))
     assert isinstance(msg, WelcomeMessage)

@@ -17,6 +17,10 @@ public sealed class ClientConnection : IDisposable
 
     public string ConnectionId { get; } = Guid.NewGuid().ToString("N")[..12];
     public string? ClientId { get; set; }
+
+    /// <summary>Name and version of the client software from HELLO, or null when it sent none that is usable.</summary>
+    public string? Software { get; set; }
+
     public byte[]? PublicKey { get; set; }
     public HashSet<string> Subscriptions { get; } = [];
 
@@ -75,7 +79,9 @@ public sealed class ClientConnection : IDisposable
 
     /// <summary>
     /// Receives the next protocol message from this client.
-    /// Returns null if the connection is closed.
+    /// Returns null if the connection is closed, and an <see cref="UnknownMessage"/> for a type this relay does
+    /// not know. Throws <see cref="JsonException"/> when the frame is not a valid message; the connection is
+    /// still usable then.
     /// </summary>
     public async Task<ProtocolMessage?> ReceiveAsync(CancellationToken cancellationToken = default)
     {
@@ -103,8 +109,20 @@ public sealed class ClientConnection : IDisposable
         }
         while (!result.EndOfMessage);
 
-        stream.Position = 0;
-        return await JsonSerializer.DeserializeAsync<ProtocolMessage>(stream, _jsonOptions, cancellationToken);
+        return ProtocolMessage.Parse(stream.GetBuffer().AsMemory(0, (int)stream.Length));
+    }
+
+    /// <summary>
+    /// Discards input until the peer has closed. Call after <see cref="DisconnectAsync"/>, so that the socket is
+    /// not torn down before the peer has read the notice.
+    /// </summary>
+    public async Task DrainAsync(CancellationToken cancellationToken = default)
+    {
+        byte[] buffer = new byte[1024];
+        while (_socket.State == WebSocketState.CloseSent)
+        {
+            await _socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellationToken);
+        }
     }
 
     /// <summary>

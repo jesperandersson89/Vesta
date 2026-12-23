@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { classifyErrorCode, RelayFeatures, VestaConnection } from "../dist/index.js";
+import { WELCOME } from "./welcome.mjs";
 
 class FakeSocket {
     constructor() {
@@ -46,18 +47,18 @@ function connected(welcome) {
     });
     conn.connect();
     socket.open();
-    socket.inject({ type: "WELCOME", serverId: "s1", channels: [], ...welcome });
+    socket.inject({ ...WELCOME, serverId: "s1", channels: [], ...welcome });
     return { conn, socket };
 }
 
-test("features from WELCOME are exposed; a relay without the field has none", () => {
-    const modern = connected({ features: ["encrypted-channels"] });
-    assert.deepEqual([...modern.conn.features], ["encrypted-channels"]);
-    assert.equal(modern.conn.supportsFeature(RelayFeatures.EncryptedChannels), true);
+test("features from WELCOME are exposed", () => {
+    const capable = connected({ features: ["encrypted-channels"] });
+    assert.deepEqual([...capable.conn.features], ["encrypted-channels"]);
+    assert.equal(capable.conn.supportsFeature(RelayFeatures.EncryptedChannels), true);
 
-    const legacy = connected({});
-    assert.deepEqual([...legacy.conn.features], []);
-    assert.equal(legacy.conn.supportsFeature(RelayFeatures.EncryptedChannels), false);
+    const plain = connected({});
+    assert.deepEqual([...plain.conn.features], []);
+    assert.equal(plain.conn.supportsFeature(RelayFeatures.EncryptedChannels), false);
 });
 
 test("createChannel({ encrypted: true }) sends the flag on a relay that supports it", () => {
@@ -71,7 +72,7 @@ test("createChannel({ encrypted: true }) sends the flag on a relay that supports
     assert.equal(create.encrypted, true);
 });
 
-test("createChannel without encrypted omits the field, so old relays see the old wire shape", () => {
+test("createChannel without encrypted omits the field", () => {
     const { conn, socket } = connected({ features: ["encrypted-channels"] });
 
     conn.createChannel("notes/plain");

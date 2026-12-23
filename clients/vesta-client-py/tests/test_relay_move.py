@@ -18,6 +18,7 @@ import websockets
 
 from vesta_client import SqliteClientEventStore, TimelineSegment, VestaConnection, VestaEvent
 from vesta_client.sequence_translator import SequenceTranslator
+from vesta_client.types import PROTOCOL_VERSION
 
 CHANNEL = "move/log"
 ONE = "ws://one"
@@ -41,7 +42,7 @@ class FakeRelay:
     def __init__(self, epoch: str) -> None:
         self.epoch = epoch
         self.log: list[dict[str, Any]] = []
-        self.features: list[str] = ["history-copy", "private-publish"]
+        self.features: list[str] = ["history-copy"]
         self.private_channels: list[str] = []
         self.refuse: Callable[[dict[str, Any]], str | None] = lambda _event: None
 
@@ -69,6 +70,7 @@ class FakeSocket:
         if msg["type"] == "HELLO":
             self._reply(
                 type="WELCOME",
+                protocolVersion=PROTOCOL_VERSION,
                 serverId="fake",
                 channels=msg["channels"],
                 epoch=self._relay.epoch,
@@ -87,7 +89,7 @@ class FakeSocket:
             self._reply(type="ACK", channelId=CHANNEL, eventId=nil, sequence=0, private=True)
         elif msg["type"] == "PUBLISH":
             private = CHANNEL in self._relay.private_channels
-            unsafe = msg.get("private") and not private and "private-publish" in self._relay.features
+            unsafe = msg.get("private") and not private
             code = "CHANNEL_NOT_PRIVATE" if unsafe else self._relay.refuse(msg["event"])
             if code:
                 self._reply(
@@ -197,48 +199,39 @@ class RelayMoveTests(unittest.IsolatedAsyncioTestCase):
         await connection.disconnect()
 
 
-HOME = "wss://home.example/ws"
-AWAY = "wss://away.example/ws"
-
-
 class SequenceTranslatorTests(unittest.TestCase):
-    def seen(self, relay: str, epoch: str | None, sequence: int) -> SequenceTranslator:
+    def seen(self, epoch: str, sequence: int) -> SequenceTranslator:
         translator = SequenceTranslator()
-        translator.enter(relay, epoch, [CHANNEL])
+        translator.enter(epoch, [CHANNEL], {}, [])
         translator.to_local(CHANNEL, sequence)
         return translator
 
     def test_a_rolled_back_relay_with_the_same_epoch_is_numbered_after_the_old_events(self) -> None:
-        translator = self.seen(HOME, "e1", 100)
-        translator.enter(HOME, "e1", [CHANNEL], {CHANNEL: 80})
+        translator = self.seen("e1", 100)
+        translator.enter("e1", [CHANNEL], {CHANNEL: 80}, [])
 
         self.assertEqual(translator.to_local(CHANNEL, 1), 101)
         self.assertEqual(translator.to_local(CHANNEL, 81), 181)
-        self.assertEqual(translator.for_hello(HOME, {CHANNEL: 181})[1], {"e1": {CHANNEL: 81}})
+        self.assertEqual(translator.for_hello({CHANNEL: 181})[1], {"e1": {CHANNEL: 81}})
 
-    def test_relays_without_an_epoch_are_told_apart_by_url_and_keep_the_position_once_upgraded(self) -> None:
-        translator = self.seen(HOME, None, 100)
-        translator.enter(AWAY, None, [CHANNEL])
-        self.assertEqual(translator.to_local(CHANNEL, 1), 101)
-        self.assertEqual(translator.for_hello(AWAY, {CHANNEL: 101}), ({CHANNEL: 1}, {}))
-        self.assertEqual(translator.for_hello(HOME, {CHANNEL: 101}), ({CHANNEL: 100}, {}))
-
-        translator.enter(HOME, "e1", [CHANNEL], {CHANNEL: 103})
-        self.assertEqual(translator.to_relay_from(CHANNEL, 102), 101)
-        self.assertEqual(translator.for_hello(AWAY, {CHANNEL: 101})[1], {"e1": {CHANNEL: 100}})
+    def test_only_a_position_with_no_known_epoch_is_offered_to_every_relay(self) -> None:
+        self.assertEqual(SequenceTranslator().for_hello({CHANNEL: 100}), ({CHANNEL: 100}, {}))
+        self.assertEqual(
+            self.seen("e1", 100).for_hello({CHANNEL: 100}), ({CHANNEL: 0}, {"e1": {CHANNEL: 100}})
+        )
 
     def test_flapping_between_relays_without_new_events_does_not_grow_the_timeline(self) -> None:
-        translator = self.seen(HOME, "e1", 100)
+        translator = self.seen("e1", 100)
         for _ in range(5):
-            translator.enter(AWAY, "e2", [CHANNEL], {CHANNEL: 0})
-            translator.enter(HOME, "e1", [CHANNEL], {CHANNEL: 100})
-        self.assertEqual(translator.take_changes(), [(CHANNEL, [TimelineSegment("e1", 0, 0)])])
+            translator.enter("e2", [CHANNEL], {CHANNEL: 0}, [])
+            translator.enter("e1", [CHANNEL], {CHANNEL: 100}, [])
+        self.assertEqual(translator.take_changes(), [(CHANNEL, [TimelineSegment("e1", 0, 0, private=False)])])
 
     def test_a_range_spanning_several_visits_covers_every_visit_to_the_current_relay(self) -> None:
-        translator = self.seen(HOME, "e1", 10)
-        translator.enter(AWAY, "e2", [CHANNEL], {CHANNEL: 0})
+        translator = self.seen("e1", 10)
+        translator.enter("e2", [CHANNEL], {CHANNEL: 0}, [])
         translator.to_local(CHANNEL, 5)
-        translator.enter(HOME, "e1", [CHANNEL], {CHANNEL: 12})
+        translator.enter("e1", [CHANNEL], {CHANNEL: 12}, [])
 
         self.assertEqual(translator.to_local(CHANNEL, 11), 16)
         self.assertEqual(translator.to_local(CHANNEL, 4), 4)

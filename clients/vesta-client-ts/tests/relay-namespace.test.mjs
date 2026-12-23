@@ -17,6 +17,7 @@ import {
     VestaConnection,
     VestaIdentity,
 } from "../dist/index.js";
+import { WELCOME } from "./welcome.mjs";
 
 setRelayPickerEnabled(false);
 
@@ -94,7 +95,7 @@ class FakeSocket {
 }
 
 function welcome(channels) {
-    return { type: "WELCOME", serverId: "srv", channels, serverTime: new Date().toISOString() };
+    return { ...WELCOME, serverId: "srv", channels, serverTime: new Date().toISOString() };
 }
 
 function makeConnection(override, extra = {}) {

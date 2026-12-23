@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { VestaConnection } from "../dist/index.js";
+import { WELCOME } from "./welcome.mjs";
 
 const NIL = "00000000-0000-0000-0000-000000000000";
 
@@ -47,7 +48,7 @@ function connected() {
     });
     conn.connect();
     socket.open();
-    socket.inject({ type: "WELCOME", serverId: "s1", channels: [] });
+    socket.inject({ ...WELCOME, serverId: "s1", channels: [] });
     return { conn, socket };
 }
 

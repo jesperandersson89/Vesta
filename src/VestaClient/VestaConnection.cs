@@ -14,6 +14,10 @@ namespace Vesta;
 /// </summary>
 public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
 {
+    /// <summary>How this SDK names itself to the relay.</summary>
+    internal static string ClientSoftware { get; } =
+        $"vesta-dotnet/{typeof(VestaConnection).Assembly.GetName().Version!.ToString(3)}";
+
     private readonly SemaphoreSlim _reconnectGate = new(1, 1);
     private ClientWebSocket? _socket;
     private readonly JsonSerializerOptions _jsonOptions = VestaJsonOptions.Default;
@@ -27,7 +31,6 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     private readonly SemaphoreSlim _timelineLock = new(1, 1);
     private bool _timelinesLoaded;
     private CopyInFlight? _copyInFlight;
-    private volatile bool _welcomed;
     private readonly ConcurrentDictionary<string, bool> _heldChannels = new(StringComparer.Ordinal);
     private CancellationTokenSource? _receiveCts;
     private Task? _receiveLoop;
@@ -162,7 +165,6 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
 
     /// <summary>
     /// Optional capabilities the relay advertised in WELCOME (see <see cref="RelayFeatures"/>).
-    /// Empty on relays that predate the field.
     /// </summary>
     public IReadOnlyList<string> Features { get; private set; } = [];
 
@@ -705,8 +707,6 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         CancellationToken cancellationToken)
     {
         ResolveActiveNamespace(relay);
-        _welcomed = false;
-        Features = [];
         _heldChannels.Clear();
         _socket = new ClientWebSocket();
         await _socket.ConnectAsync(relay, cancellationToken);
@@ -749,7 +749,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
 
         _sequences.Observe(sequences);
         (Dictionary<string, long> relaySequences, Dictionary<string, IReadOnlyDictionary<string, long>>? positions) =
-            _sequences.ForHello(relay, sequences);
+            _sequences.ForHello(sequences);
 
         // Send HELLO
         string? publicKeyBase64Url = _identity is not null
@@ -763,9 +763,11 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             ClientId: _clientId,
             Channels: registerFirst ? [] : _channels!.ToList(),
             LastSequences: registerFirst ? new Dictionary<string, long>() : relaySequences,
+            ProtocolVersion: ProtocolVersion.Current,
             PublicKey: publicKeyBase64Url,
             ProofSupported: _identity is not null ? true : null,
-            Positions: registerFirst ? null : positions);
+            Positions: registerFirst ? null : positions,
+            Client: ClientSoftware);
 
         await SendAsync(hello, cancellationToken);
 
@@ -774,6 +776,12 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         while (true)
         {
             ProtocolMessage? raw = await ReceiveOneAsync(cancellationToken);
+            if (raw is WelcomeMessage { ProtocolVersion: not ProtocolVersion.Current } foreign)
+            {
+                throw new InvalidOperationException(
+                    $"{ProtocolVersion.MismatchCode}: " +
+                    ProtocolVersion.DescribeMismatch(relay: foreign.ProtocolVersion, client: ProtocolVersion.Current));
+            }
             ProtocolMessage? response = raw is null ? null : MapInbound(raw);
 
             if (response is ChallengeMessage challenge && _identity is not null)
@@ -785,12 +793,11 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             {
                 ServerId = welcome.ServerId;
                 Channels = welcome.Channels;
-                Features = welcome.Features ?? [];
-                _welcomed = true;
+                Features = welcome.Features;
                 _namespaceConfirmed = !registerFirst
                     && _channels!.Count > 0
                     && welcome.Channels.Any(c => _channels.Contains(c));
-                _sequences.Enter(relay, welcome.Epoch, _channels!, welcome.LatestSequences, welcome.PrivateChannels);
+                _sequences.Enter(welcome.Epoch, _channels!, welcome.LatestSequences, welcome.PrivateChannels);
                 await PersistTimelinesAsync(cancellationToken);
                 break;
             }
@@ -1082,8 +1089,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             WelcomeMessage w => w with
             {
                 Channels = w.Channels.Select(ToLocal).ToList(),
-                LatestSequences = w.LatestSequences is null ? null : RemapKeys(w.LatestSequences, ToLocal),
-                PrivateChannels = w.PrivateChannels?.Select(ToLocal).ToList(),
+                LatestSequences = RemapKeys(w.LatestSequences, ToLocal),
+                PrivateChannels = w.PrivateChannels.Select(ToLocal).ToList(),
             },
             EventMessage e => e with { ChannelId = ToLocal(e.ChannelId), Event = LocalizeEvent(e.Event) },
             EventsBatchMessage b => b with
@@ -1143,13 +1150,6 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
 
         if (IsConnected)
         {
-            bool isPrivate = _sequences.IsPrivate(eventToPublish.ChannelId);
-            if (isPrivate && !SupportsFeature(RelayFeatures.PrivatePublish))
-            {
-                await HoldAsync(eventToPublish, cancellationToken);
-                return;
-            }
-
             _pendingPublishes[eventToPublish.Id] = eventToPublish;
             await SendAsync(ToPublish(eventToPublish), cancellationToken);
         }
@@ -1178,24 +1178,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     private PublishMessage ToPublish(VestaEvent evt)
         => new(evt.ChannelId, evt, _sequences.IsPrivate(evt.ChannelId) ? true : null);
 
-    // This relay predates PublishMessage.Private, so it would create the channel as public without a word.
-    private async Task HoldAsync(VestaEvent evt, CancellationToken cancellationToken)
-    {
-        if (evt.Volatile is not true)
-        {
-            if (_localStore is null)
-                throw new InvalidOperationException($"{VestaErrorCodes.ChannelNotPrivate}: {NotPrivateReason(evt.ChannelId)}");
-            await _localStore.EnqueueOutboxAsync(evt, cancellationToken);
-        }
-
-        // Before WELCOME nothing is wrong yet: the event just waits for the flush that follows it.
-        if (!_welcomed) return;
-        _heldChannels[evt.ChannelId] = true;
-        OnError?.Invoke(new ErrorMessage(VestaErrorCodes.ChannelNotPrivate, NotPrivateReason(evt.ChannelId), evt.Id, evt.ChannelId));
-    }
-
     private static string NotPrivateReason(string channelId)
-        => $"Channel '{channelId}' is private, but not confirmed to be private on this relay. Its events are held back.";
+        => $"Channel '{channelId}' is private, but not on this relay. Its events are held back until it is.";
 
     private void NoteVisibility(AckMessage ack)
     {
@@ -1436,7 +1420,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     /// <paramref name="encrypted"/> marks the channel end-to-end encrypted (requires <c>private</c>):
     /// the relay then refuses any app payload that is not an <see cref="EncryptedPayload"/> envelope
     /// (<c>ENCRYPTION_REQUIRED</c>). Throws <see cref="NotSupportedException"/> when the connected
-    /// relay does not advertise <see cref="RelayFeatures.EncryptedChannels"/>, because an older relay
+    /// relay does not advertise <see cref="RelayFeatures.EncryptedChannels"/>, because such a relay
     /// would silently ignore the flag and store plaintext.
     /// The caller is auto-subscribed.
     /// </summary>
@@ -1474,8 +1458,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     /// <summary>
     /// Remove a client's access to a private or broadcast channel. Caller must be the channel admin
     /// and cannot revoke itself. Idempotent. On an encrypted channel, rotate the channel key afterwards.
-    /// Needs a relay that advertises <see cref="RelayFeatures.EncryptedChannels"/> (older relays answer
-    /// <c>UNKNOWN_MESSAGE</c>).
+    /// Needs a relay that advertises <see cref="RelayFeatures.EncryptedChannels"/>.
     /// </summary>
     public async Task RevokeAccessAsync(
         string channelId,
@@ -1820,8 +1803,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         }
         while (!result.EndOfMessage);
 
-        stream.Position = 0;
-        return await JsonSerializer.DeserializeAsync<ProtocolMessage>(stream, _jsonOptions, cancellationToken);
+        return ProtocolMessage.Parse(stream.GetBuffer().AsMemory(0, (int)stream.Length));
     }
 
     private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
@@ -1983,8 +1965,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         IReadOnlyList<OutboxEntry> pending = await _localStore.GetPendingOutboxAsync(cancellationToken);
         foreach (OutboxEntry entry in pending)
         {
-            if (_sequences.IsPrivate(entry.Event.ChannelId) &&
-                !(SupportsFeature(RelayFeatures.PrivatePublish) && _sequences.MayBePrivateHere(entry.Event.ChannelId)))
+            if (_sequences.IsPrivate(entry.Event.ChannelId) && !_sequences.MayBePrivateHere(entry.Event.ChannelId))
             {
                 // One notice per channel and connection, so the app learns that the channel must be re-created.
                 string channelId = entry.Event.ChannelId;
