@@ -91,6 +91,12 @@ class WelcomeMessage:
     channels: list[str]
     # Optional relay capabilities (see ``RelayFeatures``); empty on relays that predate the field.
     features: list[str] = field(default_factory=list)
+    # Identifies the sequence numbering of this relay's database; None on relays that predate the field.
+    epoch: str | None = None
+    # The last sequence assigned in each channel subscribed by the HELLO.
+    latest_sequences: dict[str, int] = field(default_factory=dict)
+    # Which of ``channels`` are private here; None on relays that predate the field.
+    private_channels: list[str] | None = None
 
 
 class RelayFeatures:
@@ -100,6 +106,12 @@ class RelayFeatures:
     # encrypted channels and supports REVOKE_ACCESS. Never create an encrypted channel on a relay
     # that does not advertise this: an older relay would ignore the flag and store plaintext.
     ENCRYPTED_CHANNELS = "encrypted-channels"
+
+    # The operator accepts clients re-publishing their own older events after a move from another relay.
+    HISTORY_COPY = "history-copy"
+
+    # The relay honours ``private`` on PUBLISH. Events for private channels are held back from relays without it.
+    PRIVATE_PUBLISH = "private-publish"
 
 
 @dataclass
@@ -121,6 +133,8 @@ class AckMessage:
     channel_id: str
     event_id: str
     sequence: int
+    # Whether the channel is private here; sent for CREATE_CHANNEL and the first publish WELCOME did not cover.
+    private: bool | None = None
 
 
 @dataclass
@@ -149,6 +163,9 @@ def parse_server_message(data: dict[str, Any]) -> ServerMessage:
                 server_id=data["serverId"],
                 channels=data["channels"],
                 features=list(data.get("features") or []),
+                epoch=data.get("epoch"),
+                latest_sequences=dict(data.get("latestSequences") or {}),
+                private_channels=data.get("privateChannels"),
             )
         case "EVENT":
             return EventMessage(
@@ -167,6 +184,7 @@ def parse_server_message(data: dict[str, Any]) -> ServerMessage:
                 channel_id=data["channelId"],
                 event_id=data["eventId"],
                 sequence=data["sequence"],
+                private=data.get("private"),
             )
         case "ERROR":
             return ErrorMessage(

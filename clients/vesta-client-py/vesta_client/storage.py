@@ -25,10 +25,11 @@ import json
 import sqlite3
 import threading
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass, replace
 from datetime import datetime, timezone
 from typing import Literal, Protocol, runtime_checkable
 
+from vesta_client.sequence_translator import TimelineSegment
 from vesta_client.types import SequencedEvent, VestaEvent
 
 OutboxStatus = Literal["pending", "sent", "confirmed", "rejected"]
@@ -62,6 +63,47 @@ class ClientEventStore(Protocol):
     async def mark_outbox_rejected(self, event_id: str, code: str) -> None: ...
 
 
+@runtime_checkable
+class TimelineStore(Protocol):
+    """
+    Optional part of a :class:`ClientEventStore`: remembers which local sequences came from which relay
+    numbering. A store without it still works, but the connection then forgets this on restart and may skip
+    events after the app has moved between relays. Both built-in stores implement it.
+    """
+
+    async def get_timelines(self) -> dict[str, list[TimelineSegment]]: ...
+
+    async def save_timeline(self, channel_id: str, segments: list[TimelineSegment]) -> None:
+        """Replace a channel's timeline. Always called before events from a new relay are stored."""
+        ...
+
+
+@runtime_checkable
+class OwnEventStore(Protocol):
+    """
+    Optional part of a :class:`ClientEventStore`: remembers which events this device published, so they can be
+    copied to a new relay (``VestaAppConfig.history_copy``). Both built-in stores implement it.
+    """
+
+    async def store_own_event(self, sequenced: SequencedEvent) -> None:
+        """
+        Store an event this device published, once the relay confirmed it. Only the publisher still sees the
+        transport hints, so this is where the store learns what :meth:`get_own_events` may return: ``replace``
+        withdraws the client's older events of that type, and an event with a TTL never qualifies.
+        """
+        ...
+
+    async def get_own_events(
+        self, channel_id: str, after: int, through: int, limit: int = 100
+    ) -> list[SequencedEvent]:
+        """Own events a relay would still hold, with sequences in ``(after, through]``, ascending."""
+        ...
+
+
+def _expires(event: VestaEvent) -> bool:
+    return (event.metadata or {}).get("ttlSeconds") is not None
+
+
 # In-memory implementation
 
 
@@ -71,14 +113,20 @@ class InMemoryClientEventStore:
     def __init__(self) -> None:
         self._events: dict[str, list[SequencedEvent]] = {}
         self._outbox: dict[str, tuple[OutboxEntry, int]] = {}
+        self._timelines: dict[str, list[TimelineSegment]] = {}
+        self._positions: dict[str, int] = {}
+        self._own: set[str] = set()
         self._next_seq = 0
         self._lock = threading.RLock()
 
     async def store_event(self, sequenced: SequencedEvent) -> None:
         with self._lock:
             channel = sequenced.event.channel_id
+            self._positions[channel] = max(self._positions.get(channel, 0), sequenced.sequence)
             existing = self._events.setdefault(channel, [])
-            if any(e.sequence == sequenced.sequence for e in existing):
+            if any(
+                e.sequence == sequenced.sequence or e.event.id == sequenced.event.id for e in existing
+            ):
                 return
             existing.append(sequenced)
             existing.sort(key=lambda e: e.sequence)
@@ -99,12 +147,42 @@ class InMemoryClientEventStore:
 
     async def get_latest_sequence(self, channel_id: str) -> int:
         with self._lock:
-            lst = self._events.get(channel_id)
-            return lst[-1].sequence if lst else 0
+            return self._positions.get(channel_id, 0)
 
     async def get_channel_positions(self) -> dict[str, int]:
         with self._lock:
-            return {ch: lst[-1].sequence for ch, lst in self._events.items() if lst}
+            return dict(self._positions)
+
+    async def store_own_event(self, sequenced: SequencedEvent) -> None:
+        event = sequenced.event
+        with self._lock:
+            await self.store_event(sequenced)
+            if event.replace:
+                self._own -= {
+                    e.event.id
+                    for e in self._events[event.channel_id]
+                    if (e.event.client_id, e.event.event_type) == (event.client_id, event.event_type)
+                }
+            if not _expires(event):
+                self._own.add(event.id)
+
+    async def get_own_events(
+        self, channel_id: str, after: int, through: int, limit: int = 100
+    ) -> list[SequencedEvent]:
+        with self._lock:
+            return [
+                e
+                for e in self._events.get(channel_id, [])
+                if after < e.sequence <= through and e.event.id in self._own
+            ][:limit]
+
+    async def get_timelines(self) -> dict[str, list[TimelineSegment]]:
+        with self._lock:
+            return dict(self._timelines)
+
+    async def save_timeline(self, channel_id: str, segments: list[TimelineSegment]) -> None:
+        with self._lock:
+            self._timelines[channel_id] = segments
 
     async def enqueue_outbox(self, event: VestaEvent) -> None:
         with self._lock:
@@ -211,9 +289,43 @@ class SqliteClientEventStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_outbox_status
                     ON outbox(status, insert_seq);
+
+                CREATE TABLE IF NOT EXISTS timelines (
+                    channel_id   TEXT PRIMARY KEY,
+                    segments     TEXT NOT NULL
+                );
+                """
+            )
+            self._add_column_if_missing("events", "own", "INTEGER NOT NULL DEFAULT 0")
+            self._add_column_if_missing("outbox", "volatile_flag", "INTEGER")
+            self._conn.executescript(
+                """
+                CREATE INDEX IF NOT EXISTS idx_events_own
+                    ON events(channel_id, sequence) WHERE own = 1;
+
+                CREATE TABLE IF NOT EXISTS positions (
+                    channel_id   TEXT PRIMARY KEY,
+                    sequence     INTEGER NOT NULL
+                );
+                INSERT OR IGNORE INTO positions (channel_id, sequence)
+                    SELECT channel_id, MAX(sequence) FROM events GROUP BY channel_id;
                 """
             )
             self._conn.commit()
+
+    def _add_column_if_missing(self, table: str, column: str, definition: str) -> None:
+        columns = [row[1] for row in self._conn.execute(f"PRAGMA table_info({table})")]
+        if column not in columns:
+            self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+    def _record_position(self, channel_id: str, sequence: int) -> None:
+        self._conn.execute(
+            """
+            INSERT INTO positions (channel_id, sequence) VALUES (?, ?)
+            ON CONFLICT (channel_id) DO UPDATE SET sequence = MAX(sequence, excluded.sequence)
+            """,
+            (channel_id, sequence),
+        )
 
     # -- helpers ----------------------------------------------------------
 
@@ -261,10 +373,27 @@ class SqliteClientEventStore:
                 """,
                 (*self._event_row(evt), sequenced.sequence, sequenced.received_at),
             )
+            self._record_position(evt.channel_id, sequenced.sequence)
             self._conn.commit()
 
     async def store_event(self, sequenced: SequencedEvent) -> None:
         await asyncio.to_thread(self._store_event_sync, sequenced)
+
+    async def store_own_event(self, sequenced: SequencedEvent) -> None:
+        def _write() -> None:
+            evt = sequenced.event
+            with self._lock:
+                self._store_event_sync(sequenced)
+                if evt.replace:
+                    self._conn.execute(
+                        "UPDATE events SET own = 0 WHERE channel_id = ? AND client_id = ? AND event_type = ?",
+                        (evt.channel_id, evt.client_id, evt.event_type),
+                    )
+                if not _expires(evt):
+                    self._conn.execute("UPDATE events SET own = 1 WHERE id = ?", (evt.id,))
+                self._conn.commit()
+
+        await asyncio.to_thread(_write)
 
     async def store_events(self, events: Iterable[SequencedEvent]) -> None:
         events_list = list(events)
@@ -285,6 +414,8 @@ class SqliteClientEventStore:
                         for s in events_list
                     ],
                 )
+                for s in events_list:
+                    self._record_position(s.event.channel_id, s.sequence)
                 self._conn.commit()
 
         await asyncio.to_thread(_bulk)
@@ -292,20 +423,29 @@ class SqliteClientEventStore:
     async def get_events(
         self, channel_id: str, from_sequence: int, limit: int = 100
     ) -> list[SequencedEvent]:
+        return await self._query_events("sequence >= ?", (channel_id, from_sequence, limit))
+
+    async def get_own_events(
+        self, channel_id: str, after: int, through: int, limit: int = 100
+    ) -> list[SequencedEvent]:
+        return await self._query_events(
+            "own = 1 AND sequence > ? AND sequence <= ?", (channel_id, after, through, limit)
+        )
+
+    async def _query_events(self, condition: str, parameters: tuple) -> list[SequencedEvent]:
         def _read() -> list[SequencedEvent]:
             with self._lock:
-                cursor = self._conn.execute(
-                    """
+                rows = self._conn.execute(
+                    f"""
                     SELECT id, channel_id, timestamp, client_id, event_type, payload,
                            parent_id, signature, metadata, replace_flag, sequence, received_at
                     FROM events
-                    WHERE channel_id = ? AND sequence >= ?
+                    WHERE channel_id = ? AND {condition}
                     ORDER BY sequence ASC
                     LIMIT ?
                     """,
-                    (channel_id, from_sequence, limit),
-                )
-                rows = cursor.fetchall()
+                    parameters,
+                ).fetchall()
             return [
                 SequencedEvent(
                     event=self._row_to_event(r),
@@ -321,7 +461,7 @@ class SqliteClientEventStore:
         def _read() -> int:
             with self._lock:
                 row = self._conn.execute(
-                    "SELECT COALESCE(MAX(sequence), 0) FROM events WHERE channel_id = ?",
+                    "SELECT sequence FROM positions WHERE channel_id = ?",
                     (channel_id,),
                 ).fetchone()
             return row[0] if row else 0
@@ -332,11 +472,30 @@ class SqliteClientEventStore:
         def _read() -> dict[str, int]:
             with self._lock:
                 rows = self._conn.execute(
-                    "SELECT channel_id, MAX(sequence) FROM events GROUP BY channel_id"
+                    "SELECT channel_id, sequence FROM positions"
                 ).fetchall()
             return {r[0]: r[1] for r in rows}
 
         return await asyncio.to_thread(_read)
+
+    async def get_timelines(self) -> dict[str, list[TimelineSegment]]:
+        def _read() -> dict[str, list[TimelineSegment]]:
+            with self._lock:
+                rows = self._conn.execute("SELECT channel_id, segments FROM timelines").fetchall()
+            return {r[0]: [TimelineSegment(*s) for s in json.loads(r[1])] for r in rows}
+
+        return await asyncio.to_thread(_read)
+
+    async def save_timeline(self, channel_id: str, segments: list[TimelineSegment]) -> None:
+        def _write() -> None:
+            with self._lock:
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO timelines (channel_id, segments) VALUES (?, ?)",
+                    (channel_id, json.dumps([astuple(s) for s in segments])),
+                )
+                self._conn.commit()
+
+        await asyncio.to_thread(_write)
 
     async def enqueue_outbox(self, event: VestaEvent) -> None:
         def _write() -> None:
@@ -347,14 +506,15 @@ class SqliteClientEventStore:
                     INSERT OR IGNORE INTO outbox
                         (id, channel_id, timestamp, client_id, event_type, payload,
                          parent_id, signature, metadata, replace_flag, created_at,
-                         insert_seq, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                         volatile_flag, insert_seq, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                             (SELECT COALESCE(MAX(insert_seq), 0) + 1 FROM outbox),
                             'pending')
                     """,
                     (
                         *self._event_row(event),
                         datetime.now(timezone.utc).isoformat(),
+                        event.volatile,
                     ),
                 )
                 self._conn.commit()
@@ -367,7 +527,8 @@ class SqliteClientEventStore:
                 cursor = self._conn.execute(
                     """
                     SELECT id, channel_id, timestamp, client_id, event_type, payload,
-                           parent_id, signature, metadata, replace_flag, created_at, status
+                           parent_id, signature, metadata, replace_flag, created_at, status,
+                           volatile_flag
                     FROM outbox
                     WHERE status IN ('pending', 'sent')
                     ORDER BY insert_seq ASC
@@ -376,7 +537,9 @@ class SqliteClientEventStore:
                 rows = cursor.fetchall()
             return [
                 OutboxEntry(
-                    event=self._row_to_event(r),
+                    event=replace(
+                        self._row_to_event(r), volatile=None if r[12] is None else bool(r[12])
+                    ),
                     created_at=r[10],
                     status=r[11],  # type: ignore[arg-type]
                 )

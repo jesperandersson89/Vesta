@@ -18,6 +18,7 @@ public sealed class VestaDbContext(DbContextOptions<VestaDbContext> options) : D
     public DbSet<AppUsageEntity> AppUsage => Set<AppUsageEntity>();
     public DbSet<AdminAuditEntity> AdminAudit => Set<AdminAuditEntity>();
     public DbSet<AppAlertEntity> AppAlerts => Set<AppAlertEntity>();
+    public DbSet<RelayMetadataEntity> RelayMetadata => Set<RelayMetadataEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -75,6 +76,15 @@ public sealed class VestaDbContext(DbContextOptions<VestaDbContext> options) : D
             entity.HasKey(e => e.ChannelId);
             entity.Property(e => e.ChannelId).HasColumnName("channel_id");
             entity.Property(e => e.NextSeq).HasColumnName("next_seq").HasDefaultValue(1L);
+        });
+
+        // === relay_metadata ===
+        modelBuilder.Entity<RelayMetadataEntity>(entity =>
+        {
+            entity.ToTable("relay_metadata");
+            entity.HasKey(e => e.Key);
+            entity.Property(e => e.Key).HasColumnName("key");
+            entity.Property(e => e.Value).HasColumnName("value").IsRequired();
         });
 
         // === channel_access ===

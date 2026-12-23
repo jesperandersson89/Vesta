@@ -37,6 +37,61 @@ public class CatchUpPagingTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Equal(Enumerable.Range(1, 7).Select(i => (long)i), sequences);
     }
 
+    [Theory]
+    [InlineData(5, new long[] { })]
+    [InlineData(3, new long[] { 4, 5 })]
+    [InlineData(100, new long[] { 1, 2, 3, 4, 5 })]
+    public async Task Hello_WithoutEpochPositions_CatchesUpFromLastSequence_OrFromTheStartWhenAhead(long last, long[] expected)
+    {
+        string channel = $"chat/ahead-{last}";
+        using WebSocket publisher = await ConnectAsync();
+        await PublishManyAsync(publisher, channel, count: 5);
+
+        using WebSocket reader = await ConnectAsync();
+        await SendAsync(reader, new HelloMessage(
+            "reader-001", [channel], new Dictionary<string, long> { [channel] = last }));
+
+        WelcomeMessage welcome = Assert.IsType<WelcomeMessage>(await ReceiveAsync(reader));
+        Assert.Equal(5, welcome.LatestSequences![channel]);
+        Assert.Equal(expected, await ReadBatchesAsync(reader, expected.Length));
+        await AssertNothingPendingAsync(reader);
+    }
+
+    [Fact]
+    public async Task Hello_WithEpochPositions_UsesOnlyTheEntryForThisRelay()
+    {
+        const string channel = "chat/epochs";
+        using WebSocket publisher = await ConnectAsync();
+        WelcomeMessage welcome = await PublishManyAsync(publisher, channel, count: 5);
+
+        using WebSocket returning = await ConnectAsync();
+        await SendAsync(returning, HelloWithPositions(channel, (welcome.Epoch!, 4), ("other", 2)));
+        Assert.IsType<WelcomeMessage>(await ReceiveAsync(returning));
+        Assert.Equal([5L], await ReadBatchesAsync(returning, 1));
+        await AssertNothingPendingAsync(returning);
+
+        using WebSocket newcomer = await ConnectAsync();
+        await SendAsync(newcomer, HelloWithPositions(channel, ("other", 2)));
+        Assert.IsType<WelcomeMessage>(await ReceiveAsync(newcomer));
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], await ReadBatchesAsync(newcomer, 5));
+    }
+
+    private static HelloMessage HelloWithPositions(string channel, params (string Epoch, long Sequence)[] positions) => new(
+        "reader-001",
+        [channel],
+        new Dictionary<string, long> { [channel] = 0 },
+        Positions: positions.ToDictionary(
+            p => p.Epoch,
+            p => (IReadOnlyDictionary<string, long>)new Dictionary<string, long> { [channel] = p.Sequence }));
+
+    // Replies come in order, so an empty FETCH page right away means nothing was queued before it.
+    private static async Task AssertNothingPendingAsync(WebSocket ws)
+    {
+        await SendAsync(ws, new FetchMessage("chat/never-used", FromSequence: 1));
+        EventsBatchMessage batch = Assert.IsType<EventsBatchMessage>(await ReceiveAsync(ws));
+        Assert.Equal("chat/never-used", batch.ChannelId);
+    }
+
     [Fact]
     public async Task Subscribe_FromSequence_WithBacklogLargerThanPage_DeliversAllEventsInPages()
     {
@@ -68,16 +123,18 @@ public class CatchUpPagingTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Equal(1L, batch.Events[0].Sequence);
     }
 
-    private async Task PublishManyAsync(WebSocket ws, string channel, int count)
+    private async Task<WelcomeMessage> PublishManyAsync(WebSocket ws, string channel, int count)
     {
         await SendAsync(ws, new HelloMessage("publisher-001", [channel], new Dictionary<string, long>()));
-        Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
+        WelcomeMessage welcome = Assert.IsType<WelcomeMessage>(await ReceiveAsync(ws));
 
         for (int i = 0; i < count; i++)
         {
             await SendAsync(ws, new PublishMessage(channel, CreateEvent(channel, "publisher-001")));
             Assert.IsType<AckMessage>(await ReceiveAsync(ws));
         }
+
+        return welcome;
     }
 
     private static async Task<List<long>> ReadBatchesAsync(WebSocket ws, int expectedEvents)

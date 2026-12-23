@@ -140,6 +140,7 @@ from vesta_client.backup import (
     recovery_phrase_from_seed,
     seed_from_recovery_phrase,
 )
+from vesta_client.sequence_translator import TimelineSegment
 from vesta_client.signing import (
     build_hello_proof_input,
     build_signing_input,
@@ -152,7 +153,9 @@ from vesta_client.storage import (
     InMemoryClientEventStore,
     OutboxEntry,
     OutboxStatus,
+    OwnEventStore,
     SqliteClientEventStore,
+    TimelineStore,
 )
 from vesta_client.types import (
     AckMessage,
@@ -274,6 +277,9 @@ __all__ = [
     "ServerMessage",
     "SnapshotNotSupportedError",
     "SqliteClientEventStore",
+    "OwnEventStore",
+    "TimelineSegment",
+    "TimelineStore",
     "SqliteProjectionStore",
     "UNLINK_EVENT_TYPE",
     "VestaAppConfig",

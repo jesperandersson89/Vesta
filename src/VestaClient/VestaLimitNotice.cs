@@ -47,6 +47,12 @@ public static class VestaErrorCodes
     public const string EncryptionRequired = "ENCRYPTION_REQUIRED";
 
     /// <summary>
+    /// The client knows the channel as private but it is not private on this relay (typically after a move). The
+    /// event is kept in the outbox and sent once the channel exists here as private.
+    /// </summary>
+    public const string ChannelNotPrivate = "CHANNEL_NOT_PRIVATE";
+
+    /// <summary>
     /// The outcome of classifying a server error code.
     /// </summary>
     /// <param name="IsLimit">True when the error represents the relay limiting/refusing the app
@@ -76,6 +82,9 @@ public static class VestaErrorCodes
         "INVALID_CHANNEL" or "INVALID_SIGNATURE" or "SIGNATURE_REQUIRED" or
         "CLIENT_ID_MISMATCH" or "PROTOCOL_NAMESPACE_RESERVED" or "CHANNEL_DELETED" or EncryptionRequired
             => new Classification(IsLimit: false, IsTransient: false, IsEventFatal: true),
+
+        // Succeeds as soon as an admin has re-created the channel here.
+        ChannelNotPrivate => new Classification(IsLimit: false, IsTransient: true, IsEventFatal: false),
 
         // Unknown codes: be conservative: don't dead-letter, don't claim it's a limit.
         _ => new Classification(IsLimit: false, IsTransient: true, IsEventFatal: false),

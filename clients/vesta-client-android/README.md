@@ -107,6 +107,10 @@ snapshots so a restart replays only the tail. Provide a `SnapshotCodec` to make 
 
 ## Relay independence and recovery
 
+A move leaves history on the old relay unless the app config sets `historyCopy = HistoryCopy.OWN_EVENTS` (off by default), which
+re-publishes what this device wrote; `historyCopyFilter` narrows it. Read
+[Copying history to a new relay](../../docs/protocol.md#copying-history-to-a-new-relay) before turning it on.
+
 Relays come from `VestaAppConfig.defaultRelays`, owner-signed manifests and the user's override, in that
 precedence ([docs/relay-recovery.md](../../docs/relay-recovery.md)). When every relay fails for
 `relayExhaustionPasses` passes, `connection.relaysExhausted` fires once and reconnecting continues in the

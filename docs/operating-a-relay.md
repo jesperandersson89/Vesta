@@ -82,3 +82,13 @@ Health endpoints for orchestrators:
 ## Upgrading
 
 Pin the new `X.Y.Z`, restart. Schema migrations are applied automatically at startup and are forward-only, so back up PostgreSQL first.
+
+## Restoring from a backup
+
+A restored database is behind the clients that kept talking to the relay after the backup was taken, and it will hand out sequence numbers they have already seen. Give it a new epoch before starting the relay on it, so that every client catches up from the start instead of skipping events:
+
+```sql
+DELETE FROM relay_metadata WHERE key = 'epoch';
+```
+
+The relay creates a new one at startup. Without this step the relay still notices a client that is ahead of it, but not one that reconnects after the relay has caught up with the old numbers. An empty database gets its own epoch, and moving a database to another host or URL needs nothing: the epoch moves with it. See [protocol.md](protocol.md#positions-and-relay-epochs).

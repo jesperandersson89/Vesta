@@ -23,6 +23,19 @@ public sealed record VestaAppConfig(
     IReadOnlyList<Uri>? DiscoverySeeds = null)
 {
     /// <summary>
+    /// Whether clients bring their history along when they move to another relay. Off by default: turn it on
+    /// only if the app's data may outlive the relay it was published on, and if its projections tolerate old
+    /// events arriving late and more than once. See docs/protocol.md, "Copying history to a new relay".
+    /// </summary>
+    public HistoryCopy HistoryCopy { get; init; } = HistoryCopy.Off;
+
+    /// <summary>
+    /// Narrows <see cref="HistoryCopy"/>: return false for an event that must stay behind, for example by
+    /// channel or event type. Everything eligible is copied when null.
+    /// </summary>
+    public Func<VestaEvent, bool>? HistoryCopyFilter { get; init; }
+
+    /// <summary>
     /// Convenience constructor taking the owner's public key as base64url and the relays as URL
     /// strings, the same shape the TypeScript and Python SDKs use.
     /// </summary>
@@ -33,4 +46,17 @@ public sealed record VestaAppConfig(
             defaultRelays.Select(url => new Uri(url.Trim())).ToList())
     {
     }
+}
+
+/// <summary>What a client re-publishes on a relay that does not have it yet.</summary>
+public enum HistoryCopy
+{
+    /// <summary>Nothing. Every device keeps its own local history.</summary>
+    Off,
+
+    /// <summary>
+    /// The events this device published itself, except expiring ones, those since replaced, and private
+    /// history whose channel is not private on the new relay.
+    /// </summary>
+    OwnEvents,
 }

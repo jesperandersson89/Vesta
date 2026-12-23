@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -24,6 +25,7 @@ from vesta_client.signing import _canonicalize, normalize_timestamp_for_signing
 
 if TYPE_CHECKING:
     from vesta_client.federation import DiscoveredRelay
+    from vesta_client.types import VestaEvent
 
 RELAY_MANIFEST_EVENT_TYPE = "vesta.relay-manifest"
 
@@ -103,6 +105,14 @@ class VestaAppConfig:
     default_relays: list[str]
     # Extra relay URLs to ask for peers when recovery runs; never adopted directly.
     discovery_seeds: list[str] = field(default_factory=list)
+    # Whether clients bring their history along when they move to another relay. "off" copies nothing.
+    # "own_events" re-publishes what this device published itself, except expiring events, those since
+    # replaced, and private history whose channel is not private on the new relay. Turn it on only if the
+    # data may outlive the relay it was published on, and projections tolerate old events arriving late and
+    # more than once.
+    history_copy: Literal["off", "own_events"] = "off"
+    # Narrows ``history_copy``: return False for an event that must stay behind.
+    history_copy_filter: Callable[[VestaEvent], bool] | None = None
 
 
 @dataclass

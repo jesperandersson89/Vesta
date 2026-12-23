@@ -48,6 +48,8 @@ private fun obj(type: String, vararg fields: Pair<String, JsonElement?>): JsonOb
 
 private fun strings(values: List<String>): JsonArray = JsonArray(values.map { JsonPrimitive(it) })
 
+private fun longs(values: Map<String, Long>): JsonObject = JsonObject(values.mapValues { JsonPrimitive(it.value) })
+
 public data class HelloMessage(
     val clientId: String,
     val channels: List<String>,
@@ -55,13 +57,19 @@ public data class HelloMessage(
     val publicKey: String? = null,
     /** Advertises that this client can answer a `CHALLENGE`; relays only challenge clients that set it. */
     val proofSupported: Boolean = false,
+    /**
+     * Last-seen sequence per channel, per relay epoch. The client does not know which numbering it will meet
+     * before `WELCOME`, so it offers what it has; the relay picks its own epoch or falls back to [lastSequences].
+     */
+    val positions: Map<String, Map<String, Long>> = emptyMap(),
 ) : ClientMessage {
     override val type: String get() = "HELLO"
     override fun toJson(): JsonObject = obj(
         type,
         "clientId" to JsonPrimitive(clientId),
         "channels" to strings(channels),
-        "lastSequences" to JsonObject(lastSequences.mapValues { JsonPrimitive(it.value) }),
+        "lastSequences" to longs(lastSequences),
+        "positions" to if (positions.isEmpty()) null else JsonObject(positions.mapValues { longs(it.value) }),
         "publicKey" to (publicKey?.let { JsonPrimitive(it) } ?: JsonNull),
         "proofSupported" to if (proofSupported) JsonPrimitive(true) else null,
     )
@@ -72,9 +80,22 @@ public data class ProveMessage(val signature: String) : ClientMessage {
     override fun toJson(): JsonObject = obj(type, "signature" to JsonPrimitive(signature))
 }
 
-public data class PublishMessage(val channelId: String, val event: VestaEvent) : ClientMessage {
+public data class PublishMessage(
+    val channelId: String,
+    val event: VestaEvent,
+    /**
+     * Set when the client knows the channel as private: the relay must then refuse the event with
+     * `CHANNEL_NOT_PRIVATE` unless the channel is private here, instead of creating it as public.
+     */
+    val private: Boolean = false,
+) : ClientMessage {
     override val type: String get() = "PUBLISH"
-    override fun toJson(): JsonObject = obj(type, "channelId" to JsonPrimitive(channelId), "event" to Protocol.eventToJson(event))
+    override fun toJson(): JsonObject = obj(
+        type,
+        "channelId" to JsonPrimitive(channelId),
+        "event" to Protocol.eventToJson(event),
+        "private" to if (private) JsonPrimitive(true) else null,
+    )
 }
 
 public data class SubscribeMessage(val channelId: String, val fromSequence: Long? = null) : ClientMessage {
@@ -160,6 +181,12 @@ public data class WelcomeMessage(
     val channels: List<String>,
     /** Optional relay capabilities (see [RelayFeatures]); empty on relays that predate the field. */
     val features: List<String> = emptyList(),
+    /** Identifies the sequence numbering of this relay's database; `null` on relays that predate the field. */
+    val epoch: String? = null,
+    /** The last sequence assigned in each channel subscribed by the `HELLO`. */
+    val latestSequences: Map<String, Long> = emptyMap(),
+    /** Which of [channels] are private here; `null` on relays that predate the field. */
+    val privateChannels: List<String>? = null,
 ) : ServerMessage
 
 public data class EventMessage(
@@ -172,7 +199,13 @@ public data class EventMessage(
 public data class EventsBatchMessage(val channelId: String, val events: List<SequencedEvent>) : ServerMessage
 
 /** A publish was stored; with [NIL_EVENT_ID] a control request (register, create, grant, delete) succeeded. */
-public data class AckMessage(val channelId: String, val eventId: String, val sequence: Long) : ServerMessage {
+public data class AckMessage(
+    val channelId: String,
+    val eventId: String,
+    val sequence: Long,
+    /** Whether the channel is private here; sent for `CREATE_CHANNEL` and the first publish `WELCOME` did not cover. */
+    val private: Boolean? = null,
+) : ServerMessage {
     public val isControl: Boolean get() = eventId == NIL_EVENT_ID
 
     public companion object {
@@ -213,6 +246,9 @@ public object Protocol {
             serverId = root.req("serverId"),
             channels = root.stringList("channels"),
             features = root.stringList("features"),
+            epoch = root.str("epoch"),
+            latestSequences = (root["latestSequences"] as? JsonObject)?.mapValues { it.value.jsonPrimitive.long }.orEmpty(),
+            privateChannels = (root["privateChannels"] as? JsonArray)?.map { it.jsonPrimitive.content },
         )
         "EVENT" -> EventMessage(
             channelId = root.req("channelId"),
@@ -228,6 +264,7 @@ public object Protocol {
             channelId = root.str("channelId").orEmpty(),
             eventId = root.req("eventId"),
             sequence = root["sequence"]?.jsonPrimitive?.long ?: 0L,
+            private = root["private"]?.jsonPrimitive?.booleanOrNull,
         )
         "ERROR" -> ErrorMessage(
             code = root.req("code"),

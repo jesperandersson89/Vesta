@@ -4,6 +4,12 @@ package io.github.jesperandersson89.vesta
 public object RelayFeatures {
     /** The relay enforces the encrypted envelope on encrypted channels and understands `REVOKE_ACCESS`. */
     public const val ENCRYPTED_CHANNELS: String = "encrypted-channels"
+
+    /** The operator accepts clients re-publishing their own older events after a move from another relay. */
+    public const val HISTORY_COPY: String = "history-copy"
+
+    /** The relay honours [PublishMessage.private]. Events for private channels are held back from relays without it. */
+    public const val PRIVATE_PUBLISH: String = "private-publish"
 }
 
 /** Codes the relay puts in `ERROR` messages that the SDK treats specially. */
@@ -17,6 +23,12 @@ public object VestaErrorCodes {
     public const val APP_PAUSED: String = "APP_PAUSED"
     public const val CONNECTION_LIMITED: String = "CONNECTION_LIMITED"
     public const val ENCRYPTION_REQUIRED: String = "ENCRYPTION_REQUIRED"
+
+    /**
+     * The client knows the channel as private but it is not private on this relay (typically after a move). The
+     * event is kept in the outbox and sent once the channel exists here as private.
+     */
+    public const val CHANNEL_NOT_PRIVATE: String = "CHANNEL_NOT_PRIVATE"
 }
 
 /** A structured "your app is being limited" signal, raised through the connection's limit listener. */

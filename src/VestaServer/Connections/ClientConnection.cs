@@ -20,6 +20,9 @@ public sealed class ClientConnection : IDisposable
     public byte[]? PublicKey { get; set; }
     public HashSet<string> Subscriptions { get; } = [];
 
+    /// <summary>Channels whose visibility this client has been told, so each publish does not look it up again.</summary>
+    public HashSet<string> ReportedVisibility { get; } = [];
+
     /// <summary>
     /// Apps this connection has joined (first SUBSCRIBE, CREATE_CHANNEL or PUBLISH in the namespace),
     /// for <c>max_connections</c>. Concurrent so other connections can count it; lives until disconnect.

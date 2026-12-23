@@ -11,7 +11,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { updateOwn } from "./storage.js";
 import type { ClientEventStore, OutboxEntry, OutboxStatus } from "./storage.js";
+import type { TimelineSegment } from "./sequence-translator.js";
 import type { SequencedEvent, VestaEvent } from "./types.js";
 import type { ProjectionSnapshot } from "./projections/index.js";
 import type { ProjectionStore } from "./projection-store.js";
@@ -226,6 +228,14 @@ interface ClientEventStoreFile {
     events: Record<string, SequencedEvent[]>;
     outbox: Record<string, { event: VestaEvent; createdAt: string; status: OutboxStatus; seq: number }>;
     nextOutboxSeq: number;
+    timelines?: Record<string, TimelineSegment[]>;
+    own?: string[];
+    positions?: Record<string, number>;
+}
+
+// Files written before `positions` existed only have the events to go by.
+function latestIn(file: ClientEventStoreFile, channelId: string): number {
+    return Math.max(file.positions?.[channelId] ?? 0, file.events[channelId]?.at(-1)?.sequence ?? 0);
 }
 
 /**
@@ -246,12 +256,34 @@ export class FileClientEventStore implements ClientEventStore {
 
     async storeEvent(sequenced: SequencedEvent): Promise<void> {
         const file = this.readAll();
-        const list = file.events[sequenced.event.channelId] ?? [];
-        if (list.some((e) => e.sequence === sequenced.sequence)) return;
-        list.push(sequenced);
-        list.sort((a, b) => a.sequence - b.sequence);
-        file.events[sequenced.event.channelId] = list;
+        const { channelId } = sequenced.event;
+        const list = file.events[channelId] ?? [];
+        const position = latestIn(file, channelId);
+        const known = list.some((e) => e.sequence === sequenced.sequence || e.event.id === sequenced.event.id);
+        if (known && sequenced.sequence <= position) return;
+
+        file.positions = { ...file.positions, [channelId]: Math.max(position, sequenced.sequence) };
+        if (!known) {
+            list.push(sequenced);
+            list.sort((a, b) => a.sequence - b.sequence);
+            file.events[channelId] = list;
+        }
         this.writeAll(file);
+    }
+
+    async storeOwnEvent(sequenced: SequencedEvent): Promise<void> {
+        await this.storeEvent(sequenced);
+        const file = this.readAll();
+        file.own = updateOwn(file.own ?? [], file.events[sequenced.event.channelId] ?? [], sequenced.event);
+        this.writeAll(file);
+    }
+
+    async getOwnEvents(channelId: string, after: number, through: number, limit = 100): Promise<SequencedEvent[]> {
+        const file = this.readAll();
+        const own = new Set(file.own);
+        return (file.events[channelId] ?? [])
+            .filter((e) => e.sequence > after && e.sequence <= through && own.has(e.event.id))
+            .slice(0, limit);
     }
 
     async storeEvents(events: SequencedEvent[]): Promise<void> {
@@ -266,17 +298,22 @@ export class FileClientEventStore implements ClientEventStore {
     }
 
     async getLatestSequence(channelId: string): Promise<number> {
-        const list = this.readAll().events[channelId];
-        if (!list || list.length === 0) return 0;
-        return list[list.length - 1].sequence;
+        return latestIn(this.readAll(), channelId);
     }
 
     async getChannelPositions(): Promise<Record<string, number>> {
-        const out: Record<string, number> = {};
-        for (const [ch, list] of Object.entries(this.readAll().events)) {
-            if (list.length > 0) out[ch] = list[list.length - 1].sequence;
-        }
-        return out;
+        const file = this.readAll();
+        return Object.fromEntries(Object.keys(file.events).map((channelId) => [channelId, latestIn(file, channelId)]));
+    }
+
+    async getTimelines(): Promise<Record<string, TimelineSegment[]>> {
+        return this.readAll().timelines ?? {};
+    }
+
+    async saveTimeline(channelId: string, segments: TimelineSegment[]): Promise<void> {
+        const file = this.readAll();
+        file.timelines = { ...file.timelines, [channelId]: segments };
+        this.writeAll(file);
     }
 
     async enqueueOutbox(event: VestaEvent): Promise<void> {

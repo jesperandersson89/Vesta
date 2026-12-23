@@ -33,6 +33,7 @@ The in-memory backend is intended for development and tests only, because it los
         "AllowedApps": [],
         "MaxFetchLimit": 1000,
         "RequireHelloProof": false,
+        "AllowHistoryCopy": true,
         "Defaults": {
             "PublishRatePerMinute": 600,
             "MaxChannelsPerClientPerApp": 100,
@@ -44,6 +45,10 @@ The in-memory backend is intended for development and tests only, because it los
     },
 }
 ```
+
+### History copy (`Protocol:AllowHistoryCopy`)
+
+On by default. Clients of apps that opted in re-publish their own older events after moving here from another relay ([protocol.md](protocol.md#copying-history-to-a-new-relay)). Copied events are ordinary publishes: they count toward rate limits, storage and monthly message quotas. Set it to `false` to stop advertising the feature; SDK clients then copy nothing. It is not a barrier against a modified client, which could publish its own old events on any relay.
 
 ### Baseline limits (`Protocol:Defaults`)
 

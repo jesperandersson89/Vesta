@@ -1,3 +1,4 @@
+import { SequenceTranslator } from "./sequence-translator.js";
 import type { ClientEventStore } from "./storage.js";
 import type {
     AckMessage,
@@ -5,6 +6,7 @@ import type {
     ErrorMessage,
     EventMessage,
     EventsBatchMessage,
+    PublishMessage,
     SequencedEvent,
     ServerMessage,
     VestaEvent,
@@ -24,7 +26,7 @@ import {
     generateGroupId,
 } from "./device-groups.js";
 import type { DeviceGroup } from "./device-groups.js";
-import { classifyErrorCode } from "./limits.js";
+import { classifyErrorCode, VestaErrorCodes } from "./limits.js";
 import type { VestaLimitNotice } from "./limits.js";
 import { FederationClient } from "./federation.js";
 import type { DiscoveredRelay } from "./federation.js";
@@ -80,6 +82,10 @@ export const NAMESPACE_ERROR_CODES: ReadonlySet<string> = new Set([
 /** How long a freshly adopted relay must stay free of namespace errors before it is committed. */
 export const RELAY_ADOPT_PROBATION_MS = 1500;
 
+/** Pacing of the history copy; it leaves most of the per-client rate limit to live events. */
+export const historyCopyTiming = { intervalMs: 200, replyTimeoutMs: 30_000, retryMs: 5_000, maxRetryMs: 300_000 };
+const MAX_REFUSED_COPIES = 3;
+
 const NIL_EVENT_ID = "00000000-0000-0000-0000-000000000000";
 
 /** Rewrite the first path segment of a channel id from `from` to `to` (protocol channels are left alone). */
@@ -92,6 +98,44 @@ export function remapChannel(
     if (channelId.startsWith("vesta/")) return channelId;
     if (channelId === from) return to;
     return channelId.startsWith(from + "/") ? to + channelId.slice(from.length) : channelId;
+}
+
+/** A promise that rejects on abort or timeout, and never leaves a timer behind to keep the process alive. */
+function abortable<T>(signal: AbortSignal, timeoutMs: number | null, start: (resolve: (value: T) => void) => void): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const settle = (finish: () => void): void => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", onAbort);
+            finish();
+        };
+        const onAbort = (): void => settle(() => reject(new Error("Connection closed")));
+        const timer = timeoutMs === null ? undefined : setTimeout(() => settle(() => reject(new Error("No reply"))), timeoutMs);
+        if (signal.aborted) {
+            onAbort();
+            return;
+        }
+        signal.addEventListener("abort", onAbort);
+        try {
+            start((value) => settle(() => resolve(value)));
+        } catch (error) {
+            settle(() => reject(error));
+        }
+    });
+}
+
+function pause(signal: AbortSignal, ms: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return abortable<void>(signal, null, (resolve) => {
+        timer = setTimeout(resolve, ms);
+    }).finally(() => clearTimeout(timer));
+}
+
+function notPrivateReason(channelId: string): string {
+    return `Channel '${channelId}' is private, but not confirmed to be private on this relay. Its events are held back.`;
+}
+
+function mapKeys(source: Record<string, number>, map: (key: string) => string): Record<string, number> {
+    return Object.fromEntries(Object.entries(source).map(([key, value]) => [map(key), value]));
 }
 
 // WebSocket abstraction
@@ -293,6 +337,13 @@ export class VestaConnection {
     private readonly identity: VestaIdentity | undefined;
     private readonly localStore: ClientEventStore | undefined;
     private readonly pendingPublishes = new Map<string, VestaEvent>();
+    private readonly sequences = new SequenceTranslator();
+    private timelinesLoading: Promise<void> | null = null;
+    private timelinesLoaded: boolean;
+    private dialledRelay = "";
+    private copyInFlight: { event: VestaEvent; reply(error: ErrorMessage | null): void } | null = null;
+    private copyAbort: AbortController | null = null;
+    private readonly heldChannels = new Set<string>();
 
     constructor(options: VestaConnectionOptions) {
         const directory: RelayDirectory | undefined =
@@ -325,6 +376,7 @@ export class VestaConnection {
         this.identity = options.identity;
         this.publicKey = options.publicKey ?? options.identity?.publicKeyB64;
         this.localStore = options.localStore;
+        this.timelinesLoaded = !options.localStore;
         this.relayDirectory = directory;
 
         // Default all channels to sequence 0
@@ -403,13 +455,7 @@ export class VestaConnection {
             throw new Error(`Relay '${url}' is not in the current candidate list.`);
         }
         this.activeRelayIndex = idx;
-        this.cancelReconnect();
-        if (this.socket) {
-            this.socket.close(1000, "Switching relay");
-            this.socket = null;
-        }
-        this._isConnected = false;
-        this.connect();
+        this.restart();
     }
 
     // Connection lifecycle
@@ -422,23 +468,43 @@ export class VestaConnection {
         this.attemptReachedWelcome = false;
         this.attemptHandshakeError = null;
         const attemptedRelay: string = this.activeRelay;
+        this.dialledRelay = attemptedRelay;
+        this.heldChannels.clear();
         this.resolveActiveNamespace(attemptedRelay);
         const socket: VestaSocket = this.createSocket(attemptedRelay);
         this.socket = socket;
         let attemptError: string | null = null;
 
-        this.socket.addEventListener("open", () => {
-            if (this.retiredSockets.has(socket)) return;
+        const greet = (): void => {
             // Registering first: greet with no channels so nothing is requested before the namespace exists.
             const registerFirst: boolean = this.registerOnConnect;
+            this.sequences.observe(this.lastSequences);
+            const seen = this.sequences.forHello(attemptedRelay, this.lastSequences);
             this.sendRaw({
                 type: "HELLO",
                 clientId: this.clientId,
                 channels: registerFirst ? [] : this._channels,
-                lastSequences: registerFirst ? {} : this.lastSequences,
+                ...(registerFirst ? { lastSequences: {} } : seen),
                 publicKey: this.publicKey ?? null,
                 ...(this.identity ? { proofSupported: true } : {}),
             });
+        };
+
+        this.socket.addEventListener("open", () => {
+            if (this.retiredSockets.has(socket)) return;
+            if (this.timelinesLoaded) {
+                greet();
+                return;
+            }
+            this.loadTimelines().then(
+                () => {
+                    if (this.socket === socket && socket.readyState === 1 /* OPEN */) greet();
+                },
+                (error: unknown) => {
+                    attemptError = `Local store: ${error instanceof Error ? error.message : String(error)}`;
+                    socket.close(1000, "Local store unavailable");
+                },
+            );
         });
 
         this.socket.addEventListener("message", (ev) => {
@@ -459,6 +525,7 @@ export class VestaConnection {
 
         this.socket.addEventListener("close", (ev) => {
             if (this.retiredSockets.has(socket)) return;
+            this.copyAbort?.abort();
             this._isConnected = false;
             this.socket = null;
             const reached = this.attemptReachedWelcome;
@@ -487,6 +554,18 @@ export class VestaConnection {
             const message: unknown = (ev as { message?: unknown } | null)?.message;
             if (typeof message === "string" && message) attemptError = message;
         });
+    }
+
+    private loadTimelines(): Promise<void> {
+        const store: ClientEventStore = this.localStore!;
+        this.timelinesLoading ??= (async () => {
+            this.sequences.load((await store.getTimelines?.()) ?? {});
+            this.sequences.observe(await store.getChannelPositions());
+            this.timelinesLoaded = true;
+        })().finally(() => {
+            this.timelinesLoading = null;
+        });
+        return this.timelinesLoading;
     }
 
     /**
@@ -671,14 +750,14 @@ export class VestaConnection {
      */
     publish(event: VestaEvent): void {
         if (this._isConnected && this.socket?.readyState === 1) {
+            if (this.sequences.isPrivate(event.channelId) && !this.supportsFeature(RelayFeatures.PrivatePublish)) {
+                this.hold(event);
+                return;
+            }
             if (this.localStore) {
                 this.pendingPublishes.set(event.id, event);
             }
-            this.sendRaw({
-                type: "PUBLISH",
-                channelId: event.channelId,
-                event,
-            });
+            this.sendRaw(this.toPublish(event));
             return;
         }
 
@@ -690,6 +769,34 @@ export class VestaConnection {
         throw new Error(
             "Not connected and no localStore configured for offline publishing",
         );
+    }
+
+    /**
+     * Accept that a channel this device knows as private is public from now on. Without this, events for it are
+     * held back from every relay where the channel is not private. Sends what was held.
+     */
+    async allowPublicChannel(channelId: string): Promise<void> {
+        this.sequences.forgetPrivate(channelId);
+        this.saveTimelines();
+        this.heldChannels.delete(channelId);
+        if (this._isConnected) await this.flushOutbox();
+    }
+
+    private toPublish(event: VestaEvent): PublishMessage {
+        const message: PublishMessage = { type: "PUBLISH", channelId: event.channelId, event };
+        return this.sequences.isPrivate(event.channelId) ? { ...message, private: true } : message;
+    }
+
+    // This relay predates `PublishMessage.private`, so it would create the channel as public without a word.
+    private hold(event: VestaEvent): void {
+        const { channelId } = event;
+        const message = notPrivateReason(channelId);
+        if (!event.volatile) {
+            if (!this.localStore) throw new Error(`${VestaErrorCodes.ChannelNotPrivate}: ${message}`);
+            void this.localStore.enqueueOutbox(event);
+        }
+        this.heldChannels.add(channelId);
+        this.emit("error", { type: "ERROR", code: VestaErrorCodes.ChannelNotPrivate, message, eventId: event.id, channelId });
     }
 
     // Subscriptions
@@ -1095,6 +1202,11 @@ export class VestaConnection {
         this.lastSequences[channelId] = sequence;
     }
 
+    // Never backwards: volatile events have no sequence, and FETCH re-reads old ones.
+    private advanceSequence(channelId: string, sequence: number): void {
+        this.lastSequences[channelId] = Math.max(this.lastSequences[channelId] ?? 0, sequence);
+    }
+
     // Event emitter
 
     on<K extends EventKey>(event: K, listener: VestaConnectionEvents[K]): this {
@@ -1120,7 +1232,13 @@ export class VestaConnection {
     // Internals
 
     private handleMessage(raw: ServerMessage): void {
-        const msg: ServerMessage = this.mapInbound(raw);
+        const msg: ServerMessage = this.toLocalSequences(this.mapInbound(raw));
+        if (msg.type === "ACK" && typeof msg.private === "boolean") {
+            this.sequences.noteVisibility(msg.channelId, msg.private);
+            if (msg.private && this.heldChannels.delete(msg.channelId)) void this.flushOutbox();
+        }
+        this.saveTimelines();
+        if (this.handleCopyReply(msg)) return;
         switch (msg.type) {
             case "CHALLENGE":
                 // Prove we hold the key behind the announced clientId; WELCOME follows on success.
@@ -1136,6 +1254,8 @@ export class VestaConnection {
                 const wasReconnect = this.hasReachedWelcomeOnce;
                 const registerFirst: boolean = this.registerOnConnect;
                 const requested: string[] = this._channels;
+                this.sequences.enter(this.dialledRelay, msg.epoch, requested, msg.latestSequences, msg.privateChannels);
+                this.saveTimelines();
                 this.namespaceConfirmed =
                     !registerFirst &&
                     msg.channels.length > 0 &&
@@ -1171,14 +1291,14 @@ export class VestaConnection {
                     this.subscribe(this.relayDirectory.manifestChannel, 0);
                 }
                 if (this.localStore) {
-                    void this.flushOutbox();
+                    void this.flushOutbox().then(() => this.copyHistory());
                 }
                 void this.refreshPeerCache(this.activeRelay);
                 break;
             }
 
             case "EVENT":
-                this.updateSequence(msg.channelId, msg.sequence);
+                this.advanceSequence(msg.channelId, msg.sequence);
                 if (this.localStore) {
                     void this.localStore.storeEvent({
                         event: msg.event,
@@ -1193,7 +1313,7 @@ export class VestaConnection {
             case "EVENTS_BATCH":
                 if (msg.events.length > 0) {
                     const lastSeq = msg.events[msg.events.length - 1].sequence;
-                    this.updateSequence(msg.channelId, lastSeq);
+                    this.advanceSequence(msg.channelId, lastSeq);
                 }
                 if (this.localStore && msg.events.length > 0) {
                     void this.localStore.storeEvents(msg.events);
@@ -1214,7 +1334,7 @@ export class VestaConnection {
                     else this.emit("ack", msg);
                     break;
                 }
-                this.updateSequence(msg.channelId, msg.sequence);
+                this.advanceSequence(msg.channelId, msg.sequence);
                 if (this.localStore) {
                     void this.cacheEventOnAck(msg);
                 }
@@ -1281,8 +1401,49 @@ export class VestaConnection {
             }
             this.namespaceConfirmed = true;
             if (this.localStore) await this.flushOutbox();
+            void this.copyHistory();
         } catch {
             // Socket dropped mid-setup; the next connect repeats the handshake.
+        }
+    }
+
+    private saveTimelines(): void {
+        for (const [channelId, segments] of this.sequences.takeChanges()) {
+            void this.localStore?.saveTimeline?.(channelId, segments);
+        }
+    }
+
+    private toRelaySequences(msg: ClientMessage): ClientMessage {
+        const { sequences } = this;
+        switch (msg.type) {
+            case "SUBSCRIBE":
+                return msg.fromSequence == null
+                    ? msg
+                    : { ...msg, fromSequence: sequences.toRelayFrom(msg.channelId, msg.fromSequence) };
+            case "FETCH":
+                return {
+                    ...msg,
+                    fromSequence: sequences.toRelayFrom(msg.channelId, msg.fromSequence),
+                    toSequence: msg.toSequence == null ? msg.toSequence : sequences.toRelayThrough(msg.channelId, msg.toSequence),
+                };
+            default:
+                return msg;
+        }
+    }
+
+    private toLocalSequences(msg: ServerMessage): ServerMessage {
+        const { sequences } = this;
+        switch (msg.type) {
+            case "EVENT":
+            case "ACK":
+                return { ...msg, sequence: sequences.toLocal(msg.channelId, msg.sequence) };
+            case "EVENTS_BATCH":
+                return {
+                    ...msg,
+                    events: msg.events.map((se) => ({ ...se, sequence: sequences.toLocal(msg.channelId, se.sequence) })),
+                };
+            default:
+                return msg;
         }
     }
 
@@ -1293,11 +1454,17 @@ export class VestaConnection {
         const map = (channelId: string): string => remapChannel(channelId, local, remote);
         switch (msg.type) {
             case "HELLO": {
-                const lastSequences: Record<string, number> = {};
-                for (const [channelId, sequence] of Object.entries(msg.lastSequences)) {
-                    lastSequences[map(channelId)] = sequence;
+                const mapped: ClientMessage = {
+                    ...msg,
+                    channels: msg.channels.map(map),
+                    lastSequences: mapKeys(msg.lastSequences, map),
+                };
+                if (msg.positions) {
+                    mapped.positions = Object.fromEntries(
+                        Object.entries(msg.positions).map(([epoch, seen]) => [epoch, mapKeys(seen, map)]),
+                    );
                 }
-                return { ...msg, channels: msg.channels.map(map), lastSequences };
+                return mapped;
             }
             case "PUBLISH": {
                 const channelId: string = map(msg.channelId);
@@ -1327,7 +1494,12 @@ export class VestaConnection {
         const map = (channelId: string): string => remapChannel(channelId, remote, local);
         switch (msg.type) {
             case "WELCOME":
-                return { ...msg, channels: msg.channels.map(map) };
+                return {
+                    ...msg,
+                    channels: msg.channels.map(map),
+                    latestSequences: msg.latestSequences ? mapKeys(msg.latestSequences, map) : msg.latestSequences,
+                    privateChannels: msg.privateChannels?.map(map),
+                };
             case "EVENT":
                 return {
                     ...msg,
@@ -1369,11 +1541,8 @@ export class VestaConnection {
         const evt = this.pendingPublishes.get(ack.eventId);
         if (evt) {
             this.pendingPublishes.delete(ack.eventId);
-            await this.localStore.storeEvent({
-                event: evt,
-                sequence: ack.sequence,
-                receivedAt: new Date().toISOString(),
-            });
+            const sequenced: SequencedEvent = { event: evt, sequence: ack.sequence, receivedAt: new Date().toISOString() };
+            await (this.localStore.storeOwnEvent?.(sequenced) ?? this.localStore.storeEvent(sequenced));
         }
         await this.localStore.markOutboxConfirmed(ack.eventId);
     }
@@ -1389,6 +1558,15 @@ export class VestaConnection {
                 isTransient: classification.isTransient,
             });
         }
+        if (msg.code === VestaErrorCodes.ChannelNotPrivate && msg.eventId && this.localStore) {
+            // Not lost: wait in the outbox until the channel is private here.
+            const held = this.pendingPublishes.get(msg.eventId);
+            this.pendingPublishes.delete(msg.eventId);
+            if (held && !held.volatile) {
+                void this.localStore.enqueueOutbox(held);
+                this.heldChannels.add(held.channelId);
+            }
+        }
         if (classification.isEventFatal && msg.eventId && this.localStore) {
             this.pendingPublishes.delete(msg.eventId);
             void this.localStore.markOutboxRejected(msg.eventId, msg.code);
@@ -1399,14 +1577,32 @@ export class VestaConnection {
         if (!this.localStore) return;
         const pending = await this.localStore.getPendingOutbox();
         for (const entry of pending) {
+            const { channelId } = entry.event;
+            const checked = this.supportsFeature(RelayFeatures.PrivatePublish) && this.sequences.mayBePrivateHere(channelId);
+            if (this.sequences.isPrivate(channelId) && !checked) {
+                // One notice per channel and connection, so the app learns that the channel must be re-created.
+                if (!this.heldChannels.has(channelId)) {
+                    this.heldChannels.add(channelId);
+                    this.emit("error", {
+                        type: "ERROR",
+                        code: VestaErrorCodes.ChannelNotPrivate,
+                        message: notPrivateReason(channelId),
+                        channelId,
+                    });
+                }
+                continue;
+            }
+
             this.pendingPublishes.set(entry.event.id, entry.event);
             try {
-                this.sendRaw({
-                    type: "PUBLISH",
-                    channelId: entry.event.channelId,
-                    event: entry.event,
-                });
-                await this.localStore.markOutboxSent(entry.event.id);
+                this.sendRaw(this.toPublish(entry.event));
+                if (entry.event.volatile) {
+                    // Relayed, never stored, never ACKed: there is nothing to wait for.
+                    this.pendingPublishes.delete(entry.event.id);
+                    await this.localStore.markOutboxConfirmed(entry.event.id);
+                } else {
+                    await this.localStore.markOutboxSent(entry.event.id);
+                }
             } catch {
                 // Socket dropped mid-flush. The remaining entries stay in the
                 // outbox and will be picked up on the next WELCOME.
@@ -1416,11 +1612,106 @@ export class VestaConnection {
         }
     }
 
+    /**
+     * Re-publish this device's own events that came from other relays (`VestaAppConfig.historyCopy`). Progress is
+     * saved per event, and appends are idempotent on event id, so an interrupted copy continues on the next connect.
+     */
+    private async copyHistory(): Promise<void> {
+        const config: VestaAppConfig | undefined = this.relayDirectory?.config;
+        const store = this.localStore;
+        if (config?.historyCopy !== "ownEvents" || !store?.getOwnEvents) return;
+        if (!this._isConnected || !this.supportsFeature(RelayFeatures.HistoryCopy)) return;
+
+        const abort = new AbortController();
+        this.copyAbort = abort;
+        const epoch: string = this.sequences.currentEpoch;
+        try {
+            for (const channelId of [...this._channels]) {
+                await this.copyChannel(channelId, epoch, store.getOwnEvents.bind(store), abort.signal, config);
+            }
+        } catch {
+            // Connection or store went away: the next connect resumes from the saved position.
+        }
+    }
+
+    private async copyChannel(
+        channelId: string,
+        epoch: string,
+        getOwnEvents: NonNullable<ClientEventStore["getOwnEvents"]>,
+        signal: AbortSignal,
+        config: VestaAppConfig,
+    ): Promise<void> {
+        let refused = 0;
+        for (const { after, through } of this.sequences.copyRanges(channelId, epoch)) {
+            let cursor = after;
+            for (;;) {
+                const page = await getOwnEvents(channelId, cursor, through);
+                if (page.length === 0) break;
+                for (const { event, sequence } of page) {
+                    cursor = sequence;
+                    if (event.clientId === this.clientId && config.historyCopyFilter?.(event) !== false) {
+                        const refusal = await this.copyEvent(event, signal);
+
+                        // QUOTA_EXCEEDED can mean this one event is too big, or that nothing fits any more.
+                        // Anything else is about the channel or the app, so trying further events is pointless.
+                        if (refusal && (refusal.code !== "QUOTA_EXCEEDED" || ++refused >= MAX_REFUSED_COPIES)) return;
+                        if (refusal) continue;
+                        refused = 0;
+                    }
+                    if (refused > 0) continue;
+                    this.sequences.markCopied(channelId, epoch, sequence);
+                    this.saveTimelines();
+                }
+            }
+            if (refused > 0) return;
+            this.sequences.markCopied(channelId, epoch, through);
+            this.saveTimelines();
+        }
+    }
+
+    /** Resolves with null once the relay has the event, or with the error if it will never take it. */
+    private async copyEvent(event: VestaEvent, signal: AbortSignal): Promise<ErrorMessage | null> {
+        // Sent without `replace`: it would remove a newer event of this type published here already.
+        const { replace: _replace, metadata: _metadata, volatile: _volatile, ...plain } = event;
+        let retryMs: number = historyCopyTiming.retryMs;
+        for (;;) {
+            const error = await abortable<ErrorMessage | null>(signal, historyCopyTiming.replyTimeoutMs, (resolve) => {
+                this.copyInFlight = { event, reply: resolve };
+                this.sendRaw(this.toPublish(plain));
+            }).finally(() => {
+                if (this.copyInFlight?.event === event) this.copyInFlight = null;
+            });
+            if (error && (error.code === VestaErrorCodes.ChannelNotPrivate || !classifyErrorCode(error.code).isTransient)) {
+                return error;
+            }
+
+
+            await pause(signal, error ? retryMs : historyCopyTiming.intervalMs);
+            if (!error) return null;
+            retryMs = Math.min(retryMs * 2, historyCopyTiming.maxRetryMs);
+        }
+    }
+
+    /** Replies to copied events are the SDK's own business: the app never published them now. */
+    private handleCopyReply(msg: ServerMessage): boolean {
+        const copy = this.copyInFlight;
+        if (!copy || (msg.type !== "ACK" && msg.type !== "ERROR") || msg.eventId !== copy.event.id) return false;
+        if (msg.type === "ERROR") {
+            copy.reply(msg);
+            return true;
+        }
+        // Already stored under its original sequence; this records the position on the new relay.
+        this.advanceSequence(msg.channelId, msg.sequence);
+        void this.localStore?.storeEvent({ event: copy.event, sequence: msg.sequence, receivedAt: new Date().toISOString() });
+        copy.reply(null);
+        return true;
+    }
+
     private sendRaw(msg: ClientMessage): void {
         if (!this.socket || this.socket.readyState !== 1 /* OPEN */) {
             throw new Error("Not connected");
         }
-        this.socket.send(JSON.stringify(this.mapOutbound(msg)));
+        this.socket.send(JSON.stringify(this.mapOutbound(this.toRelaySequences(msg))));
     }
 
     private emit<K extends EventKey>(
@@ -1440,6 +1731,7 @@ export class VestaConnection {
 
     private restart(): void {
         this.cancelReconnect();
+        this.copyAbort?.abort();
         if (this.socket) {
             this.retiredSockets.add(this.socket);
             this.socket.close(1000, "Reconnecting");

@@ -55,6 +55,14 @@ public sealed class ProtocolOptions
     public bool RequireHelloProof { get; set; }
 
     /// <summary>
+    /// When true (default), the relay advertises <see cref="RelayFeatures.HistoryCopy"/>: clients of apps that
+    /// opted in re-publish their own older events here after moving from another relay. Turn it off to keep
+    /// moved apps from filling storage and message quotas with history. It is a request to well-behaved
+    /// clients, not a barrier: a copied event is an ordinary signed PUBLISH by its author.
+    /// </summary>
+    public bool AllowHistoryCopy { get; set; } = true;
+
+    /// <summary>
     /// Relay-wide baseline limits that apply when an app sets no quota of its own; app quotas
     /// always take precedence. See <see cref="ProtocolLimitDefaults"/>.
     /// </summary>
@@ -77,12 +85,15 @@ public sealed class ProtocolHandler(
     IAppUsageAccountant? usageAccountant = null,
     IOptions<ProtocolOptions>? protocolOptions = null,
     IAdminStore? adminStore = null,
-    RelayBaselineLimiter? baselineLimiter = null)
+    RelayBaselineLimiter? baselineLimiter = null,
+    RelayEpoch? relayEpoch = null)
 {
     private static readonly string _serverId = Environment.MachineName + "-" + Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>Optional capabilities this relay advertises in WELCOME (see <see cref="RelayFeatures"/>).</summary>
-    private static readonly IReadOnlyList<string> SupportedFeatures = [RelayFeatures.EncryptedChannels];
+    private IReadOnlyList<string> SupportedFeatures => _options.AllowHistoryCopy
+        ? [RelayFeatures.EncryptedChannels, RelayFeatures.PrivatePublish, RelayFeatures.HistoryCopy]
+        : [RelayFeatures.EncryptedChannels, RelayFeatures.PrivatePublish];
 
     // Real client ids are base64url, so "*" can never collide with a per-client bucket.
     private const string AppThrottleBucketKey = "*throttle";
@@ -367,18 +378,39 @@ public sealed class ProtocolHandler(
             connection.Subscriptions.Add(channelId);
         }
 
+        Dictionary<string, long> latestSequences = [];
+        List<string> privateChannels = [];
+        foreach (string channelId in connection.Subscriptions.ToList())
+        {
+            latestSequences[channelId] = await eventStore.GetLatestSequenceAsync(channelId, cancellationToken);
+            if (await accessStore.GetVisibilityAsync(channelId, cancellationToken) == ChannelVisibility.Private)
+                privateChannels.Add(channelId);
+            connection.ReportedVisibility.Add(channelId);
+        }
+
         await connection.SendAsync(
-            new WelcomeMessage(_serverId, connection.Subscriptions.ToList(), SupportedFeatures),
+            new WelcomeMessage(
+                _serverId, connection.Subscriptions.ToList(), SupportedFeatures, relayEpoch?.Value, latestSequences, privateChannels),
             cancellationToken);
 
         // Catch-up: send missed events for channels with lastSequences
+        IReadOnlyDictionary<string, long>? epochPositions = relayEpoch is null
+            ? null
+            : hello.Positions?.GetValueOrDefault(relayEpoch.Value);
         foreach (KeyValuePair<string, long> entry in hello.LastSequences)
         {
-            if (!connection.Subscriptions.Contains(entry.Key))
+            if (!latestSequences.TryGetValue(entry.Key, out long latest))
                 continue;
 
-            // Client has seen up to entry.Value
-            await SendCatchUpAsync(connection, entry.Key, entry.Value + 1, cancellationToken);
+            long position = epochPositions is not null && epochPositions.TryGetValue(entry.Key, out long known)
+                ? known
+                : entry.Value;
+
+            // Ahead of everything this relay ever numbered: the position belongs to another numbering.
+            if (position > latest)
+                position = 0;
+
+            await SendCatchUpAsync(connection, entry.Key, position + 1, cancellationToken);
         }
 
         logger.LogInformation("Client {ClientId} said HELLO, subscribed to {ChannelCount} channels",
@@ -420,6 +452,21 @@ public sealed class ProtocolHandler(
 
         if (!await EnsureChannelNotDeletedAsync(connection, publish.ChannelId, cancellationToken))
             return;
+
+        // The client knows this channel as private, probably from another relay. Appending would create it
+        // here as public and show the event to everyone.
+        if (publish.Private is true &&
+            await accessStore.GetVisibilityAsync(publish.ChannelId, cancellationToken) != ChannelVisibility.Private)
+        {
+            await connection.SendAsync(
+                new ErrorMessage(
+                    "CHANNEL_NOT_PRIVATE",
+                    $"Channel '{publish.ChannelId}' is not private on this relay; an admin must create it here first.",
+                    publish.Event.Id,
+                    publish.ChannelId),
+                cancellationToken);
+            return;
+        }
 
         if (!await accessStore.CanPublishAsync(publish.ChannelId, connection.ClientId, cancellationToken))
         {
@@ -540,8 +587,14 @@ public sealed class ProtocolHandler(
                 usageAccountant.IncrementMessages(appId);
         }
 
+        // ACK back to the publisher. The first one for a channel that was not in HELLO also says whether it is
+        // private, so the client can protect it if the app ever moves to another relay.
+        bool? isPrivate = publish.Private;
+        if (connection.ReportedVisibility.Add(publish.ChannelId) && isPrivate is not true)
+            isPrivate = await accessStore.GetVisibilityAsync(publish.ChannelId, cancellationToken) == ChannelVisibility.Private;
+
         await connection.SendAsync(
-            new AckMessage(publish.ChannelId, sequenced.Event.Id, sequenced.Sequence),
+            new AckMessage(publish.ChannelId, sequenced.Event.Id, sequenced.Sequence, isPrivate),
             cancellationToken);
 
         EventMessage eventMessage = new(
@@ -852,9 +905,10 @@ public sealed class ProtocolHandler(
         }
 
         connection.Subscriptions.Add(create.ChannelId);
+        connection.ReportedVisibility.Add(create.ChannelId);
 
         await connection.SendAsync(
-            new AckMessage(create.ChannelId, Guid.Empty, 0),
+            new AckMessage(create.ChannelId, Guid.Empty, 0, visibility == ChannelVisibility.Private),
             cancellationToken);
 
         logger.LogInformation(

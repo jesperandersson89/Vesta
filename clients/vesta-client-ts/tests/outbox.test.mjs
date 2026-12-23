@@ -165,7 +165,8 @@ test("outbox flushes on WELCOME and clears on ACK", async () => {
     const socket = sockets[0];
     socket.open();
 
-    // HELLO is sent on open.
+    // HELLO is sent once the store has been read.
+    await new Promise((r) => setImmediate(r));
     assert.equal(socket.sent[0].type, "HELLO");
 
     // Inject WELCOME; the connection should flush both outbox entries.
