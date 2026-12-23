@@ -6,6 +6,28 @@ Vesta is a protocol and runtime for building networked applications without surr
 
 Read `PLANNING.md` at the repo root for full architecture decisions.
 
+## Release Status
+
+**RELEASED: NO** (set 2026-12-23)
+
+Vesta has no real users yet. Packages and relay images are published, but only for our own testing. Only
+the maintainer changes this flag; do not infer a release from version numbers, tags or published packages.
+
+While it says **NO**:
+
+- **Break things freely.** Wire format, public API, database schema and local store formats may change without
+  deprecation, fallbacks or upgrade paths. Prefer the simplest design over a compatible one, and remove
+  compatibility code when you touch it.
+- **Assume one version everywhere.** Relay and all four SDKs are upgraded together. Do not write code or tests for
+  older relays, older SDKs or existing client databases, and do not plan release order around them.
+- **Do not raise compatibility or migration as a concern** in plans, reviews or summaries.
+
+This does **not** relax: security and privacy, correctness, tests, parity between the SDKs, generated (never
+hand-written) EF migrations, or asking before deleting data or touching a deployed environment.
+
+When it changes to **YES**: compatibility rules apply from that version on. First review what became hard to change
+(wire format, signing input, encryption envelopes, local store schemas), then replace this section with the policy.
+
 ## Tech Stack
 
 - **Language**: C# (.NET 10), with TypeScript/JS, Python and Kotlin (Android) clients

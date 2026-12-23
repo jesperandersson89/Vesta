@@ -6,6 +6,9 @@ rationale (storage comparison, device-group phases, every TODO row, original mil
 archived at [docs/archive/PLANNING-2026-10-01.md](docs/archive/PLANNING-2026-10-01.md); user-facing
 how-to lives in [docs/](docs/README.md). Code is the source of truth when docs disagree.
 
+> **Not released: no real users yet**, so breaking changes are fine. The flag and what it means:
+> [Release Status](.github/copilot-instructions.md#release-status).
+
 ## Vision
 
 A protocol + runtime for networked apps where **the relay is like a git remote or torrent
