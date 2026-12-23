@@ -38,9 +38,14 @@ Catch-up (after `HELLO` or `SUBSCRIBE { fromSequence }`) arrives as one or more 
 
 ### Versions
 
-`HELLO.protocolVersion` and `WELCOME.protocolVersion` carry the version of this protocol, currently `1`. The two must be equal; a missing version counts as 0. A relay answers a `HELLO` with another version with `ERROR { code: "PROTOCOL_VERSION_MISMATCH" }` and closes the connection. A client that gets another version in `WELCOME` gives up on that relay and tries the next one, and reports the same code as the reason. Either way the text says which side to upgrade.
+`HELLO.protocolVersion` and `WELCOME.protocolVersion` carry the version of this protocol, currently `1`. A missing version counts as 0.
 
-The number is raised only for changes the other side cannot ignore. Everything else stays compatible within a version:
+Relays are backwards compatible: a relay serves every client that is not newer than itself. Upgrade the relay first, then the apps at any pace. The reverse is not promised:
+
+- A relay answers a `HELLO` with a higher version than its own with `ERROR { code: "PROTOCOL_VERSION_MISMATCH" }` and closes the connection.
+- A client that gets a lower version than its own in `WELCOME` gives up on that relay, tries the next one, and reports the same code as the reason.
+
+The number is raised only for changes an older relay cannot ignore, and a relay that raises it keeps speaking the older versions to clients that announce them. Most changes do not need it:
 
 - New optional fields are ignored by a side that does not know them.
 - A relay capability that clients must know about before they use it gets a name in [`WELCOME.features`](#relay-features).
@@ -83,6 +88,7 @@ To make a formerly private channel public on purpose, call `AllowPublicChannelAs
 
 What this does not cover:
 
+- Apps built with SDK 0.5.0 or older. Relays still serve them, but they do not send `private`, so their events create a public channel.
 - A channel this device never learned was private, because it only read it after subscribing mid-session.
 - Who owns the channel. `private` means "not public", not "ours": on an open relay, someone who knows the channel id could create it first and add your users. Register the app with owner-only channel creation, or use [encrypted channels](encryption.md), where the relay and strangers only ever see ciphertext.
 - A channel someone already created as public. It cannot be changed to private (`CHANNEL_EXISTS`); an operator must delete it first.
@@ -138,7 +144,7 @@ The setting is the app's, compiled in. The relay cannot tell a copied event from
 | `type`        | Record               | Purpose                                                                                                                                                                                                                                                        |
 | -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHALLENGE`    | `ChallengeMessage`   | Sent instead of `WELCOME` when a `HELLO` set `proofSupported` and carried a `publicKey`: `(nonce)`. The client must reply `PROVE` before the handshake completes. |
-| `WELCOME`      | `WelcomeMessage`     | Response to `HELLO`. Confirms connection and lists accessible channels. `features` lists optional relay capabilities (see [Relay features](#relay-features)). `protocolVersion` must match the client's (see [Versions](#versions)). `epoch` and `latestSequences` identify the relay's numbering (see [Positions and relay epochs](#positions-and-relay-epochs)); `privateChannels` lists which of the channels are private.                                                                                                                                                        |
+| `WELCOME`      | `WelcomeMessage`     | Response to `HELLO`. Confirms connection and lists accessible channels. `features` lists optional relay capabilities (see [Relay features](#relay-features)). `protocolVersion` must be at least the client's (see [Versions](#versions)). `epoch` and `latestSequences` identify the relay's numbering (see [Positions and relay epochs](#positions-and-relay-epochs)); `privateChannels` lists which of the channels are private.                                                                                                                                                        |
 | `EVENT`        | `EventMessage`       | A single real-time event pushed to subscribers: `(channelId, event, sequence, receivedAt)`.                                                                                                                                                                    |
 | `EVENTS_BATCH` | `EventsBatchMessage` | A batch of `SequencedEvent` (response to `FETCH` or initial catch-up after `HELLO`).                                                                                                                                                                           |
 | `ACK`          | `AckMessage`         | Acknowledges a `PUBLISH`: `(channelId, eventId, sequence)`. Also answers a successful `REGISTER_APP`, `CREATE_CHANNEL`, `GRANT_ACCESS` and `DELETE_CHANNEL` with the nil event id (`00000000-0000-0000-0000-000000000000`) and sequence `0`; all three SDKs surface it through their ack callback/event, so an app can tell a control request succeeded (failures arrive as `ERROR`). |

@@ -78,19 +78,16 @@ class SequencedEvent:
 # Server messages
 
 
-# The wire protocol version. A relay and a client only talk to each other when it is equal; it is raised only
-# for changes the other side cannot ignore.
+# The wire protocol version. A relay serves every client that is not newer than itself; it is raised only for
+# changes an older relay cannot ignore.
 PROTOCOL_VERSION = 1
 
 PROTOCOL_VERSION_MISMATCH = "PROTOCOL_VERSION_MISMATCH"
 
 
 def describe_version_mismatch(relay: int, client: int) -> str:
-    """Explain a mismatch and say which side has to be upgraded. Version 0 means none was sent."""
-    return (
-        f"The relay speaks protocol version {relay} and the client version {client}. "
-        f"Upgrade the {'relay' if relay < client else 'client'}."
-    )
+    """Explain why a client cannot use an older relay. Version 0 means none was sent."""
+    return f"The relay speaks protocol version {relay}, but the client needs {client}. Upgrade the relay."
 
 
 @dataclass
@@ -104,7 +101,7 @@ class ChallengeMessage:
 class WelcomeMessage:
     server_id: str
     channels: list[str]
-    # 0 when the relay sent none. No other field is worth reading when it is not PROTOCOL_VERSION.
+    # 0 when the relay sent none. No other field is worth reading when it is below PROTOCOL_VERSION.
     protocol_version: int
     # Optional relay capabilities (see ``RelayFeatures``).
     features: list[str]

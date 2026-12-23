@@ -242,7 +242,7 @@ public sealed partial class ProtocolHandler(
         connection.Subscriptions.Clear();
         connection.Software = hello.Client is not null && SoftwareName.IsMatch(hello.Client) ? hello.Client : null;
 
-        if (hello.ProtocolVersion != ProtocolVersion.Current)
+        if (hello.ProtocolVersion > ProtocolVersion.Current)
         {
             logger.LogInformation(
                 "Refused {Software}: it speaks protocol version {Version}", connection.Software ?? "a client", hello.ProtocolVersion);

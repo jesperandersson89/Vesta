@@ -595,7 +595,7 @@ class VestaConnection:
                 raise RuntimeError(f"{msg.code}: {msg.message}")
             if not isinstance(msg, WelcomeMessage):
                 raise RuntimeError(f"Expected WELCOME, got {type(msg).__name__}")
-            if msg.protocol_version != PROTOCOL_VERSION:
+            if msg.protocol_version < PROTOCOL_VERSION:
                 reason: str = describe_version_mismatch(msg.protocol_version, PROTOCOL_VERSION)
                 raise RuntimeError(f"{PROTOCOL_VERSION_MISMATCH}: {reason}")
             msg = self._map_inbound(msg)

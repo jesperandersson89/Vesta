@@ -8,8 +8,8 @@ namespace Vesta;
 /// <see cref="ProveMessage"/>; relays only challenge clients that set it.
 /// </summary>
 /// <param name="ProtocolVersion">
-/// <see cref="Vesta.ProtocolVersion.Current"/>. The relay refuses any other version, including 0, which is
-/// what a client that sends none ends up with.
+/// The client's <see cref="Vesta.ProtocolVersion.Current"/>, or 0 when it sent none. The relay refuses only a
+/// version newer than its own.
 /// </param>
 /// <param name="Positions">
 /// Last-seen sequence per channel, per relay epoch (see <see cref="WelcomeMessage.Epoch"/>). The client

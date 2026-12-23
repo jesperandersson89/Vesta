@@ -185,7 +185,7 @@ public data class ChallengeMessage(val nonce: String) : ServerMessage
 public data class WelcomeMessage(
     val serverId: String,
     val channels: List<String>,
-    /** 0 when the relay sent none. No other field is worth reading when it is not [ProtocolVersion.CURRENT]. */
+    /** 0 when the relay sent none. No other field is worth reading when it is below [ProtocolVersion.CURRENT]. */
     val protocolVersion: Int,
     /** Optional relay capabilities (see [RelayFeatures]). */
     val features: List<String>,

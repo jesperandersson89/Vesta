@@ -139,25 +139,30 @@ class VestaConnectionTests {
     }
 
     @Test
-    fun welcome_withAnotherProtocolVersion_failsTheAttemptWithTheReason() = runBlocking {
-        val cases: Map<String, String> = mapOf(
-            """{"type":"WELCOME","serverId":"old","channels":[]}""" to "Upgrade the relay.",
-            """{"type":"WELCOME","protocolVersion":99,"serverId":"new","channels":[]}""" to "Upgrade the client.",
-        )
-        for ((index: Int, case: Map.Entry<String, String>) in cases.entries.withIndex()) {
-            val connection: VestaConnection = connection()
-            val failed = async { connection.relayAttemptFailed.first() }
-            kotlinx.coroutines.delay(20)
-            connection.connect()
-            val socket: FakeSocket = factory.socket(index)
-            socket.open()
-            waitUntil { socket.sent.isNotEmpty() }
-            socket.receive(case.key)
-            val reason: String = withTimeout(5_000) { failed.await() }.reason
-            assertTrue(reason, reason.startsWith("PROTOCOL_VERSION_MISMATCH: ") && reason.endsWith(case.value))
-            assertFalse(connection.isConnected)
-            assertEquals(1000, socket.closedWith)
-        }
+    fun welcome_fromAnOlderRelay_failsTheAttemptWithTheReason() = runBlocking {
+        val connection: VestaConnection = connection()
+        val failed = async { connection.relayAttemptFailed.first() }
+        kotlinx.coroutines.delay(20)
+        connection.connect()
+        val socket: FakeSocket = factory.socket()
+        socket.open()
+        waitUntil { socket.sent.isNotEmpty() }
+        socket.receive("""{"type":"WELCOME","serverId":"old","channels":[]}""")
+        val reason: String = withTimeout(5_000) { failed.await() }.reason
+        assertTrue(reason, reason.startsWith("PROTOCOL_VERSION_MISMATCH: ") && reason.endsWith("Upgrade the relay."))
+        assertFalse(connection.isConnected)
+        assertEquals(1000, socket.closedWith)
+    }
+
+    @Test
+    fun welcome_fromANewerRelay_connects() = runBlocking {
+        val connection: VestaConnection = connection()
+        connection.connect()
+        val socket: FakeSocket = factory.socket()
+        socket.open()
+        waitUntil { socket.sent.isNotEmpty() }
+        socket.receive(welcome("app/chat").replace("\"protocolVersion\":1", "\"protocolVersion\":99"))
+        waitUntil(what = "connected") { connection.isConnected }
     }
 
     @Test

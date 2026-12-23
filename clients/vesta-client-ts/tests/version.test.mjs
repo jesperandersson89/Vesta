@@ -58,18 +58,18 @@ test("HELLO announces the protocol version and the client software", () => {
     assert.equal(socket.sent[0].client, `vesta-ts/${SDK_VERSION}`);
 });
 
-test("a relay with another protocol version is given up on, with the reason", () => {
-    const { protocolVersion: _, ...unversioned } = WELCOME;
-    for (const [welcome, advice] of [
-        [unversioned, "Upgrade the relay."],
-        [{ ...WELCOME, protocolVersion: 99 }, "Upgrade the client."],
-    ]) {
-        const { conn, socket, failures } = dial();
-        socket.inject({ ...welcome, serverId: "s", channels: [] });
-        assert.equal(conn.isConnected, false);
-        assert.equal(failures.length, 1);
-        assert.match(failures[0], new RegExp(`^PROTOCOL_VERSION_MISMATCH: .* ${advice}$`));
-    }
+test("an older relay is given up on, with the reason", () => {
+    const { conn, socket, failures } = dial();
+    socket.inject({ type: "WELCOME", serverId: "s", channels: [] });
+    assert.equal(conn.isConnected, false);
+    assert.equal(failures.length, 1);
+    assert.match(failures[0], /^PROTOCOL_VERSION_MISMATCH: .* Upgrade the relay\.$/);
+});
+
+test("a newer relay is accepted", () => {
+    const { conn, socket } = dial();
+    socket.inject({ ...WELCOME, protocolVersion: 99, serverId: "s", channels: [] });
+    assert.equal(conn.isConnected, true);
 });
 
 test("messages of an unknown type are skipped, before and after WELCOME", () => {

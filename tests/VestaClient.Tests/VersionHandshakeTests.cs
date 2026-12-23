@@ -17,12 +17,22 @@ public class VersionHandshakeTests
 
     private const string Unknown = """{"type":"FROM_THE_FUTURE","x":1}""";
 
-    [Theory]
-    [InlineData("""{"type":"WELCOME","serverId":"s","channels":[]}""", "Upgrade the relay.")]
-    [InlineData("""{"type":"WELCOME","serverId":"s","channels":[],"protocolVersion":99}""", "Upgrade the client.")]
-    public async Task Connect_ToARelayWithAnotherProtocolVersion_FailsWithTheReason(string welcome, string advice)
+    [Fact]
+    public async Task Connect_ToANewerRelay_Works()
     {
-        await using ScriptedRelay relay = await ScriptedRelay.StartAsync(welcome);
+        await using ScriptedRelay relay = await ScriptedRelay.StartAsync(
+            Welcome.Replace("\"protocolVersion\":1", "\"protocolVersion\":99"));
+        await using VestaConnection connection = CreateConnection(relay.Url);
+
+        await connection.ConnectAsync(relay.Url, ["app/x"]);
+
+        Assert.True(connection.IsConnected);
+    }
+
+    [Fact]
+    public async Task Connect_ToAnOlderRelay_FailsWithTheReason()
+    {
+        await using ScriptedRelay relay = await ScriptedRelay.StartAsync("""{"type":"WELCOME","serverId":"s","channels":[]}""");
         await using VestaConnection connection = CreateConnection(relay.Url);
 
         RelaysExhaustedException exception = await Assert.ThrowsAsync<RelaysExhaustedException>(
@@ -30,7 +40,7 @@ public class VersionHandshakeTests
 
         string reason = Assert.Single(exception.Info.Attempts).Reason;
         Assert.StartsWith("PROTOCOL_VERSION_MISMATCH: ", reason);
-        Assert.EndsWith(advice, reason);
+        Assert.EndsWith("Upgrade the relay.", reason);
     }
 
     [Fact]

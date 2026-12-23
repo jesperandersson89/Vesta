@@ -70,16 +70,15 @@ class VersionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(socket.sent[0]["protocolVersion"], PROTOCOL_VERSION)
         self.assertEqual(socket.sent[0]["client"], f"vesta-py/{vesta_client.__version__}")
 
-    async def test_a_relay_with_another_protocol_version_is_given_up_on_with_the_reason(self) -> None:
-        unversioned = {k: v for k, v in READY.items() if k != "protocolVersion"}
-        for welcome, advice in (
-            (unversioned, "Upgrade the relay."),
-            ({**READY, "protocolVersion": 99}, "Upgrade the client."),
-        ):
-            with self.subTest(advice=advice), self.assertRaises(RelaysExhaustedError) as caught:
-                await self.connect(ScriptedSocket(welcome))
-            reason = caught.exception.info.attempts[0].reason
-            self.assertRegex(reason, f"^PROTOCOL_VERSION_MISMATCH: .* {advice}$")
+    async def test_an_older_relay_is_given_up_on_with_the_reason(self) -> None:
+        with self.assertRaises(RelaysExhaustedError) as caught:
+            await self.connect(ScriptedSocket({"type": "WELCOME", "serverId": "s", "channels": []}))
+        reason = caught.exception.info.attempts[0].reason
+        self.assertRegex(reason, r"^PROTOCOL_VERSION_MISMATCH: .* Upgrade the relay\.$")
+
+    async def test_a_newer_relay_is_accepted(self) -> None:
+        connection, _ = await self.connect(ScriptedSocket({**READY, "protocolVersion": 99}))
+        self.assertTrue(connection._is_connected)
 
     async def test_messages_of_an_unknown_type_are_skipped_before_and_after_welcome(self) -> None:
         last = {"type": "ERROR", "code": "LAST", "message": "m"}

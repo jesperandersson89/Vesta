@@ -1217,8 +1217,9 @@ export class VestaConnection {
     // Internals
 
     private handleMessage(raw: ServerMessage): void {
-        if (raw.type === "WELCOME" && raw.protocolVersion !== PROTOCOL_VERSION) {
-            const reason = describeVersionMismatch(raw.protocolVersion ?? 0, PROTOCOL_VERSION);
+        const relayVersion = raw.type === "WELCOME" ? (raw.protocolVersion ?? 0) : PROTOCOL_VERSION;
+        if (relayVersion < PROTOCOL_VERSION) {
+            const reason = describeVersionMismatch(relayVersion, PROTOCOL_VERSION);
             this.attemptHandshakeError = `${PROTOCOL_VERSION_MISMATCH}: ${reason}`;
             this.socket?.close(1000, "Protocol version mismatch");
             return;

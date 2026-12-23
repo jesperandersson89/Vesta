@@ -14,8 +14,8 @@ public sealed record ChallengeMessage(string Nonce) : ProtocolMessage;
 /// <see cref="Features"/> names optional relay capabilities (see <see cref="RelayFeatures"/>).
 /// </summary>
 /// <param name="ProtocolVersion">
-/// <see cref="Vesta.ProtocolVersion.Current"/>. A client gives up on a relay with any other version, including
-/// 0, which is what a relay that sends none ends up with. No other field is worth reading in that case.
+/// The relay's <see cref="Vesta.ProtocolVersion.Current"/>, or 0 when it sent none. A client gives up on a relay
+/// with a lower version than its own; no other field is worth reading in that case.
 /// </param>
 /// <param name="Epoch">
 /// Identifies the sequence numbering of this relay's database. Sequences from different epochs are not

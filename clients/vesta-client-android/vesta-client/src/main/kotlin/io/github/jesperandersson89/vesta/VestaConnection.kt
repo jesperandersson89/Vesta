@@ -718,7 +718,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             }
             is Frame.Message -> {
                 val decoded: ServerMessage = Protocol.decode(frame.text) ?: return
-                if (decoded is WelcomeMessage && decoded.protocolVersion != ProtocolVersion.CURRENT) {
+                if (decoded is WelcomeMessage && decoded.protocolVersion < ProtocolVersion.CURRENT) {
                     val reason: String = ProtocolVersion.describeMismatch(decoded.protocolVersion, ProtocolVersion.CURRENT)
                     attempt.socket?.close(1000, "Protocol version mismatch")
                     handleClosed(attempt, "${ProtocolVersion.MISMATCH_CODE}: $reason")

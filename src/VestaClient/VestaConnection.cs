@@ -776,11 +776,11 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         while (true)
         {
             ProtocolMessage? raw = await ReceiveOneAsync(cancellationToken);
-            if (raw is WelcomeMessage { ProtocolVersion: not ProtocolVersion.Current } foreign)
+            if (raw is WelcomeMessage { ProtocolVersion: < ProtocolVersion.Current } older)
             {
                 throw new InvalidOperationException(
                     $"{ProtocolVersion.MismatchCode}: " +
-                    ProtocolVersion.DescribeMismatch(relay: foreign.ProtocolVersion, client: ProtocolVersion.Current));
+                    ProtocolVersion.DescribeMismatch(relay: older.ProtocolVersion, client: ProtocolVersion.Current));
             }
             ProtocolMessage? response = raw is null ? null : MapInbound(raw);
 
