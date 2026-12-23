@@ -10,6 +10,7 @@ import json
 import os
 import tempfile
 import unittest
+from collections.abc import Callable
 from typing import Any
 from unittest import mock
 
@@ -40,6 +41,13 @@ class FakeRelay:
     def __init__(self, epoch: str) -> None:
         self.epoch = epoch
         self.log: list[dict[str, Any]] = []
+        self.features: list[str] = ["history-copy"]
+        self.private_channels: list[str] = []
+        self.refuse: Callable[[dict[str, Any]], str | None] = lambda _event: None
+
+    @property
+    def ids(self) -> list[str]:
+        return [e["event"]["id"] for e in self.log]
 
     def append(self, event: dict[str, Any]) -> int:
         self.log.append({"event": event, "sequence": len(self.log) + 1, "receivedAt": "2026-01-01T00:00:00Z"})
@@ -64,6 +72,8 @@ class FakeSocket:
                 serverId="fake",
                 channels=msg["channels"],
                 epoch=self._relay.epoch,
+                features=self._relay.features,
+                privateChannels=self._relay.private_channels,
                 latestSequences={CHANNEL: len(log)},
             )
             known = msg.get("positions", {}).get(self._relay.epoch, {})
@@ -72,6 +82,12 @@ class FakeSocket:
             if missed:
                 self._reply(type="EVENTS_BATCH", channelId=CHANNEL, events=missed)
         elif msg["type"] == "PUBLISH":
+            code = self._relay.refuse(msg["event"])
+            if code:
+                self._reply(
+                    type="ERROR", code=code, message=code, eventId=msg["event"]["id"], channelId=CHANNEL
+                )
+                return
             sequence = self._relay.append(msg["event"])
             self._reply(type="ACK", channelId=CHANNEL, eventId=msg["event"]["id"], sequence=sequence)
 

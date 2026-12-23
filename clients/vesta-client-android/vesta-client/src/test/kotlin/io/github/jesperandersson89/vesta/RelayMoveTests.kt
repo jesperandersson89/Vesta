@@ -1,91 +1,24 @@
 package io.github.jesperandersson89.vesta
 
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-private const val CHANNEL: String = "move/log"
-
-private fun event(name: String): VestaEvent = VestaEvent(name, CHANNEL, "2026-01-01T00:00:00Z", "app", "test.evt", JsonPrimitive(name))
-
 /** Clients moving between relays that each number their channels from 1. Mirrors `RelayMoveTests.cs`. */
 class RelayMoveTests {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
-    private val one = NumberingRelay("e1")
-    private val two = NumberingRelay("e2")
+    private val one = NumberingRelay("e1", executor)
+    private val two = NumberingRelay("e2", executor)
     private val connections: MutableList<VestaConnection> = ArrayList()
 
     @After
     fun tearDown() {
         connections.forEach { it.dispose() }
         executor.shutdownNow()
-    }
-
-    /** Numbers and catches up like the real relay (`ProtocolHandler.CompleteHelloAsync`). */
-    private inner class NumberingRelay(private val epoch: String) {
-        private val log: MutableList<SequencedEvent> = CopyOnWriteArrayList()
-
-        fun append(event: VestaEvent): Long {
-            log += SequencedEvent(event, log.size + 1L, "2026-01-01T00:00:00Z")
-            return log.size.toLong()
-        }
-
-        fun appendMany(prefix: String, count: Int) = (1..count).forEach { append(event("$prefix$it")) }
-
-        fun open(listener: VestaSocketListener): VestaSocket {
-            executor.execute {
-                Thread.sleep(20)
-                listener.onOpen()
-            }
-            return object : VestaSocket {
-                override fun send(text: String): Boolean {
-                    executor.execute { handle(Json.parseToJsonElement(text).jsonObject, listener) }
-                    return true
-                }
-
-                override fun close(code: Int, reason: String) = Unit
-            }
-        }
-
-        private fun handle(message: JsonObject, listener: VestaSocketListener) {
-            fun reply(type: String, vararg fields: Pair<String, JsonElement>) =
-                listener.onMessage(JsonObject(mapOf("type" to JsonPrimitive(type)) + fields).toString())
-
-            when (message.getValue("type").jsonPrimitive.content) {
-                "HELLO" -> {
-                    reply(
-                        "WELCOME",
-                        "serverId" to JsonPrimitive("fake"),
-                        "channels" to message.getValue("channels"),
-                        "epoch" to JsonPrimitive(epoch),
-                        "latestSequences" to JsonObject(mapOf(CHANNEL to JsonPrimitive(log.size))),
-                    )
-                    val known: JsonObject? = message["positions"]?.jsonObject?.get(epoch)?.jsonObject
-                    val seen: Long = (known ?: message.getValue("lastSequences").jsonObject).getValue(CHANNEL).jsonPrimitive.long
-                    val missed: List<SequencedEvent> = log.drop(if (seen > log.size) 0 else seen.toInt())
-                    if (missed.isNotEmpty()) {
-                        reply("EVENTS_BATCH", "channelId" to JsonPrimitive(CHANNEL), "events" to JsonArray(missed.map { Protocol.sequencedToJson(it) }))
-                    }
-                }
-                "PUBLISH" -> {
-                    val published: VestaEvent = Protocol.eventFromJson(message.getValue("event").jsonObject)
-                    reply("ACK", "channelId" to JsonPrimitive(CHANNEL), "eventId" to JsonPrimitive(published.id), "sequence" to JsonPrimitive(append(published)))
-                }
-            }
-        }
     }
 
     private fun connect(first: String, second: String, store: ClientEventStore, lastSequence: Long = 0): VestaConnection {

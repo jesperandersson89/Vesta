@@ -41,6 +41,8 @@ class SqliteClientEventStoreTests : ClientEventStoreContract() {
             store.storeEvent(SequencedEvent(event("c"), 5, "t"))
             assertEquals(listOf("a", "b", "a", "c"), store.getEvents("a/b", 0).map { it.event.id })
             assertEquals(emptyMap<String, List<TimelineSegment>>(), store.getTimelines())
+            assertEquals(5L, store.getLatestSequence("a/b"))
+            assertEquals(emptyList<SequencedEvent>(), store.getOwnEvents("a/b", 0, 100))
         }
     }
 

@@ -48,6 +48,36 @@ Both sides ignore the fields when the other does not send them. Against a relay 
 
 Delivery stays **at least once**. A relay that lost its data can later hand out an event the client already has; the store keeps one copy per event id, but callbacks fire again. `AppendOnlyLog`, `LwwMap` and `LwwRegister` tolerate that; a custom reducer that counts or adds must skip ids it has seen.
 
+### Copying history to a new relay
+
+By default a move leaves history behind: every device keeps its own copy, but someone who first joins on the new relay sees only what is published there. An app can opt in to bringing it along:
+
+```csharp
+VestaAppConfig config = new("myapp", ownerKey, relays)
+{
+    HistoryCopy = HistoryCopy.OwnEvents,                              // default: Off
+    HistoryCopyFilter = evt => evt.ChannelId != "myapp/scratch",      // optional
+};
+```
+
+TypeScript: `historyCopy: "ownEvents"`, `historyCopyFilter`. Python: `history_copy="own_events"`, `history_copy_filter`. Kotlin: `historyCopy = HistoryCopy.OWN_EVENTS`, `historyCopyFilter`. It needs a local store.
+
+After connecting, the client re-publishes the events **this device published itself** that the relay does not have yet, one at a time (about five per second, so live events keep most of the rate limit). Progress is saved, so an interrupted copy continues on the next connect. Covered are the channels passed at connect; ids and signatures stay the same, and the app sees no ACKs or errors for copied events.
+
+These always stay behind:
+
+- **Events with a TTL**, and events the client has since replaced (`replace: true`). `volatile` events were never stored.
+- **Private history, unless the channel is private on the new relay too.** A channel nobody created explicitly is public, so an admin must first `CREATE_CHANNEL` it there. History from a relay that did not say whether the channel was private (`WELCOME.privateChannels`) counts as private.
+- **Events stored before the SDK had this feature**, because their TTL is unknown, and events the device only received, including ones from another device or a previous install.
+
+**Before turning it on**, consider:
+
+- It restores data the old relay may have deleted under its retention rules. The client does not know about those deletions; use the filter if retention is a promise to your users.
+- Old events arrive late, interleaved with new ones, and with the new relay's `receivedAt`. Projections that order by `timestamp` (`LwwMap`, `LwwRegister`) are fine; ones that rely on arrival order, turns or `receivedAt` deadlines are not. An app that notifies on new events should check `timestamp`.
+- Only people who come back bring their events. The result is not a full backup.
+
+The setting is the app's, compiled in. The relay cannot tell a copied event from any other publish by its author, so it has no per-app switch; an operator can ask clients not to copy with [`Protocol:AllowHistoryCopy = false`](server-configuration.md#protocol-options), which removes `history-copy` from `WELCOME.features`.
+
 ## Client → Server messages
 
 | `type`          | Record                 | Purpose                                                                                                                                                                                                                                                                                                                                      |
@@ -69,7 +99,7 @@ Delivery stays **at least once**. A relay that lost its data can later hand out 
 | `type`        | Record               | Purpose                                                                                                                                                                                                                                                        |
 | -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHALLENGE`    | `ChallengeMessage`   | Sent instead of `WELCOME` when a `HELLO` set `proofSupported` and carried a `publicKey`: `(nonce)`. The client must reply `PROVE` before the handshake completes. |
-| `WELCOME`      | `WelcomeMessage`     | Response to `HELLO`. Confirms connection and lists accessible channels. `features` lists optional relay capabilities (see [Relay features](#relay-features)); absent on older relays. `epoch` and `latestSequences` identify the relay's numbering (see [Positions and relay epochs](#positions-and-relay-epochs)).                                                                                                                                                        |
+| `WELCOME`      | `WelcomeMessage`     | Response to `HELLO`. Confirms connection and lists accessible channels. `features` lists optional relay capabilities (see [Relay features](#relay-features)); absent on older relays. `epoch` and `latestSequences` identify the relay's numbering (see [Positions and relay epochs](#positions-and-relay-epochs)); `privateChannels` lists which of the channels are private.                                                                                                                                                        |
 | `EVENT`        | `EventMessage`       | A single real-time event pushed to subscribers: `(channelId, event, sequence, receivedAt)`.                                                                                                                                                                    |
 | `EVENTS_BATCH` | `EventsBatchMessage` | A batch of `SequencedEvent` (response to `FETCH` or initial catch-up after `HELLO`).                                                                                                                                                                           |
 | `ACK`          | `AckMessage`         | Acknowledges a `PUBLISH`: `(channelId, eventId, sequence)`. Also answers a successful `REGISTER_APP`, `CREATE_CHANNEL`, `GRANT_ACCESS` and `DELETE_CHANNEL` with the nil event id (`00000000-0000-0000-0000-000000000000`) and sequence `0`; all three SDKs surface it through their ack callback/event, so an app can tell a control request succeeded (failures arrive as `ERROR`). |
@@ -93,6 +123,7 @@ The TypeScript and Python `ErrorMessage` types carry the same optional `eventId`
 | Feature              | Meaning                                                                                                                                                                                                       |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `encrypted-channels` | `CREATE_CHANNEL.encrypted` is understood and enforced, `REVOKE_ACCESS` exists. The SDKs refuse to create an encrypted channel on a relay without it (`NotSupportedException` / `Error` / `NotSupportedError`), because an older relay would ignore the flag and store plaintext. |
+| `history-copy`       | The operator accepts clients [bringing their own history along](#copying-history-to-a-new-relay), and `WELCOME.privateChannels` is filled in. |
 
 Clients read it as `connection.Features` / `connection.features` and `SupportsFeature(name)` / `supportsFeature(name)` / `supports_feature(name)`.
 

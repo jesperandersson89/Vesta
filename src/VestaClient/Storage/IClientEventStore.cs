@@ -24,6 +24,27 @@ public interface IClientEventStore
     Task StoreEventsAsync(IEnumerable<SequencedEvent> events, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Store an event this device published, once the relay confirmed it. Only the publisher still sees the
+    /// transport hints, so this is where the store learns what <see cref="GetOwnEventsAsync"/> may return:
+    /// <c>Replace</c> withdraws the client's older events of that type, and an event with a TTL never qualifies.
+    /// Stores that keep the defaults of these two methods work, but have no history to copy.
+    /// </summary>
+    Task StoreOwnEventAsync(SequencedEvent sequencedEvent, CancellationToken cancellationToken = default)
+        => StoreEventAsync(sequencedEvent, cancellationToken);
+
+    /// <summary>
+    /// The events stored with <see cref="StoreOwnEventAsync"/> that a relay would still hold, with sequences
+    /// above <paramref name="afterSequence"/> up to and including <paramref name="throughSequence"/>, ascending.
+    /// </summary>
+    Task<IReadOnlyList<SequencedEvent>> GetOwnEventsAsync(
+        string channelId,
+        long afterSequence,
+        long throughSequence,
+        int limit = 100,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<SequencedEvent>>([]);
+
+    /// <summary>
     /// Read events from the local cache for a channel starting at a given sequence (inclusive).
     /// </summary>
     Task<IReadOnlyList<SequencedEvent>> GetEventsAsync(
@@ -33,7 +54,8 @@ public interface IClientEventStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Get the latest sequence stored locally for a channel.
+    /// Get the latest sequence received for a channel, including events that were already stored under an
+    /// earlier sequence (otherwise a relay would deliver those again on every connect).
     /// Returns 0 if no events are cached for the channel.
     /// </summary>
     Task<long> GetLatestSequenceAsync(string channelId, CancellationToken cancellationToken = default);

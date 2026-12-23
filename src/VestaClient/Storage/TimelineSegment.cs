@@ -12,4 +12,11 @@ namespace Vesta;
 /// </param>
 /// <param name="RelayStart">The relay sequence just before the first one in this segment.</param>
 /// <param name="LocalStart">The local sequence just before the first one in this segment.</param>
-public sealed record TimelineSegment(string Epoch, long RelayStart, long LocalStart);
+/// <param name="Private">Whether the channel was private on that relay; null when the relay did not say.</param>
+/// <param name="CopiedThrough">Older history up to this local sequence has been copied to this relay.</param>
+public sealed record TimelineSegment(
+    string Epoch,
+    long RelayStart,
+    long LocalStart,
+    bool? Private = null,
+    long CopiedThrough = 0);

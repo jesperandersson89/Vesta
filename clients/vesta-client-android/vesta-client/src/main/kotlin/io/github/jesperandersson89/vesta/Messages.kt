@@ -172,6 +172,8 @@ public data class WelcomeMessage(
     val epoch: String? = null,
     /** The last sequence assigned in each channel subscribed by the `HELLO`. */
     val latestSequences: Map<String, Long> = emptyMap(),
+    /** Which of [channels] are private here; `null` on relays that predate the field. */
+    val privateChannels: List<String>? = null,
 ) : ServerMessage
 
 public data class EventMessage(
@@ -227,6 +229,7 @@ public object Protocol {
             features = root.stringList("features"),
             epoch = root.str("epoch"),
             latestSequences = (root["latestSequences"] as? JsonObject)?.mapValues { it.value.jsonPrimitive.long }.orEmpty(),
+            privateChannels = (root["privateChannels"] as? JsonArray)?.map { it.jsonPrimitive.content },
         )
         "EVENT" -> EventMessage(
             channelId = root.req("channelId"),

@@ -23,7 +23,9 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     private readonly VestaAppConfig _appConfig;
     private readonly Dictionary<Guid, VestaEvent> _pendingPublishes = new();
     private readonly SequenceTranslator _sequences = new();
+    private readonly SemaphoreSlim _timelineLock = new(1, 1);
     private bool _timelinesLoaded;
+    private CopyInFlight? _copyInFlight;
     private CancellationTokenSource? _receiveCts;
     private Task? _receiveLoop;
     private IReadOnlyList<Uri> _relayCandidates = [];
@@ -781,7 +783,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
                 _namespaceConfirmed = !registerFirst
                     && _channels!.Count > 0
                     && welcome.Channels.Any(c => _channels.Contains(c));
-                _sequences.Enter(relay, welcome.Epoch, _channels!, welcome.LatestSequences);
+                _sequences.Enter(relay, welcome.Epoch, _channels!, welcome.LatestSequences, welcome.PrivateChannels);
                 await PersistTimelinesAsync(cancellationToken);
                 break;
             }
@@ -825,15 +827,145 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         if (_localStore is not null)
         {
             await FlushOutboxAsync(cancellationToken);
+
+            if (_appConfig.HistoryCopy == HistoryCopy.OwnEvents && SupportsFeature(RelayFeatures.HistoryCopy))
+            {
+                CancellationToken disconnected = _receiveCts.Token;
+                HistoryCopyRun run = new(_localStore, _sequences.Epoch, _receiveLoop, disconnected);
+                _ = Task.Run(() => CopyHistoryAsync(run, _channels!), CancellationToken.None);
+            }
+        }
+    }
+
+    /// <summary>Pause between copied events, so they leave most of the per-client rate limit to live ones.</summary>
+    internal static TimeSpan HistoryCopyInterval { get; set; } = TimeSpan.FromMilliseconds(200);
+
+    private static readonly TimeSpan CopyReplyTimeout = TimeSpan.FromSeconds(30);
+    private const int MaxRefusedCopies = 3;
+
+    private sealed record HistoryCopyRun(IClientEventStore Store, string Epoch, Task Connection, CancellationToken Disconnected);
+
+    private sealed record CopyInFlight(VestaEvent Event, TaskCompletionSource<ErrorMessage?> Reply);
+
+    /// <summary>
+    /// Re-publish this device's own events that came from other relays. Progress is saved per event, and
+    /// appends are idempotent on event id, so an interrupted copy just continues on the next connect.
+    /// </summary>
+    private async Task CopyHistoryAsync(HistoryCopyRun run, IReadOnlyList<string> channels)
+    {
+        try
+        {
+            foreach (string channelId in channels)
+            {
+                await CopyChannelAsync(run, channelId);
+            }
+        }
+        catch (Exception)
+        {
+            // Connection or store went away: the next connect resumes from the saved position.
+        }
+    }
+
+    private async Task CopyChannelAsync(HistoryCopyRun run, string channelId)
+    {
+        int refused = 0;
+        foreach ((long after, long through) in _sequences.CopyRanges(channelId, run.Epoch))
+        {
+            long cursor = after;
+            while (await run.Store.GetOwnEventsAsync(channelId, cursor, through, cancellationToken: run.Disconnected) is { Count: > 0 } page)
+            {
+                foreach (SequencedEvent own in page)
+                {
+                    cursor = own.Sequence;
+                    if (own.Event.ClientId == _clientId && _appConfig.HistoryCopyFilter?.Invoke(own.Event) != false)
+                    {
+                        ErrorMessage? refusal = await CopyEventAsync(own.Event, run);
+
+                        // QUOTA_EXCEEDED can mean this one event is too big, or that nothing fits any more.
+                        // Anything else is about the channel or the app, so trying further events is pointless.
+                        if (refusal is not null && (refusal.Code != VestaErrorCodes.QuotaExceeded || ++refused >= MaxRefusedCopies))
+                            return;
+                        if (refusal is not null) continue;
+                        refused = 0;
+                    }
+
+                    if (refused > 0) continue;
+                    _sequences.MarkCopied(channelId, run.Epoch, own.Sequence);
+                    await PersistTimelinesAsync(run.Disconnected);
+                }
+            }
+
+            if (refused > 0) return;
+            _sequences.MarkCopied(channelId, run.Epoch, through);
+            await PersistTimelinesAsync(run.Disconnected);
+        }
+    }
+
+    /// <summary>Returns null once the relay has the event, or the error if it will never take it.</summary>
+    private async Task<ErrorMessage?> CopyEventAsync(VestaEvent evt, HistoryCopyRun run)
+    {
+        TimeSpan retryDelay = TimeSpan.FromSeconds(5);
+        while (true)
+        {
+            TaskCompletionSource<ErrorMessage?> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            CopyInFlight copy = new(evt, reply);
+            _copyInFlight = copy;
+            ErrorMessage? error;
+            try
+            {
+                // Sent without Replace: it would remove a newer event of this type published here already.
+                await SendAsync(new PublishMessage(evt.ChannelId, evt), run.Disconnected);
+                await Task.WhenAny(reply.Task, run.Connection).WaitAsync(CopyReplyTimeout, run.Disconnected);
+                if (!reply.Task.IsCompleted) throw new InvalidOperationException("Connection closed while copying history");
+                error = await reply.Task;
+            }
+            finally
+            {
+                Interlocked.CompareExchange(ref _copyInFlight, null, copy);
+            }
+
+            if (error is not null && !VestaErrorCodes.Classify(error.Code).IsTransient) return error;
+
+            await Task.Delay(error is null ? HistoryCopyInterval : retryDelay, run.Disconnected);
+            if (error is null) return null;
+            retryDelay = TimeSpan.FromSeconds(Math.Min(retryDelay.TotalSeconds * 2, 300));
+        }
+    }
+
+    /// <summary>Replies to copied events are the SDK's own business: the app never published them now.</summary>
+    private bool HandleCopyReply(ProtocolMessage message)
+    {
+        if (Volatile.Read(ref _copyInFlight) is not CopyInFlight copy) return false;
+
+        switch (message)
+        {
+            case AckMessage ack when ack.EventId == copy.Event.Id:
+                // Already stored under its original sequence; this records the position on the new relay.
+                _ = _localStore!.StoreEventAsync(new SequencedEvent(copy.Event, ack.Sequence, DateTimeOffset.UtcNow));
+                copy.Reply.TrySetResult(null);
+                return true;
+            case ErrorMessage error when error.EventId == copy.Event.Id:
+                copy.Reply.TrySetResult(error);
+                return true;
+            default:
+                return false;
         }
     }
 
     private async Task PersistTimelinesAsync(CancellationToken cancellationToken)
     {
-        foreach ((string channelId, IReadOnlyList<TimelineSegment> segments) in _sequences.TakeChanges())
+        await _timelineLock.WaitAsync(cancellationToken);
+        try
         {
-            if (_localStore is not null)
-                await _localStore.SaveTimelineAsync(channelId, segments, cancellationToken);
+            foreach ((string channelId, IReadOnlyList<TimelineSegment> segments) in _sequences.TakeChanges())
+            {
+                if (_localStore is not null)
+                    await _localStore.SaveTimelineAsync(channelId, segments, cancellationToken);
+            }
+        }
+        finally
+        {
+            _timelineLock.Release();
         }
     }
 
@@ -942,6 +1074,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             {
                 Channels = w.Channels.Select(ToLocal).ToList(),
                 LatestSequences = w.LatestSequences is null ? null : RemapKeys(w.LatestSequences, ToLocal),
+                PrivateChannels = w.PrivateChannels?.Select(ToLocal).ToList(),
             },
             EventMessage e => e with { ChannelId = ToLocal(e.ChannelId), Event = LocalizeEvent(e.Event) },
             EventsBatchMessage b => b with
@@ -1681,6 +1814,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
 
     private void DispatchMessage(ProtocolMessage message)
     {
+        if (HandleCopyReply(message)) return;
+
         switch (message)
         {
             case EventMessage evt:
@@ -1755,7 +1890,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         if (_pendingPublishes.Remove(ack.EventId, out VestaEvent? publishedEvent))
         {
             SequencedEvent sequenced = new(publishedEvent, ack.Sequence, DateTimeOffset.UtcNow);
-            _ = _localStore.StoreEventAsync(sequenced);
+            _ = _localStore.StoreOwnEventAsync(sequenced);
         }
 
         // Also confirm outbox entry if it came from there
@@ -1772,6 +1907,13 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             _pendingPublishes[entry.Event.Id] = entry.Event;
             PublishMessage message = new(entry.Event.ChannelId, entry.Event);
             await SendAsync(message, cancellationToken);
+            if (entry.Event.Volatile is true)
+            {
+                // Relayed, never stored, never ACKed: there is nothing to wait for.
+                _pendingPublishes.Remove(entry.Event.Id);
+                await _localStore.MarkOutboxConfirmedAsync(entry.Event.Id, cancellationToken);
+                continue;
+            }
             await _localStore.MarkOutboxSentAsync(entry.Event.Id, cancellationToken);
         }
     }

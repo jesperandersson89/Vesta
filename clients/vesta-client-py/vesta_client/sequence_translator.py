@@ -9,7 +9,7 @@ converts at the wire and remembers which local range belongs to which relay epoc
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 
 _RETIRED = ""
@@ -24,12 +24,15 @@ class TimelineSegment:
     are equal.
 
     ``epoch`` is the relay epoch, ``url:<relay>`` for a relay that does not announce one, or ``""`` for a
-    numbering that no longer exists.
+    numbering that no longer exists. ``private`` says whether the channel was private on that relay (None when
+    the relay did not say). Older history up to local sequence ``copied_through`` has been copied to it.
     """
 
     epoch: str
     relay_start: int
     local_start: int
+    private: bool | None = None
+    copied_through: int = 0
 
 
 @dataclass
@@ -52,6 +55,11 @@ class SequenceTranslator:
         self._changed: dict[str, None] = {}
         # Empty between dialling and WELCOME, when no numbering is known: sequences then pass through.
         self._epoch: str = _RETIRED
+
+    @property
+    def epoch(self) -> str:
+        """The numbering of the connected relay; pass it back so late work cannot touch another relay's."""
+        return self._epoch
 
     def load(self, timelines: Mapping[str, Iterable[TimelineSegment]]) -> None:
         for channel_id, segments in timelines.items():
@@ -98,6 +106,7 @@ class SequenceTranslator:
         epoch: str | None,
         channels: Iterable[str],
         latest_sequences: Mapping[str, int] | None = None,
+        private_channels: Iterable[str] | None = None,
     ) -> None:
         """The relay said WELCOME: from here on, wire sequences are in its numbering."""
         self._epoch = epoch or _url_epoch(relay)
@@ -110,8 +119,49 @@ class SequenceTranslator:
                 if channel.rename(_url_epoch(relay), epoch):
                     self._changed[channel_id] = None
 
+        private = None if private_channels is None else set(private_channels)
         for channel_id in channels:
-            self._enter_channel(channel_id, self._get(channel_id), (latest_sequences or {}).get(channel_id))
+            latest = (latest_sequences or {}).get(channel_id)
+            self._enter_channel(channel_id, self._get(channel_id), latest)
+            if latest is not None and private is not None:
+                is_private = channel_id in private
+                self._update(channel_id, self._epoch, lambda s: replace(s, private=is_private))
+
+    def copy_ranges(self, channel_id: str, epoch: str) -> list[tuple[int, int]]:
+        """
+        The local ranges ``(after, through]`` that came from other relays and have not been copied to this
+        one. Stops at history that may be private when this relay's channel is not: a channel nobody created
+        explicitly is public, so copying there would publish it to everyone.
+        """
+        segments = self._get(channel_id).segments
+        if epoch == _RETIRED or not segments or segments[-1].epoch != epoch:
+            return []
+        copied = max(s.copied_through for s in segments if s.epoch == epoch)
+        ranges: list[tuple[int, int]] = []
+        for index, segment in enumerate(segments[:-1]):
+            if segment.epoch == epoch:
+                continue
+            after, through = max(copied, segment.local_start), segments[index + 1].local_start
+            if through <= after:
+                continue
+            if segments[-1].private is not True and segment.private is not False:
+                break
+            ranges.append((after, through))
+        return ranges
+
+    def mark_copied(self, channel_id: str, epoch: str, through_local: int) -> None:
+        self._update(
+            channel_id, epoch, lambda s: replace(s, copied_through=max(s.copied_through, through_local))
+        )
+
+    def _update(
+        self, channel_id: str, epoch: str, change: Callable[[TimelineSegment], TimelineSegment]
+    ) -> None:
+        channel = self._get(channel_id)
+        updated = [change(s) if s.epoch == epoch else s for s in channel.segments]
+        if updated != channel.segments:
+            channel.segments = updated
+            self._changed[channel_id] = None
 
     def to_local(self, channel_id: str, relay_sequence: int) -> int:
         # 0 = volatile event or control ACK: no position.

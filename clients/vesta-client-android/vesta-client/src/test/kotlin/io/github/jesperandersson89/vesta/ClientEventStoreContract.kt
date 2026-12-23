@@ -45,9 +45,33 @@ abstract class ClientEventStoreContract {
     }
 
     @Test
+    fun storeEvent_alreadyStoredUnderAnEarlierSequence_stillMovesThePosition() = runBlocking {
+        val store: ClientEventStore = createStore()
+        store.storeEvent(sequenced("a/b", 1))
+        store.storeEvents(listOf(sequenced("a/b", 1).copy(sequence = 7)))
+        store.storeEvent(sequenced("a/b", 3))
+        assertEquals(7L, store.getLatestSequence("a/b"))
+        assertEquals(mapOf("a/b" to 7L), store.getChannelPositions())
+    }
+
+    @Test
+    fun ownEvents_leaveOutReceivedReplacedAndExpiringOnes() = runBlocking {
+        val store: ClientEventStore = createStore()
+        val expiring = kotlinx.serialization.json.JsonObject(mapOf("ttlSeconds" to JsonPrimitive(60)))
+        store.storeEvent(sequenced("a/b", 1))
+        store.storeOwnEvent(sequenced("a/b", 2).let { it.copy(event = it.event.copy(replace = true)) })
+        store.storeOwnEvent(sequenced("a/b", 3).let { it.copy(event = it.event.copy(replace = true)) })
+        store.storeOwnEvent(sequenced("a/b", 4).let { it.copy(event = it.event.copy(metadata = expiring)) })
+        store.storeOwnEvent(sequenced("a/b", 5))
+        assertEquals(listOf(3L, 5L), store.getOwnEvents("a/b", 0, 100).map { it.sequence })
+        assertEquals(listOf(5L), store.getOwnEvents("a/b", 3, 5).map { it.sequence })
+        assertEquals(emptyList<SequencedEvent>(), store.getOwnEvents("a/b", 0, 2))
+    }
+
+    @Test
     fun timelines_savedTwice_returnTheLatestPerChannel() = runBlocking {
         val store: ClientEventStore = createStore()
-        val moved: List<TimelineSegment> = listOf(TimelineSegment("e1", 0, 0), TimelineSegment("", 4, 10))
+        val moved: List<TimelineSegment> = listOf(TimelineSegment("e1", 0, 0, private = true, copiedThrough = 8), TimelineSegment("", 4, 10))
         store.saveTimeline("a/b", listOf(TimelineSegment("e1", 0, 0)))
         store.saveTimeline("a/b", moved)
         assertEquals(mapOf("a/b" to moved), store.getTimelines())

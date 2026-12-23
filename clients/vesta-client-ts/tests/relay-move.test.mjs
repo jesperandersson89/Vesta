@@ -7,105 +7,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { InMemoryClientEventStore, VestaConnection } from "../dist/index.js";
+import { InMemoryClientEventStore } from "../dist/index.js";
 import { FileClientEventStore } from "../dist/node.js";
 import { SequenceTranslator } from "../dist/sequence-translator.js";
-
-const CHANNEL = "move/log";
-
-// The fake relay only ever defers with setImmediate, so draining that queue settles everything.
-async function settle() {
-    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
-}
-
-/** Numbers and catches up like the real relay (ProtocolHandler.CompleteHelloAsync). */
-class FakeRelay {
-    constructor(epoch) {
-        this.epoch = epoch;
-        this.log = [];
-        this.sockets = new Set();
-    }
-
-    append(event) {
-        const sequenced = { event, sequence: this.log.length + 1, receivedAt: "2026-01-01T00:00:00Z" };
-        this.log.push(sequenced);
-        return sequenced;
-    }
-
-    appendMany(prefix, count) {
-        for (let i = 1; i <= count; i++) this.append(makeEvent(prefix + i));
-    }
-
-    connect() {
-        const listeners = {};
-        const reply = (msg) => setImmediate(() => listeners.message?.({ data: JSON.stringify(msg) }));
-        const catchUp = (from) => {
-            const events = this.log.slice(Math.max(from, 1) - 1);
-            if (events.length > 0) reply({ type: "EVENTS_BATCH", channelId: CHANNEL, events });
-        };
-        const socket = {
-            readyState: 0,
-            addEventListener: (name, listener) => (listeners[name] = listener),
-            close: () => (socket.readyState = 3),
-            send: (data) => {
-                const msg = JSON.parse(data);
-                if (msg.type === "HELLO") {
-                    reply({
-                        type: "WELCOME",
-                        serverId: "fake",
-                        channels: msg.channels,
-                        epoch: this.epoch,
-                        latestSequences: { [CHANNEL]: this.log.length },
-                    });
-                    const seen = msg.positions?.[this.epoch]?.[CHANNEL] ?? msg.lastSequences[CHANNEL];
-                    catchUp(seen > this.log.length ? 1 : seen + 1);
-                } else if (msg.type === "PUBLISH") {
-                    const { sequence } = this.append(msg.event);
-                    reply({ type: "ACK", channelId: CHANNEL, eventId: msg.event.id, sequence });
-                } else if (msg.type === "SUBSCRIBE" && msg.fromSequence != null) {
-                    catchUp(msg.fromSequence);
-                }
-            },
-        };
-        setImmediate(() => {
-            socket.readyState = 1;
-            listeners.open?.();
-        });
-        return socket;
-    }
-}
-
-function makeEvent(name) {
-    return {
-        id: name,
-        channelId: CHANNEL,
-        timestamp: "2026-01-01T00:00:00.000Z",
-        clientId: "app",
-        eventType: "test.evt",
-        payload: {},
-    };
-}
-
-function open(relays, store) {
-    const received = [];
-    const conn = new VestaConnection({
-        relays: Object.keys(relays),
-        clientId: "app",
-        channels: [CHANNEL],
-        autoReconnect: false,
-        localStore: store,
-        createSocket: (url) => relays[url].connect(),
-    });
-    conn.on("event", (m) => received.push(m.event.id));
-    conn.on("eventsBatch", (m) => received.push(...m.events.map((e) => e.event.id)));
-    conn.connect();
-    return { conn, received };
-}
+import { CHANNEL, makeEvent, NumberingRelay, open, settle } from "./numbering-relay.mjs";
 
 const stored = async (store) => (await store.getEvents(CHANNEL, 0, 1000)).map((e) => e.event.id);
 
 test("moving to an empty relay and back delivers and stores every event once", async () => {
-    const relays = { "ws://one": new FakeRelay("e1"), "ws://two": new FakeRelay("e2") };
+    const relays = { "ws://one": new NumberingRelay("e1"), "ws://two": new NumberingRelay("e2") };
     relays["ws://one"].appendMany("old", 100);
     const store = new InMemoryClientEventStore();
     const { conn, received } = open(relays, store);
@@ -136,7 +46,7 @@ test("an app restart keeps the position of each relay", async () => {
     const directory = mkdtempSync(join(tmpdir(), "vesta-move-"));
     try {
         const path = join(directory, "store.json");
-        const relays = { "ws://two": new FakeRelay("e2"), "ws://one": new FakeRelay("e1") };
+        const relays = { "ws://two": new NumberingRelay("e2"), "ws://one": new NumberingRelay("e1") };
         relays["ws://one"].appendMany("old", 10);
         relays["ws://two"].appendMany("new", 5);
         const first = open(relays, new FileClientEventStore(path));
@@ -160,7 +70,7 @@ test("an app restart keeps the position of each relay", async () => {
 });
 
 test("a volatile event does not reset the catch-up position", async () => {
-    const relay = new FakeRelay("e1");
+    const relay = new NumberingRelay("e1");
     relay.appendMany("old", 3);
     const relays = { "ws://one": relay };
     const { conn, received } = open(relays, undefined);

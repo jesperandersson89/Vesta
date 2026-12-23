@@ -13,4 +13,10 @@ public static class RelayFeatures
     /// relay that does not advertise this: an older relay would ignore the flag and store plaintext.
     /// </summary>
     public const string EncryptedChannels = "encrypted-channels";
+
+    /// <summary>
+    /// The operator accepts clients re-publishing their own older events after a move from another relay
+    /// (<c>Protocol:AllowHistoryCopy</c>), and <see cref="WelcomeMessage.PrivateChannels"/> is filled in.
+    /// </summary>
+    public const string HistoryCopy = "history-copy";
 }

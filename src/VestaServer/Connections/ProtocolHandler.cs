@@ -55,6 +55,14 @@ public sealed class ProtocolOptions
     public bool RequireHelloProof { get; set; }
 
     /// <summary>
+    /// When true (default), the relay advertises <see cref="RelayFeatures.HistoryCopy"/>: clients of apps that
+    /// opted in re-publish their own older events here after moving from another relay. Turn it off to keep
+    /// moved apps from filling storage and message quotas with history. It is a request to well-behaved
+    /// clients, not a barrier: a copied event is an ordinary signed PUBLISH by its author.
+    /// </summary>
+    public bool AllowHistoryCopy { get; set; } = true;
+
+    /// <summary>
     /// Relay-wide baseline limits that apply when an app sets no quota of its own; app quotas
     /// always take precedence. See <see cref="ProtocolLimitDefaults"/>.
     /// </summary>
@@ -83,7 +91,9 @@ public sealed class ProtocolHandler(
     private static readonly string _serverId = Environment.MachineName + "-" + Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>Optional capabilities this relay advertises in WELCOME (see <see cref="RelayFeatures"/>).</summary>
-    private static readonly IReadOnlyList<string> SupportedFeatures = [RelayFeatures.EncryptedChannels];
+    private IReadOnlyList<string> SupportedFeatures => _options.AllowHistoryCopy
+        ? [RelayFeatures.EncryptedChannels, RelayFeatures.HistoryCopy]
+        : [RelayFeatures.EncryptedChannels];
 
     // Real client ids are base64url, so "*" can never collide with a per-client bucket.
     private const string AppThrottleBucketKey = "*throttle";
@@ -369,15 +379,18 @@ public sealed class ProtocolHandler(
         }
 
         Dictionary<string, long> latestSequences = [];
+        List<string> privateChannels = [];
         foreach (string channelId in connection.Subscriptions.ToList())
         {
             latestSequences[channelId] = await eventStore.GetLatestSequenceAsync(channelId, cancellationToken);
+            if (await accessStore.GetVisibilityAsync(channelId, cancellationToken) == ChannelVisibility.Private)
+                privateChannels.Add(channelId);
         }
 
         // Send WELCOME
         await connection.SendAsync(
             new WelcomeMessage(
-                _serverId, connection.Subscriptions.ToList(), SupportedFeatures, relayEpoch?.Value, latestSequences),
+                _serverId, connection.Subscriptions.ToList(), SupportedFeatures, relayEpoch?.Value, latestSequences, privateChannels),
             cancellationToken);
 
         // Catch-up: send missed events for channels with lastSequences

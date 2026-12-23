@@ -9,4 +9,24 @@ public data class VestaAppConfig(
     val defaultRelays: List<String>,
     /** Extra relays to ask about federation peers when recovering from total relay loss. */
     val discoverySeeds: List<String> = emptyList(),
+    /**
+     * Whether clients bring their history along when they move to another relay. Turn it on only if the app's
+     * data may outlive the relay it was published on, and if its projections tolerate old events arriving late
+     * and more than once.
+     */
+    val historyCopy: HistoryCopy = HistoryCopy.OFF,
+    /** Narrows [historyCopy]: return false for an event that must stay behind. */
+    val historyCopyFilter: ((VestaEvent) -> Boolean)? = null,
 )
+
+/** What a client re-publishes on a relay that does not have it yet. */
+public enum class HistoryCopy {
+    /** Nothing. Every device keeps its own local history. */
+    OFF,
+
+    /**
+     * The events this device published itself, except expiring ones, those since replaced, and private history
+     * whose channel is not private on the new relay.
+     */
+    OWN_EVENTS,
+}

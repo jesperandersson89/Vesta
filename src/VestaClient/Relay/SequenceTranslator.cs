@@ -20,6 +20,12 @@ internal sealed class SequenceTranslator
     // Empty between dialling and WELCOME, when no numbering is known: sequences then pass through as they are.
     private string _epoch = Retired;
 
+    /// <summary>The numbering of the connected relay; pass it back so late work cannot touch another relay's.</summary>
+    public string Epoch
+    {
+        get { lock (_gate) return _epoch; }
+    }
+
     public void Load(IReadOnlyDictionary<string, IReadOnlyList<TimelineSegment>> timelines)
     {
         lock (_gate)
@@ -102,7 +108,8 @@ internal sealed class SequenceTranslator
         Uri relay,
         string? epoch,
         IEnumerable<string> channels,
-        IReadOnlyDictionary<string, long>? latestSequences)
+        IReadOnlyDictionary<string, long>? latestSequences,
+        IReadOnlyCollection<string>? privateChannels = null)
     {
         lock (_gate)
         {
@@ -124,8 +131,50 @@ internal sealed class SequenceTranslator
                 long? latest = latestSequences is not null && latestSequences.TryGetValue(channelId, out long value)
                     ? value
                     : null;
-                EnterChannel(channelId, Get(channelId), latest);
+                Channel channel = Get(channelId);
+                EnterChannel(channelId, channel, latest);
+
+                if (latest is not null && privateChannels is not null)
+                {
+                    bool isPrivate = privateChannels.Contains(channelId);
+                    UpdateSegments(channelId, channel, _epoch, s => s with { Private = isPrivate });
+                }
             }
+        }
+    }
+
+    /// <summary>
+    /// The local ranges (after, through] that came from other relays and have not been copied to this one.
+    /// Stops at history that may be private when this relay's channel is not: a channel nobody created
+    /// explicitly is public, so copying there would publish it to everyone.
+    /// </summary>
+    public IReadOnlyList<(long After, long Through)> CopyRanges(string channelId, string epoch)
+    {
+        lock (_gate)
+        {
+            List<TimelineSegment> segments = Get(channelId).Segments;
+            if (epoch == Retired || segments.Count == 0 || segments[^1].Epoch != epoch) return [];
+
+            long copied = segments.Where(s => s.Epoch == epoch).Max(s => s.CopiedThrough);
+            List<(long After, long Through)> ranges = [];
+            for (int i = 0; i < segments.Count - 1; i++)
+            {
+                if (segments[i].Epoch == epoch) continue;
+
+                (long After, long Through) range = (Math.Max(copied, segments[i].LocalStart), LocalEnd(segments, i));
+                if (range.Through <= range.After) continue;
+                if (segments[^1].Private != true && segments[i].Private != false) break;
+                ranges.Add(range);
+            }
+            return ranges;
+        }
+    }
+
+    public void MarkCopied(string channelId, string epoch, long throughLocal)
+    {
+        lock (_gate)
+        {
+            UpdateSegments(channelId, Get(channelId), epoch, s => s with { CopiedThrough = Math.Max(s.CopiedThrough, throughLocal) });
         }
     }
 
@@ -228,6 +277,19 @@ internal sealed class SequenceTranslator
 
     private static long LocalEnd(List<TimelineSegment> segments, int index)
         => index + 1 < segments.Count ? segments[index + 1].LocalStart : long.MaxValue;
+
+    private void UpdateSegments(string channelId, Channel channel, string epoch, Func<TimelineSegment, TimelineSegment> update)
+    {
+        for (int i = 0; i < channel.Segments.Count; i++)
+        {
+            if (channel.Segments[i].Epoch != epoch) continue;
+
+            TimelineSegment updated = update(channel.Segments[i]);
+            if (updated == channel.Segments[i]) continue;
+            channel.Segments[i] = updated;
+            _changed.Add(channelId);
+        }
+    }
 
     private static bool Rename(Channel channel, string from, string to)
     {

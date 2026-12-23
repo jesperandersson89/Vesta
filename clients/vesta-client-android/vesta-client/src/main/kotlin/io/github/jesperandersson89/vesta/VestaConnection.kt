@@ -14,9 +14,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** Pacing of the history copy; it leaves most of the per-client rate limit to live events. Variable for tests. */
+internal var historyCopyIntervalMs: Long = 200
+internal var historyCopyRetryMs: Long = 5_000
+private const val COPY_MAX_RETRY_MS: Long = 300_000
+private const val COPY_REPLY_TIMEOUT_MS: Long = 30_000
+private const val MAX_REFUSED_COPIES: Int = 3
 
 /** Where a [VestaConnection] currently is. */
 public enum class ConnectionState { DISCONNECTED, CONNECTING, CONNECTED }
@@ -122,6 +131,12 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
     private val lastSequences: MutableMap<String, Long> = HashMap()
     private val sequences: SequenceTranslator = SequenceTranslator()
     private var timelinesLoaded: Boolean = false
+    private val timelineMutex: Mutex = Mutex()
+    private var copyJob: Job? = null
+
+    private class CopyInFlight(val event: VestaEvent, val reply: CompletableDeferred<ErrorMessage?>)
+
+    @Volatile private var copyInFlight: CopyInFlight? = null
 
     private val stateFlow: MutableStateFlow<ConnectionState> = MutableStateFlow(ConnectionState.DISCONNECTED)
 
@@ -348,6 +363,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
     /** Closes the connection without triggering auto-reconnect; [connect] opens it again. */
     public fun disconnect() {
         cancelReconnect()
+        stopHistoryCopy()
         val attempt: Attempt? = synchronized(lock) {
             current.also {
                 current = null
@@ -379,6 +395,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
 
     private fun restart() {
         cancelReconnect()
+        stopHistoryCopy()
         val previous: Attempt? = synchronized(lock) {
             current.also {
                 current = null
@@ -679,9 +696,9 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             is Frame.Message -> {
                 val decoded: ServerMessage = Protocol.decode(frame.text) ?: return
                 val message: ServerMessage = toLocalSequences(mapInbound(decoded))
-                if (message is WelcomeMessage) sequences.enter(attempt.relay, message.epoch, channels, message.latestSequences)
-                for ((channelId: String, segments: List<TimelineSegment>) in sequences.takeChanges()) localStore?.saveTimeline(channelId, segments)
-                handleMessage(message)
+                if (message is WelcomeMessage) sequences.enter(attempt.relay, message.epoch, channels, message.latestSequences, message.privateChannels)
+                saveTimelines()
+                if (!handleCopyReply(message)) handleMessage(message)
             }
             is Frame.Closed -> handleClosed(attempt, frame.reason)
         }
@@ -719,6 +736,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             attempt.retired = true
             reached = attemptReachedWelcome
         }
+        stopHistoryCopy()
         stateFlow.value = ConnectionState.DISCONNECTED
         val text: String = reason.ifEmpty { "Connection closed" }
         disconnectedListeners.emit(text)
@@ -820,7 +838,12 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         if (manifestChannel != null && !synchronized(lock) { channelList.contains(manifestChannel) }) {
             subscribe(manifestChannel, 0)
         }
-        if (localStore != null) scope.launch { flushOutbox() }
+        if (localStore != null) {
+            scope.launch {
+                flushOutbox()
+                startHistoryCopy()
+            }
+        }
         scope.launch { refreshPeerCache(activeRelay) }
     }
 
@@ -860,8 +883,111 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
     private suspend fun cacheEventOnAck(ack: AckMessage) {
         val store: ClientEventStore = localStore ?: return
         val event: VestaEvent? = synchronized(lock) { pendingPublishes.remove(ack.eventId) }
-        if (event != null) store.storeEvent(SequencedEvent(event, ack.sequence, nowTimestamp()))
+        if (event != null) store.storeOwnEvent(SequencedEvent(event, ack.sequence, nowTimestamp()))
         store.markOutboxConfirmed(ack.eventId)
+    }
+
+    private suspend fun saveTimelines(): Unit = timelineMutex.withLock {
+        for ((channelId: String, segments: List<TimelineSegment>) in sequences.takeChanges()) localStore?.saveTimeline(channelId, segments)
+    }
+
+    private fun stopHistoryCopy() {
+        synchronized(lock) { copyJob.also { copyJob = null } }?.cancel()
+    }
+
+    /**
+     * Re-publishes this device's own events that came from other relays ([VestaAppConfig.historyCopy]). Progress is
+     * saved per event, and appends are idempotent on event id, so an interrupted copy continues on the next connect.
+     */
+    private fun startHistoryCopy() {
+        val config: VestaAppConfig = relayDirectory?.config ?: return
+        val store: ClientEventStore = localStore ?: return
+        if (config.historyCopy != HistoryCopy.OWN_EVENTS || !supportsFeature(RelayFeatures.HISTORY_COPY)) return
+        val epoch: String = sequences.currentEpoch
+        synchronized(lock) {
+            if (current == null || copyJob?.isActive == true) return
+            copyJob = scope.launch {
+                try {
+                    for (channelId: String in channels) copyChannel(channelId, epoch, store, config)
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Connection or store went away: the next connect resumes from the saved position.
+                }
+            }
+        }
+    }
+
+    private suspend fun copyChannel(channelId: String, epoch: String, store: ClientEventStore, config: VestaAppConfig) {
+        var refused = 0
+        for (range: SequenceTranslator.Range in sequences.copyRanges(channelId, epoch)) {
+            var cursor: Long = range.after
+            while (true) {
+                val page: List<SequencedEvent> = store.getOwnEvents(channelId, cursor, range.through)
+                if (page.isEmpty()) break
+                for (own: SequencedEvent in page) {
+                    cursor = own.sequence
+                    if (own.event.clientId == clientId && config.historyCopyFilter?.invoke(own.event) != false) {
+                        val refusal: ErrorMessage? = copyEvent(own.event)
+                        if (refusal != null) {
+                            // QUOTA_EXCEEDED can mean this one event is too big, or that nothing fits any more.
+                            // Anything else is about the channel or the app, so trying further events is pointless.
+                            refused++
+                            if (refusal.code != VestaErrorCodes.QUOTA_EXCEEDED || refused >= MAX_REFUSED_COPIES) return
+                            continue
+                        }
+                        refused = 0
+                    }
+                    if (refused > 0) continue
+                    sequences.markCopied(channelId, epoch, own.sequence)
+                    saveTimelines()
+                }
+            }
+            if (refused > 0) return
+            sequences.markCopied(channelId, epoch, range.through)
+            saveTimelines()
+        }
+    }
+
+    /** Returns null once the relay has the event, or the error if it will never take it. */
+    private suspend fun copyEvent(event: VestaEvent): ErrorMessage? {
+        // Sent without replace: it would remove a newer event of this type published here already.
+        val plain: VestaEvent = event.copy(replace = false, metadata = null, volatile = null)
+        var retryMs: Long = historyCopyRetryMs
+        while (true) {
+            val copy = CopyInFlight(event, CompletableDeferred())
+            copyInFlight = copy
+            val error: ErrorMessage? = try {
+                sendRaw(PublishMessage(event.channelId, plain))
+                withTimeoutOrNull(COPY_REPLY_TIMEOUT_MS) { copy.reply.join() } ?: throw VestaException("No reply to a copied event")
+                copy.reply.await()
+            } finally {
+                if (copyInFlight === copy) copyInFlight = null
+            }
+            if (error == null) {
+                delay(historyCopyIntervalMs)
+                return null
+            }
+            if (!classifyErrorCode(error.code).isTransient) return error
+            delay(retryMs)
+            retryMs = minOf(retryMs * 2, COPY_MAX_RETRY_MS)
+        }
+    }
+
+    /** Replies to copied events are the SDK's own business: the app never published them now. */
+    private suspend fun handleCopyReply(message: ServerMessage): Boolean {
+        val copy: CopyInFlight = copyInFlight ?: return false
+        when {
+            message is AckMessage && message.eventId == copy.event.id -> {
+                // Already stored under its original sequence; this records the position on the new relay.
+                advanceSequence(message.channelId, message.sequence)
+                localStore?.storeEvent(SequencedEvent(copy.event, message.sequence, nowTimestamp()))
+                copy.reply.complete(null)
+            }
+            message is ErrorMessage && message.eventId == copy.event.id -> copy.reply.complete(message)
+            else -> return false
+        }
+        return true
     }
 
     private suspend fun flushOutbox() {
@@ -870,7 +996,13 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             synchronized(lock) { pendingPublishes[entry.event.id] = entry.event }
             try {
                 sendRaw(PublishMessage(entry.event.channelId, entry.event))
-                store.markOutboxSent(entry.event.id)
+                if (entry.event.volatile == true) {
+                    // Relayed, never stored, never ACKed: there is nothing to wait for.
+                    synchronized(lock) { pendingPublishes.remove(entry.event.id) }
+                    store.markOutboxConfirmed(entry.event.id)
+                } else {
+                    store.markOutboxSent(entry.event.id)
+                }
             } catch (_: VestaNotConnectedException) {
                 // Socket dropped mid-flush: the rest stays in the outbox for the next WELCOME.
                 synchronized(lock) { pendingPublishes.remove(entry.event.id) }
@@ -928,6 +1060,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             if (manifestChannel != null && !channels.contains(manifestChannel)) sendRaw(SubscribeMessage(manifestChannel, 0))
             synchronized(lock) { namespaceConfirmed = true }
             flushOutbox()
+            startHistoryCopy()
         } catch (_: VestaNotConnectedException) {
             // Socket dropped mid-setup; the next connect repeats the handshake.
         }
@@ -972,6 +1105,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             is WelcomeMessage -> message.copy(
                 channels = message.channels.map(map),
                 latestSequences = message.latestSequences.mapKeys { map(it.key) },
+                privateChannels = message.privateChannels?.map(map),
             )
             is EventMessage -> message.copy(channelId = map(message.channelId), event = message.event.copy(channelId = map(message.event.channelId)))
             is EventsBatchMessage -> message.copy(

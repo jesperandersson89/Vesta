@@ -95,6 +95,8 @@ class WelcomeMessage:
     epoch: str | None = None
     # The last sequence assigned in each channel subscribed by the HELLO.
     latest_sequences: dict[str, int] = field(default_factory=dict)
+    # Which of ``channels`` are private here; None on relays that predate the field.
+    private_channels: list[str] | None = None
 
 
 class RelayFeatures:
@@ -104,6 +106,9 @@ class RelayFeatures:
     # encrypted channels and supports REVOKE_ACCESS. Never create an encrypted channel on a relay
     # that does not advertise this: an older relay would ignore the flag and store plaintext.
     ENCRYPTED_CHANNELS = "encrypted-channels"
+
+    # The operator accepts clients re-publishing their own older events after a move from another relay.
+    HISTORY_COPY = "history-copy"
 
 
 @dataclass
@@ -155,6 +160,7 @@ def parse_server_message(data: dict[str, Any]) -> ServerMessage:
                 features=list(data.get("features") or []),
                 epoch=data.get("epoch"),
                 latest_sequences=dict(data.get("latestSequences") or {}),
+                private_channels=data.get("privateChannels"),
             )
         case "EVENT":
             return EventMessage(

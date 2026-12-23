@@ -155,6 +155,8 @@ export interface WelcomeMessage {
     epoch?: string | null;
     /** The last sequence assigned in each channel subscribed by the HELLO. */
     latestSequences?: Record<string, number> | null;
+    /** Which of `channels` are private here; absent on relays that predate the field. */
+    privateChannels?: string[] | null;
 }
 
 /** Names of optional relay capabilities advertised in `WelcomeMessage.features`. */
@@ -165,6 +167,8 @@ export const RelayFeatures = {
      * that does not advertise this: an older relay would ignore the flag and store plaintext.
      */
     EncryptedChannels: "encrypted-channels",
+    /** The operator accepts clients re-publishing their own older events after a move from another relay. */
+    HistoryCopy: "history-copy",
 } as const;
 
 /** Server → Client: A single real-time event. */

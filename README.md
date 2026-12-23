@@ -17,8 +17,8 @@ Vesta is for people who want to ship a connected app **without promising to run 
   identities, and a relay that is interchangeable by design.
 - **Companies that want to hand users ownership.** Host a relay for as long as it makes sense, let users
   take their data and keep going when it doesn't. No lock-in. Every device keeps its own history and
-  carries on at the next relay; what the old relay held is not copied there for people who join later (relay
-  re-seeding is planned, not built).
+  carries on at the next relay; if you allow it, each device also re-publishes what it wrote, so people who
+  join later get that history too ([history copy](docs/protocol.md#copying-history-to-a-new-relay)).
 
 Your **users never deal with Vesta**: they just use your app. Only you, the developer, pick a relay (run
 one, or use a hosted one) and register an app namespace on it.

@@ -153,6 +153,7 @@ from vesta_client.storage import (
     InMemoryClientEventStore,
     OutboxEntry,
     OutboxStatus,
+    OwnEventStore,
     SqliteClientEventStore,
     TimelineStore,
 )
@@ -276,6 +277,7 @@ __all__ = [
     "ServerMessage",
     "SnapshotNotSupportedError",
     "SqliteClientEventStore",
+    "OwnEventStore",
     "TimelineSegment",
     "TimelineStore",
     "SqliteProjectionStore",

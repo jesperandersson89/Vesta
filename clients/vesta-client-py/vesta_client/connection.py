@@ -34,7 +34,7 @@ from vesta_client.relay import (
 from vesta_client.relay_recovery import RelayAdoptResult
 from vesta_client.sequence_translator import SequenceTranslator
 from vesta_client.signing import sign_event, sign_hello_proof
-from vesta_client.storage import ClientEventStore, TimelineStore
+from vesta_client.storage import ClientEventStore, OwnEventStore, TimelineStore
 from vesta_client.types import (
     AckMessage,
     ChallengeMessage,
@@ -50,6 +50,13 @@ from vesta_client.types import (
 )
 
 logger = logging.getLogger("vesta_client")
+
+# Pacing of the history copy; it leaves most of the per-client rate limit to live events.
+_HISTORY_COPY_INTERVAL = 0.2
+_COPY_REPLY_TIMEOUT = 30.0
+_COPY_RETRY_DELAY = 5.0
+_COPY_MAX_RETRY_DELAY = 300.0
+_MAX_REFUSED_COPIES = 3
 
 
 class NotSupportedError(RuntimeError):
@@ -171,6 +178,9 @@ class VestaConnection:
         self._pending_publishes: dict[str, VestaEvent] = {}
         self._sequences = SequenceTranslator()
         self._timelines_loaded = False
+        self._timeline_lock = asyncio.Lock()
+        self._copy_task: asyncio.Task | None = None
+        self._copy_in_flight: tuple[VestaEvent, asyncio.Future[ErrorMessage | None]] | None = None
 
         self._ws: ClientConnection | None = None
         self._receive_task: asyncio.Task | None = None
@@ -567,7 +577,9 @@ class VestaConnection:
             if not isinstance(msg, WelcomeMessage):
                 raise RuntimeError(f"Expected WELCOME, got {type(msg).__name__}")
             msg = self._map_inbound(msg)
-            self._sequences.enter(relay, msg.epoch, self._channels, msg.latest_sequences)
+            self._sequences.enter(
+                relay, msg.epoch, self._channels, msg.latest_sequences, msg.private_channels
+            )
             await self._save_timelines()
         except BaseException:
             self._ws = None
@@ -629,6 +641,7 @@ class VestaConnection:
         # Flush any pending outbox events
         if self._local_store is not None:
             await self._flush_outbox()
+        self._start_history_copy()
 
     async def _register_then_subscribe(self) -> None:
         """After a register-first handshake: claim the namespace, then subscribe and flush as usual."""
@@ -672,6 +685,7 @@ class VestaConnection:
             self._namespace_confirmed = True
             if self._local_store is not None:
                 await self._flush_outbox()
+            self._start_history_copy()
         except Exception:
             # Socket dropped mid-setup; the next connect repeats the handshake.
             pass
@@ -685,9 +699,104 @@ class VestaConnection:
         self._timelines_loaded = True
 
     async def _save_timelines(self) -> None:
-        for channel_id, segments in self._sequences.take_changes():
-            if isinstance(self._local_store, TimelineStore):
-                await self._local_store.save_timeline(channel_id, segments)
+        async with self._timeline_lock:
+            for channel_id, segments in self._sequences.take_changes():
+                if isinstance(self._local_store, TimelineStore):
+                    await self._local_store.save_timeline(channel_id, segments)
+
+    def _start_history_copy(self) -> None:
+        config: VestaAppConfig | None = self._relay_directory.config if self._relay_directory else None
+        if (
+            config is not None
+            and config.history_copy == "own_events"
+            and isinstance(self._local_store, OwnEventStore)
+            and self._is_connected
+            and RelayFeatures.HISTORY_COPY in self._features
+        ):
+            self._copy_task = asyncio.create_task(self._copy_history(self._local_store, config))
+
+    async def _copy_history(self, store: OwnEventStore, config: VestaAppConfig) -> None:
+        """
+        Re-publish this device's own events that came from other relays (``VestaAppConfig.history_copy``).
+        Progress is saved per event, and appends are idempotent on event id, so an interrupted copy
+        continues on the next connect.
+        """
+        epoch: str = self._sequences.epoch
+        try:
+            for channel_id in list(self._channels):
+                await self._copy_channel(channel_id, epoch, store, config)
+        except Exception:
+            # Connection or store went away: the next connect resumes from the saved position.
+            logger.debug("History copy stopped", exc_info=True)
+
+    async def _copy_channel(
+        self, channel_id: str, epoch: str, store: OwnEventStore, config: VestaAppConfig
+    ) -> None:
+        refused = 0
+        for after, through in self._sequences.copy_ranges(channel_id, epoch):
+            cursor = after
+            while page := await store.get_own_events(channel_id, cursor, through):
+                for own in page:
+                    cursor = own.sequence
+                    if own.event.client_id == self.client_id and (
+                        config.history_copy_filter is None or config.history_copy_filter(own.event)
+                    ):
+                        refusal = await self._copy_event(own.event)
+                        if refusal is not None:
+                            # QUOTA_EXCEEDED can mean this one event is too big, or that nothing fits any
+                            # more. Anything else is about the channel or the app: further events are pointless.
+                            refused += 1
+                            if refusal.code != "QUOTA_EXCEEDED" or refused >= _MAX_REFUSED_COPIES:
+                                return
+                            continue
+                        refused = 0
+                    if refused == 0:
+                        self._sequences.mark_copied(channel_id, epoch, own.sequence)
+                        await self._save_timelines()
+            if refused > 0:
+                return
+            self._sequences.mark_copied(channel_id, epoch, through)
+            await self._save_timelines()
+
+    async def _copy_event(self, event: VestaEvent) -> ErrorMessage | None:
+        """Return None once the relay has the event, or the error if it will never take it."""
+        # Sent without ``replace``: it would remove a newer event of this type published here already.
+        plain = replace(event, replace=False, metadata=None, volatile=None)
+        retry_delay = _COPY_RETRY_DELAY
+        while True:
+            reply: asyncio.Future[ErrorMessage | None] = asyncio.get_running_loop().create_future()
+            self._copy_in_flight = (event, reply)
+            try:
+                await self._send_mapped(
+                    {"type": "PUBLISH", "channelId": event.channel_id, "event": plain.to_dict()}
+                )
+                error = await asyncio.wait_for(reply, _COPY_REPLY_TIMEOUT)
+            finally:
+                self._copy_in_flight = None
+            if error is None:
+                await asyncio.sleep(_HISTORY_COPY_INTERVAL)
+                return None
+            if not classify_error_code(error.code).is_transient:
+                return error
+            await asyncio.sleep(retry_delay)
+            retry_delay = min(retry_delay * 2, _COPY_MAX_RETRY_DELAY)
+
+    async def _handle_copy_reply(self, msg: ServerMessage) -> bool:
+        """Replies to copied events are the SDK's own business: the app never published them now."""
+        if self._copy_in_flight is None or not isinstance(msg, (AckMessage, ErrorMessage)):
+            return False
+        event, reply = self._copy_in_flight
+        if msg.event_id != event.id:
+            return False
+        if isinstance(msg, AckMessage):
+            # Already stored under its original sequence; this records the position on the new relay.
+            self._advance_sequence(msg.channel_id, msg.sequence)
+            if self._local_store is not None:
+                received_at = datetime.now(timezone.utc).isoformat()
+                await self._local_store.store_event(SequencedEvent(event, msg.sequence, received_at))
+        if not reply.done():
+            reply.set_result(msg if isinstance(msg, ErrorMessage) else None)
+        return True
 
     def _to_relay_sequences(self, msg: dict[str, Any]) -> dict[str, Any]:
         msg_type: Any = msg.get("type")
@@ -776,6 +885,9 @@ class VestaConnection:
                 msg,
                 channels=[map_id(c) for c in msg.channels],
                 latest_sequences={map_id(k): v for k, v in msg.latest_sequences.items()},
+                private_channels=(
+                    None if msg.private_channels is None else [map_id(c) for c in msg.private_channels]
+                ),
             )
         if isinstance(msg, EventMessage):
             return replace(
@@ -1276,12 +1388,16 @@ class VestaConnection:
                 data = json.loads(raw)
                 msg = self._to_local_sequences(self._map_inbound(parse_server_message(data)))
                 await self._save_timelines()
-                self._dispatch(msg)
+                if not await self._handle_copy_reply(msg):
+                    self._dispatch(msg)
         except websockets.ConnectionClosed:
             pass
         except asyncio.CancelledError:
             return
         finally:
+            if self._copy_task is not None:
+                self._copy_task.cancel()
+                self._copy_task = None
             self._is_connected = False
             if self._on_disconnected:
                 self._on_disconnected("Connection closed")
@@ -1481,13 +1597,15 @@ class VestaConnection:
             return
         evt = self._pending_publishes.pop(ack.event_id, None)
         if evt is not None:
-            await self._local_store.store_event(
-                SequencedEvent(
-                    event=evt,
-                    sequence=ack.sequence,
-                    received_at=datetime.now(timezone.utc).isoformat(),
-                )
+            sequenced = SequencedEvent(
+                event=evt,
+                sequence=ack.sequence,
+                received_at=datetime.now(timezone.utc).isoformat(),
             )
+            if isinstance(self._local_store, OwnEventStore):
+                await self._local_store.store_own_event(sequenced)
+            else:
+                await self._local_store.store_event(sequenced)
         await self._local_store.mark_outbox_confirmed(ack.event_id)
 
     async def _flush_outbox(self) -> None:
@@ -1504,7 +1622,12 @@ class VestaConnection:
                         "event": entry.event.to_dict(),
                     }
                 )
-                await self._local_store.mark_outbox_sent(entry.event.id)
+                if entry.event.volatile:
+                    # Relayed, never stored, never ACKed: there is nothing to wait for.
+                    self._pending_publishes.pop(entry.event.id, None)
+                    await self._local_store.mark_outbox_confirmed(entry.event.id)
+                else:
+                    await self._local_store.mark_outbox_sent(entry.event.id)
             except Exception:
                 # Socket dropped mid-flush. Remaining entries stay in outbox
                 # and will be retried on the next successful connect.

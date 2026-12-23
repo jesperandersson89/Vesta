@@ -169,6 +169,10 @@ A reducer that hasn't opted in raises `SnapshotNotSupportedError` — override `
 
 ### Relay independence
 
+A move leaves history on the old relay unless the app config sets `history_copy="own_events"` (off by default), which
+re-publishes what this device wrote; `history_copy_filter` narrows it. Read
+[Copying history to a new relay](../../docs/protocol.md#copying-history-to-a-new-relay) before turning it on.
+
 `RelayDirectory` resolves an ordered relay candidate list from a user override, the latest
 verified owner-signed manifest, and the app's compiled-in defaults (`VestaAppConfig`). Passing
 `app_config` to `VestaConnection` attaches `RelayDirectory.create_default(app_config)` for you,

@@ -22,12 +22,17 @@ public sealed record ChallengeMessage(string Nonce) : ProtocolMessage;
 /// The last sequence assigned in each channel subscribed by the HELLO. A client whose position is
 /// higher holds events this relay has lost (wiped or restored database) and is caught up from the start.
 /// </param>
+/// <param name="PrivateChannels">
+/// Which of <paramref name="Channels"/> are private here. Clients use it to keep private history out of a
+/// channel that is not. <c>null</c> on relays that predate the field.
+/// </param>
 public sealed record WelcomeMessage(
     string ServerId,
     IReadOnlyList<string> Channels,
     IReadOnlyList<string>? Features = null,
     string? Epoch = null,
-    IReadOnlyDictionary<string, long>? LatestSequences = null
+    IReadOnlyDictionary<string, long>? LatestSequences = null,
+    IReadOnlyList<string>? PrivateChannels = null
 ) : ProtocolMessage;
 
 /// <summary>

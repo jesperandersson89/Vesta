@@ -5,6 +5,7 @@
  * `ManifestSigner.BuildSigningInput` byte-for-byte (RFC 8785 JCS + Ed25519).
  */
 
+import type { VestaEvent } from "./types.js";
 import * as ed from "@noble/ed25519";
 
 import {
@@ -65,6 +66,16 @@ export interface VestaAppConfig {
     defaultRelays: string[];
     /** Extra relays to ask about federation peers when recovering from total relay loss. */
     discoverySeeds?: string[];
+    /**
+     * Whether clients bring their history along when they move to another relay. `"off"` (default) copies
+     * nothing. `"ownEvents"` re-publishes what this device published itself, except expiring events, those since
+     * replaced, and private history whose channel is not private on the new relay. Turn it on only if the
+     * data may outlive the relay it was published on, and projections tolerate old events arriving late and
+     * more than once.
+     */
+    historyCopy?: "off" | "ownEvents";
+    /** Narrows `historyCopy`: return false for an event that must stay behind. */
+    historyCopyFilter?: (event: VestaEvent) => boolean;
 }
 
 // ─── Manifest signing / verification ─────────────────────────────────────────

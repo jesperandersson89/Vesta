@@ -10,6 +10,8 @@ namespace Vesta;
 /// </summary>
 public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 {
+    // The receive loop, the app and the history copy all use this one connection, which is not thread-safe.
+    private readonly Lock _gate = new();
     private readonly SqliteConnection _connection;
 
     /// <summary>
@@ -33,6 +35,7 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
     public Task StoreEventAsync(SequencedEvent sequencedEvent, CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         using SqliteCommand cmd = _connection.CreateCommand();
         cmd.CommandText = """
             INSERT OR IGNORE INTO events (id, channel_id, sequence, timestamp, client_id, event_type, payload, parent_id, signature, received_at)
@@ -41,11 +44,79 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
         AddEventParameters(cmd, sequencedEvent);
         cmd.ExecuteNonQuery();
+        RecordPosition(sequencedEvent.Event.ChannelId, sequencedEvent.Sequence, transaction: null);
         return Task.CompletedTask;
+    }
+
+    public Task StoreOwnEventAsync(SequencedEvent sequencedEvent, CancellationToken cancellationToken = default)
+    {
+        using Lock.Scope scope = _gate.EnterScope();
+        VestaEvent evt = sequencedEvent.Event;
+        StoreEventAsync(sequencedEvent, cancellationToken);
+
+        using SqliteCommand cmd = _connection.CreateCommand();
+        cmd.CommandText = """
+            UPDATE events SET own = 0
+            WHERE $replace AND channel_id = $channel_id AND client_id = $client_id AND event_type = $event_type;
+            UPDATE events SET own = 1 WHERE id = $id AND NOT $expires;
+            """;
+        cmd.Parameters.AddWithValue("$replace", evt.Replace);
+        cmd.Parameters.AddWithValue("$channel_id", evt.ChannelId);
+        cmd.Parameters.AddWithValue("$client_id", evt.ClientId);
+        cmd.Parameters.AddWithValue("$event_type", evt.EventType);
+        cmd.Parameters.AddWithValue("$id", evt.Id.ToString());
+        cmd.Parameters.AddWithValue("$expires", VestaEventMetadata.TryGetTtlSeconds(evt, out _));
+        cmd.ExecuteNonQuery();
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<SequencedEvent>> GetOwnEventsAsync(
+        string channelId,
+        long afterSequence,
+        long throughSequence,
+        int limit = 100,
+        CancellationToken cancellationToken = default)
+    {
+        using Lock.Scope scope = _gate.EnterScope();
+        using SqliteCommand cmd = _connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, channel_id, sequence, timestamp, client_id, event_type, payload, parent_id, signature, received_at
+            FROM events
+            WHERE channel_id = $channel_id AND own = 1 AND sequence > $after AND sequence <= $through
+            ORDER BY sequence ASC
+            LIMIT $limit
+            """;
+        cmd.Parameters.AddWithValue("$channel_id", channelId);
+        cmd.Parameters.AddWithValue("$after", afterSequence);
+        cmd.Parameters.AddWithValue("$through", throughSequence);
+        cmd.Parameters.AddWithValue("$limit", limit);
+
+        List<SequencedEvent> results = [];
+        using SqliteDataReader reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            results.Add(ReadSequencedEvent(reader));
+        }
+
+        return Task.FromResult<IReadOnlyList<SequencedEvent>>(results);
+    }
+
+    private void RecordPosition(string channelId, long sequence, SqliteTransaction? transaction)
+    {
+        using SqliteCommand cmd = _connection.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = """
+            INSERT INTO positions (channel_id, sequence) VALUES ($channel_id, $sequence)
+            ON CONFLICT (channel_id) DO UPDATE SET sequence = MAX(sequence, excluded.sequence)
+            """;
+        cmd.Parameters.AddWithValue("$channel_id", channelId);
+        cmd.Parameters.AddWithValue("$sequence", sequence);
+        cmd.ExecuteNonQuery();
     }
 
     public Task StoreEventsAsync(IEnumerable<SequencedEvent> events, CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         using SqliteTransaction transaction = _connection.BeginTransaction();
 
         using SqliteCommand cmd = _connection.CreateCommand();
@@ -69,9 +140,11 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
         cmd.Prepare();
 
+        Dictionary<string, long> latest = [];
         foreach (SequencedEvent sequencedEvent in events)
         {
             VestaEvent evt = sequencedEvent.Event;
+            latest[evt.ChannelId] = Math.Max(latest.GetValueOrDefault(evt.ChannelId), sequencedEvent.Sequence);
             pId.Value = evt.Id.ToString();
             pChannelId.Value = evt.ChannelId;
             pSequence.Value = sequencedEvent.Sequence;
@@ -86,6 +159,11 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
             cmd.ExecuteNonQuery();
         }
 
+        foreach ((string channelId, long sequence) in latest)
+        {
+            RecordPosition(channelId, sequence, transaction);
+        }
+
         transaction.Commit();
         return Task.CompletedTask;
     }
@@ -96,6 +174,7 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
         int limit = 100,
         CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         using SqliteCommand cmd = _connection.CreateCommand();
         cmd.CommandText = """
             SELECT id, channel_id, sequence, timestamp, client_id, event_type, payload, parent_id, signature, received_at
@@ -120,8 +199,9 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
     public Task<long> GetLatestSequenceAsync(string channelId, CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         using SqliteCommand cmd = _connection.CreateCommand();
-        cmd.CommandText = "SELECT COALESCE(MAX(sequence), 0) FROM events WHERE channel_id = $channel_id";
+        cmd.CommandText = "SELECT COALESCE(MAX(sequence), 0) FROM positions WHERE channel_id = $channel_id";
         cmd.Parameters.AddWithValue("$channel_id", channelId);
 
         object? result = cmd.ExecuteScalar();
@@ -131,10 +211,11 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
     public Task EnqueueOutboxAsync(VestaEvent evt, CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         using SqliteCommand cmd = _connection.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO outbox (id, channel_id, timestamp, client_id, event_type, payload, parent_id, signature, created_at, status)
-            VALUES ($id, $channel_id, $timestamp, $client_id, $event_type, $payload, $parent_id, $signature, $created_at, 'pending')
+            INSERT INTO outbox (id, channel_id, timestamp, client_id, event_type, payload, parent_id, signature, created_at, status, hints)
+            VALUES ($id, $channel_id, $timestamp, $client_id, $event_type, $payload, $parent_id, $signature, $created_at, 'pending', $hints)
             """;
         cmd.Parameters.AddWithValue("$id", evt.Id.ToString());
         cmd.Parameters.AddWithValue("$channel_id", evt.ChannelId);
@@ -145,6 +226,7 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
         cmd.Parameters.AddWithValue("$parent_id", evt.ParentId.HasValue ? evt.ParentId.Value.ToString() : (object)DBNull.Value);
         cmd.Parameters.AddWithValue("$signature", (object?)evt.Signature ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$created_at", DateTimeOffset.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$hints", JsonSerializer.Serialize(new TransportHints(evt.Volatile, evt.Replace, evt.Metadata)));
 
         cmd.ExecuteNonQuery();
         return Task.CompletedTask;
@@ -152,12 +234,13 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
     public Task<IReadOnlyList<OutboxEntry>> GetPendingOutboxAsync(CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         using SqliteCommand cmd = _connection.CreateCommand();
         // Returns both 'pending' (never sent) AND 'sent' (sent but not yet confirmed
         // — e.g. crash or disconnect between SEND and ACK). The server-side AppendAsync
         // is idempotent on event id, so re-flushing a 'sent' entry on reconnect is safe.
         cmd.CommandText = """
-            SELECT id, channel_id, timestamp, client_id, event_type, payload, parent_id, signature, created_at, status
+            SELECT id, channel_id, timestamp, client_id, event_type, payload, parent_id, signature, created_at, status, hints
             FROM outbox
             WHERE status IN ('pending', 'sent')
             ORDER BY created_at ASC
@@ -175,6 +258,7 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
     public Task MarkOutboxSentAsync(Guid eventId, CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         using SqliteCommand cmd = _connection.CreateCommand();
         cmd.CommandText = "UPDATE outbox SET status = 'sent' WHERE id = $id";
         cmd.Parameters.AddWithValue("$id", eventId.ToString());
@@ -184,6 +268,7 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
     public Task MarkOutboxConfirmedAsync(Guid eventId, CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         using SqliteCommand cmd = _connection.CreateCommand();
         cmd.CommandText = "DELETE FROM outbox WHERE id = $id";
         cmd.Parameters.AddWithValue("$id", eventId.ToString());
@@ -193,6 +278,7 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
     public Task MarkOutboxRejectedAsync(Guid eventId, string code, CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         // Keep the row (dead-letter) but flip it out of the retry set. 'rejected' is excluded
         // from GetPendingOutboxAsync, so a doomed event is never re-sent on reconnect.
         using SqliteCommand cmd = _connection.CreateCommand();
@@ -204,8 +290,9 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
     public Task<IReadOnlyDictionary<string, long>> GetChannelPositionsAsync(CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         using SqliteCommand cmd = _connection.CreateCommand();
-        cmd.CommandText = "SELECT channel_id, MAX(sequence) FROM events GROUP BY channel_id";
+        cmd.CommandText = "SELECT channel_id, sequence FROM positions";
 
         Dictionary<string, long> positions = [];
         using SqliteDataReader reader = cmd.ExecuteReader();
@@ -221,6 +308,7 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
     public Task<IReadOnlyDictionary<string, IReadOnlyList<TimelineSegment>>> GetTimelinesAsync(CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         using SqliteCommand cmd = _connection.CreateCommand();
         cmd.CommandText = "SELECT channel_id, segments FROM timelines";
 
@@ -236,6 +324,7 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
 
     public Task SaveTimelineAsync(string channelId, IReadOnlyList<TimelineSegment> segments, CancellationToken cancellationToken = default)
     {
+        using Lock.Scope scope = _gate.EnterScope();
         using SqliteCommand cmd = _connection.CreateCommand();
         cmd.CommandText = "INSERT OR REPLACE INTO timelines (channel_id, segments) VALUES ($channel_id, $segments)";
         cmd.Parameters.AddWithValue("$channel_id", channelId);
@@ -289,6 +378,32 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
                 segments        TEXT NOT NULL
             );
             """;
+        cmd.ExecuteNonQuery();
+
+        AddColumnIfMissing("events", "own", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing("outbox", "hints", "TEXT");
+
+        cmd.CommandText = """
+            CREATE INDEX IF NOT EXISTS idx_events_own ON events(channel_id, sequence) WHERE own = 1;
+
+            CREATE TABLE IF NOT EXISTS positions (
+                channel_id      TEXT PRIMARY KEY,
+                sequence        INTEGER NOT NULL
+            );
+
+            INSERT OR IGNORE INTO positions (channel_id, sequence)
+            SELECT channel_id, MAX(sequence) FROM events GROUP BY channel_id;
+            """;
+        cmd.ExecuteNonQuery();
+    }
+
+    private void AddColumnIfMissing(string table, string column, string definition)
+    {
+        using SqliteCommand cmd = _connection.CreateCommand();
+        cmd.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}'";
+        if ((long)cmd.ExecuteScalar()! > 0) return;
+
+        cmd.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition}";
         cmd.ExecuteNonQuery();
     }
 
@@ -345,7 +460,16 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
             _ => OutboxStatus.Pending
         };
 
-        VestaEvent evt = new(id, channelId, timestamp, clientId, eventType, payload, parentId, signature);
+        TransportHints hints = reader.IsDBNull(10)
+            ? new TransportHints(null, false, null)
+            : JsonSerializer.Deserialize<TransportHints>(reader.GetString(10))!;
+
+        VestaEvent evt = new(
+            id, channelId, timestamp, clientId, eventType, payload, parentId, signature,
+            hints.Volatile, hints.Replace, hints.Metadata);
         return new OutboxEntry(evt, createdAt, status);
     }
+
+    // What the relay must be told on PUBLISH but never stores with the event.
+    private sealed record TransportHints(bool? Volatile, bool Replace, JsonElement? Metadata);
 }

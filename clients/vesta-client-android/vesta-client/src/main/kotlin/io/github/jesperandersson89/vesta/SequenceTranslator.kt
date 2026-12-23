@@ -10,6 +10,10 @@ public data class TimelineSegment(
     val epoch: String,
     val relayStart: Long,
     val localStart: Long,
+    /** Whether the channel was private on that relay; `null` when the relay did not say. */
+    val private: Boolean? = null,
+    /** Older history up to this local sequence has been copied to this relay. */
+    val copiedThrough: Long = 0,
 )
 
 /**
@@ -38,6 +42,9 @@ internal class SequenceTranslator {
 
     // Empty between dialling and WELCOME, when no numbering is known: sequences then pass through as they are.
     private var epoch: String = RETIRED
+
+    /** The numbering of the connected relay; pass it back so late work cannot touch another relay's. */
+    val currentEpoch: String get() = synchronized(lock) { epoch }
 
     fun load(timelines: Map<String, List<TimelineSegment>>): Unit = synchronized(lock) {
         for ((channelId: String, segments: List<TimelineSegment>) in timelines) get(channelId).segments = segments
@@ -79,7 +86,13 @@ internal class SequenceTranslator {
     }
 
     /** The relay said WELCOME: from here on, wire sequences are in its numbering. */
-    fun enter(relay: String, relayEpoch: String?, channelIds: List<String>, latestSequences: Map<String, Long>): Unit = synchronized(lock) {
+    fun enter(
+        relay: String,
+        relayEpoch: String?,
+        channelIds: List<String>,
+        latestSequences: Map<String, Long>,
+        privateChannels: List<String>? = null,
+    ): Unit = synchronized(lock) {
         val named: Boolean = !relayEpoch.isNullOrEmpty()
         epoch = if (named) relayEpoch.orEmpty() else urlEpoch(relay)
 
@@ -91,7 +104,47 @@ internal class SequenceTranslator {
             }
         }
 
-        for (channelId: String in channelIds) enterChannel(channelId, get(channelId), latestSequences[channelId])
+        for (channelId: String in channelIds) {
+            val latest: Long? = latestSequences[channelId]
+            enterChannel(channelId, get(channelId), latest)
+            if (latest != null && privateChannels != null) update(channelId, epoch) { it.copy(private = channelId in privateChannels) }
+        }
+    }
+
+    /** The local sequences above [after], up to and including [through]. */
+    data class Range(val after: Long, val through: Long)
+
+    /**
+     * The local ranges that came from other relays and have not been copied to this one. Stops at history that
+     * may be private when this relay's channel is not: a channel nobody created explicitly is public, so
+     * copying there would publish it to everyone.
+     */
+    fun copyRanges(channelId: String, target: String): List<Range> = synchronized(lock) {
+        val segments: List<TimelineSegment> = get(channelId).segments
+        val current: TimelineSegment? = segments.lastOrNull()
+        if (target == RETIRED || current?.epoch != target) return emptyList()
+
+        val copied: Long = segments.filter { it.epoch == target }.maxOf { it.copiedThrough }
+        val ranges: MutableList<Range> = ArrayList()
+        for ((index: Int, segment: TimelineSegment) in segments.dropLast(1).withIndex()) {
+            if (segment.epoch == target) continue
+            val range = Range(maxOf(copied, segment.localStart), localEnd(segments, index))
+            if (range.through <= range.after) continue
+            if (current.private != true && segment.private != false) break
+            ranges += range
+        }
+        ranges
+    }
+
+    fun markCopied(channelId: String, target: String, throughLocal: Long): Unit = synchronized(lock) {
+        update(channelId, target) { it.copy(copiedThrough = maxOf(it.copiedThrough, throughLocal)) }
+    }
+
+    private fun update(channelId: String, target: String, change: (TimelineSegment) -> TimelineSegment) {
+        val channel: Channel = get(channelId)
+        val before: List<TimelineSegment> = channel.segments
+        channel.segments = before.map { if (it.epoch == target) change(it) else it }
+        if (channel.segments != before) changed += channelId
     }
 
     fun toLocal(channelId: String, relaySequence: Long): Long = synchronized(lock) {

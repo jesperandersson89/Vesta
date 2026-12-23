@@ -212,7 +212,7 @@ getting-started, API, limits, persistence, snapshots, relay independence, federa
   connect); clearing the local cache on a move (throws away the user's only copy).
 - **Not changed:** the outbox is still cleared after the insert without checking that a row was written. The
   collision was the reason inserts were lost, and `INSERT OR IGNORE` reports success either way.
-- **Limits.** (a) History is not copied to the new relay; that is still Features B and C. (b) A database from before this
+- **Limits.** (a) History is not copied unless the app opts in (*History copy* below), and then only by returning authors. (b) A database from before this
   change whose *first* connection afterwards is to a different, longer-numbered relay is still taken at its word,
   because nothing recorded where its numbers came from. (c) A restored backup needs its epoch cleared
   (`docs/operating-a-relay.md`), or a client that returns after the relay has passed its position skips the
@@ -224,6 +224,34 @@ getting-started, API, limits, persistence, snapshots, relay independence, federa
   *surviving* sequence, which drops when events expire; it now reads `channel_sequences`.
 - **Release order:** either side can ship first. The full fix needs both; a new relay alone already delivers
   to old clients whose position is above its own numbering, but their stores still drop the colliding events.
+
+**History copy: an app-level opt-in to bring history to a new relay (built 2026-12-23, unreleased).** First step of
+Feature C. How to use it and what stays behind: `docs/protocol.md`, *Copying history to a new relay*.
+
+- **Off by default, chosen by the app developer** (`VestaAppConfig.HistoryCopy` = `Off` | `OwnEvents`, plus a per-event
+  filter), because some apps must not have old data brought back and some projections cannot take it late.
+  `All` (other people's events) is deliberately not in the enum yet: it needs Feature B and its threat review.
+- **No per-app flag on the relay**, although first proposed. A copied event is an ordinary signed publish by its author, so
+  the relay could not enforce the flag. It would also have to be set by the owner on every new relay, which fails exactly
+  when the owner is gone. Instead the *operator* can withdraw the `history-copy` feature
+  (`Protocol:AllowHistoryCopy`), which well-behaved clients respect. `All` can and should have a real relay-side flag.
+- **Only events this device published.** TTL and `replace` are unsigned hints that only the publisher still sees (the
+  relay never returns them), so the store decides at ACK time (`StoreOwnEventAsync`). Events cached by older SDKs have
+  unknown hints and are never copied.
+- **Sent without `replace`.** With it, copying an old status after a new one was published would delete the new one.
+- **Private history never lands in a public channel.** The first publish on a new relay creates a channel implicitly as
+  *public*. `WELCOME.privateChannels` is remembered per relay, and unknown counts as private.
+- **Progress per relay** is `TimelineSegment.CopiedThrough`, saved per event. Three `QUOTA_EXCEEDED` in a row stop the
+  copy without moving past them; a single one is skipped as an oversized event.
+- **Stores now save the position separately** (`positions` table) instead of deriving it from the highest stored event.
+  Otherwise a relay holding copies of known events would re-deliver them on every connect.
+- **Fixed on the way:** the C# outbox dropped `metadata`, `replace` and `volatile`, so an expiring event published offline
+  became permanent (Python dropped `volatile`). A volatile event queued offline was re-sent on every connect, because it is
+  never ACKed (TS, Kotlin); all four now send it once. `SqliteClientEventStore` (C#) now locks its shared connection.
+- **Still open (security, existed before this):** after a move, *new* publishes to a private channel that nobody
+  re-created also go into an implicitly created public channel. Payloads are safe only on encrypted channels.
+  `privateChannels` gives SDKs what they need to refuse or warn; decide the behaviour (it is a breaking change for apps
+  that rely on it) and who re-creates the channel and its member list.
 
 **Open: Android SDK and `examples/todo-android` (#34)**, as of 0.4.3 (2026-12-02):
 
@@ -990,7 +1018,7 @@ operator-blind log does well.
   (count against the author or the forwarder?), and `receivedAt` meaning "received by this relay", not "written".
   Paired with a pluggable **local transport** on Android (the `VestaSocketFactory` seam is the natural hook;
   Nearby Connections needs Play Services, Wi-Fi Direct does not).
-- **C. Relay re-seed from client logs (Layer C, deferred).** An owner-authorised bulk import into an empty relay that
+- **C. Relay re-seed from client logs (Layer C; own events ✅, see *History copy* under Status).** An owner-authorised bulk import into an empty relay that
   keeps the original event ids and *relative* order. Fresh sequence numbers on the new relay are
   handled by relay epochs and local sequences (see *Relay moves* under Status): stores keep one copy per event id. A
   re-seeded relay does re-deliver known events once to each client. Probably also an admin `/admin/import` for the
@@ -1125,8 +1153,8 @@ change (table in `.github/copilot-instructions.md`). Stop and ask on environment
 - Python dev interpreter: `.venv` at the repo root (`.venv\Scripts\python.exe`; the Store `python` on PATH
   lacks `cryptography`). Run `python -m unittest discover -s tests` **from `clients/vesta-client-py`**
   (from the repo root the package is not importable). TS: `npm test` in `clients/vesta-client-ts`.
-- Expected test totals (all green): C# 255 Core + 161 Client + 251 Server (incl. Testcontainers Postgres
-  tests) + 9 AccountServer; TS 177; Py 194; Android 300 JVM (3 relay-interop tests skipped without `VESTA_RELAY_URL`) + 6 instrumented (`connectedDebugAndroidTest`, needs an emulator; not in CI); `timecapsule-android` 13 JVM + 1 relay flow test (skipped without `VESTA_RELAY_URL`). Docker **is** available in this dev environment, so run the full server suite
+- Expected test totals (all green): C# 255 Core + 170 Client + 251 Server (incl. Testcontainers Postgres
+  tests) + 9 AccountServer; TS 182; Py 201; Android 309 JVM (3 relay-interop tests skipped without `VESTA_RELAY_URL`) + 6 instrumented (`connectedDebugAndroidTest`, needs an emulator; not in CI); `timecapsule-android` 13 JVM + 1 relay flow test (skipped without `VESTA_RELAY_URL`). Docker **is** available in this dev environment, so run the full server suite
   (about 3–4 min); don't skip the Postgres tests. `build.yml` lists test projects explicitly: add new ones there.
 - **Linux dev box (Bazzite) with rootless Podman:** the full suites run with `DOTNET_ROOT=~/.dotnet`,
   `DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock` and `TESTCONTAINERS_RYUK_DISABLED=true` for Testcontainers,

@@ -81,6 +81,10 @@ export const NAMESPACE_ERROR_CODES: ReadonlySet<string> = new Set([
 /** How long a freshly adopted relay must stay free of namespace errors before it is committed. */
 export const RELAY_ADOPT_PROBATION_MS = 1500;
 
+/** Pacing of the history copy; it leaves most of the per-client rate limit to live events. */
+export const historyCopyTiming = { intervalMs: 200, replyTimeoutMs: 30_000, retryMs: 5_000, maxRetryMs: 300_000 };
+const MAX_REFUSED_COPIES = 3;
+
 const NIL_EVENT_ID = "00000000-0000-0000-0000-000000000000";
 
 /** Rewrite the first path segment of a channel id from `from` to `to` (protocol channels are left alone). */
@@ -93,6 +97,36 @@ export function remapChannel(
     if (channelId.startsWith("vesta/")) return channelId;
     if (channelId === from) return to;
     return channelId.startsWith(from + "/") ? to + channelId.slice(from.length) : channelId;
+}
+
+/** A promise that rejects on abort or timeout, and never leaves a timer behind to keep the process alive. */
+function abortable<T>(signal: AbortSignal, timeoutMs: number | null, start: (resolve: (value: T) => void) => void): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const settle = (finish: () => void): void => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", onAbort);
+            finish();
+        };
+        const onAbort = (): void => settle(() => reject(new Error("Connection closed")));
+        const timer = timeoutMs === null ? undefined : setTimeout(() => settle(() => reject(new Error("No reply"))), timeoutMs);
+        if (signal.aborted) {
+            onAbort();
+            return;
+        }
+        signal.addEventListener("abort", onAbort);
+        try {
+            start((value) => settle(() => resolve(value)));
+        } catch (error) {
+            settle(() => reject(error));
+        }
+    });
+}
+
+function pause(signal: AbortSignal, ms: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return abortable<void>(signal, null, (resolve) => {
+        timer = setTimeout(resolve, ms);
+    }).finally(() => clearTimeout(timer));
 }
 
 function mapKeys(source: Record<string, number>, map: (key: string) => string): Record<string, number> {
@@ -302,6 +336,8 @@ export class VestaConnection {
     private timelinesLoading: Promise<void> | null = null;
     private timelinesLoaded: boolean;
     private dialledRelay = "";
+    private copyInFlight: { event: VestaEvent; reply(error: ErrorMessage | null): void } | null = null;
+    private copyAbort: AbortController | null = null;
 
     constructor(options: VestaConnectionOptions) {
         const directory: RelayDirectory | undefined =
@@ -482,6 +518,7 @@ export class VestaConnection {
 
         this.socket.addEventListener("close", (ev) => {
             if (this.retiredSockets.has(socket)) return;
+            this.copyAbort?.abort();
             this._isConnected = false;
             this.socket = null;
             const reached = this.attemptReachedWelcome;
@@ -1162,6 +1199,7 @@ export class VestaConnection {
     private handleMessage(raw: ServerMessage): void {
         const msg: ServerMessage = this.toLocalSequences(this.mapInbound(raw));
         this.saveTimelines();
+        if (this.handleCopyReply(msg)) return;
         switch (msg.type) {
             case "CHALLENGE":
                 // Prove we hold the key behind the announced clientId; WELCOME follows on success.
@@ -1177,7 +1215,7 @@ export class VestaConnection {
                 const wasReconnect = this.hasReachedWelcomeOnce;
                 const registerFirst: boolean = this.registerOnConnect;
                 const requested: string[] = this._channels;
-                this.sequences.enter(this.dialledRelay, msg.epoch, requested, msg.latestSequences);
+                this.sequences.enter(this.dialledRelay, msg.epoch, requested, msg.latestSequences, msg.privateChannels);
                 this.saveTimelines();
                 this.namespaceConfirmed =
                     !registerFirst &&
@@ -1214,7 +1252,7 @@ export class VestaConnection {
                     this.subscribe(this.relayDirectory.manifestChannel, 0);
                 }
                 if (this.localStore) {
-                    void this.flushOutbox();
+                    void this.flushOutbox().then(() => this.copyHistory());
                 }
                 void this.refreshPeerCache(this.activeRelay);
                 break;
@@ -1324,6 +1362,7 @@ export class VestaConnection {
             }
             this.namespaceConfirmed = true;
             if (this.localStore) await this.flushOutbox();
+            void this.copyHistory();
         } catch {
             // Socket dropped mid-setup; the next connect repeats the handshake.
         }
@@ -1420,6 +1459,7 @@ export class VestaConnection {
                     ...msg,
                     channels: msg.channels.map(map),
                     latestSequences: msg.latestSequences ? mapKeys(msg.latestSequences, map) : msg.latestSequences,
+                    privateChannels: msg.privateChannels?.map(map),
                 };
             case "EVENT":
                 return {
@@ -1462,11 +1502,8 @@ export class VestaConnection {
         const evt = this.pendingPublishes.get(ack.eventId);
         if (evt) {
             this.pendingPublishes.delete(ack.eventId);
-            await this.localStore.storeEvent({
-                event: evt,
-                sequence: ack.sequence,
-                receivedAt: new Date().toISOString(),
-            });
+            const sequenced: SequencedEvent = { event: evt, sequence: ack.sequence, receivedAt: new Date().toISOString() };
+            await (this.localStore.storeOwnEvent?.(sequenced) ?? this.localStore.storeEvent(sequenced));
         }
         await this.localStore.markOutboxConfirmed(ack.eventId);
     }
@@ -1499,7 +1536,13 @@ export class VestaConnection {
                     channelId: entry.event.channelId,
                     event: entry.event,
                 });
-                await this.localStore.markOutboxSent(entry.event.id);
+                if (entry.event.volatile) {
+                    // Relayed, never stored, never ACKed: there is nothing to wait for.
+                    this.pendingPublishes.delete(entry.event.id);
+                    await this.localStore.markOutboxConfirmed(entry.event.id);
+                } else {
+                    await this.localStore.markOutboxSent(entry.event.id);
+                }
             } catch {
                 // Socket dropped mid-flush. The remaining entries stay in the
                 // outbox and will be picked up on the next WELCOME.
@@ -1507,6 +1550,98 @@ export class VestaConnection {
                 return;
             }
         }
+    }
+
+    /**
+     * Re-publish this device's own events that came from other relays (`VestaAppConfig.historyCopy`). Progress is
+     * saved per event, and appends are idempotent on event id, so an interrupted copy continues on the next connect.
+     */
+    private async copyHistory(): Promise<void> {
+        const config: VestaAppConfig | undefined = this.relayDirectory?.config;
+        const store = this.localStore;
+        if (config?.historyCopy !== "ownEvents" || !store?.getOwnEvents) return;
+        if (!this._isConnected || !this.supportsFeature(RelayFeatures.HistoryCopy)) return;
+
+        const abort = new AbortController();
+        this.copyAbort = abort;
+        const epoch: string = this.sequences.currentEpoch;
+        try {
+            for (const channelId of [...this._channels]) {
+                await this.copyChannel(channelId, epoch, store.getOwnEvents.bind(store), abort.signal, config);
+            }
+        } catch {
+            // Connection or store went away: the next connect resumes from the saved position.
+        }
+    }
+
+    private async copyChannel(
+        channelId: string,
+        epoch: string,
+        getOwnEvents: NonNullable<ClientEventStore["getOwnEvents"]>,
+        signal: AbortSignal,
+        config: VestaAppConfig,
+    ): Promise<void> {
+        let refused = 0;
+        for (const { after, through } of this.sequences.copyRanges(channelId, epoch)) {
+            let cursor = after;
+            for (;;) {
+                const page = await getOwnEvents(channelId, cursor, through);
+                if (page.length === 0) break;
+                for (const { event, sequence } of page) {
+                    cursor = sequence;
+                    if (event.clientId === this.clientId && config.historyCopyFilter?.(event) !== false) {
+                        const refusal = await this.copyEvent(event, signal);
+
+                        // QUOTA_EXCEEDED can mean this one event is too big, or that nothing fits any more.
+                        // Anything else is about the channel or the app, so trying further events is pointless.
+                        if (refusal && (refusal.code !== "QUOTA_EXCEEDED" || ++refused >= MAX_REFUSED_COPIES)) return;
+                        if (refusal) continue;
+                        refused = 0;
+                    }
+                    if (refused > 0) continue;
+                    this.sequences.markCopied(channelId, epoch, sequence);
+                    this.saveTimelines();
+                }
+            }
+            if (refused > 0) return;
+            this.sequences.markCopied(channelId, epoch, through);
+            this.saveTimelines();
+        }
+    }
+
+    /** Resolves with null once the relay has the event, or with the error if it will never take it. */
+    private async copyEvent(event: VestaEvent, signal: AbortSignal): Promise<ErrorMessage | null> {
+        // Sent without `replace`: it would remove a newer event of this type published here already.
+        const { replace: _replace, metadata: _metadata, volatile: _volatile, ...plain } = event;
+        let retryMs: number = historyCopyTiming.retryMs;
+        for (;;) {
+            const error = await abortable<ErrorMessage | null>(signal, historyCopyTiming.replyTimeoutMs, (resolve) => {
+                this.copyInFlight = { event, reply: resolve };
+                this.sendRaw({ type: "PUBLISH", channelId: event.channelId, event: plain });
+            }).finally(() => {
+                if (this.copyInFlight?.event === event) this.copyInFlight = null;
+            });
+            if (error && !classifyErrorCode(error.code).isTransient) return error;
+
+            await pause(signal, error ? retryMs : historyCopyTiming.intervalMs);
+            if (!error) return null;
+            retryMs = Math.min(retryMs * 2, historyCopyTiming.maxRetryMs);
+        }
+    }
+
+    /** Replies to copied events are the SDK's own business: the app never published them now. */
+    private handleCopyReply(msg: ServerMessage): boolean {
+        const copy = this.copyInFlight;
+        if (!copy || (msg.type !== "ACK" && msg.type !== "ERROR") || msg.eventId !== copy.event.id) return false;
+        if (msg.type === "ERROR") {
+            copy.reply(msg);
+            return true;
+        }
+        // Already stored under its original sequence; this records the position on the new relay.
+        this.advanceSequence(msg.channelId, msg.sequence);
+        void this.localStore?.storeEvent({ event: copy.event, sequence: msg.sequence, receivedAt: new Date().toISOString() });
+        copy.reply(null);
+        return true;
     }
 
     private sendRaw(msg: ClientMessage): void {
@@ -1533,6 +1668,7 @@ export class VestaConnection {
 
     private restart(): void {
         this.cancelReconnect();
+        this.copyAbort?.abort();
         if (this.socket) {
             this.retiredSockets.add(this.socket);
             this.socket.close(1000, "Reconnecting");

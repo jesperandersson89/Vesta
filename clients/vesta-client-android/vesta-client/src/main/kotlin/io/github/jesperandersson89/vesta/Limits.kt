@@ -4,6 +4,9 @@ package io.github.jesperandersson89.vesta
 public object RelayFeatures {
     /** The relay enforces the encrypted envelope on encrypted channels and understands `REVOKE_ACCESS`. */
     public const val ENCRYPTED_CHANNELS: String = "encrypted-channels"
+
+    /** The operator accepts clients re-publishing their own older events after a move from another relay. */
+    public const val HISTORY_COPY: String = "history-copy"
 }
 
 /** Codes the relay puts in `ERROR` messages that the SDK treats specially. */

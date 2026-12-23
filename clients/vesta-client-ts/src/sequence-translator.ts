@@ -8,6 +8,10 @@ export interface TimelineSegment {
     epoch: string;
     relayStart: number;
     localStart: number;
+    /** Whether the channel was private on that relay; absent when the relay did not say. */
+    private?: boolean;
+    /** Older history up to this local sequence has been copied to this relay. */
+    copiedThrough?: number;
 }
 
 interface Channel {
@@ -32,6 +36,11 @@ export class SequenceTranslator {
 
     // Empty between dialling and WELCOME, when no numbering is known: sequences then pass through as they are.
     private epoch: string = RETIRED;
+
+    /** The numbering of the connected relay; pass it back so late work cannot touch another relay's. */
+    get currentEpoch(): string {
+        return this.epoch;
+    }
 
     load(timelines: Record<string, TimelineSegment[]>): void {
         for (const [channelId, segments] of Object.entries(timelines)) {
@@ -87,6 +96,7 @@ export class SequenceTranslator {
         epoch: string | null | undefined,
         channels: readonly string[],
         latestSequences?: Record<string, number> | null,
+        privateChannels?: readonly string[] | null,
     ): void {
         this.epoch = epoch || urlEpoch(relay);
 
@@ -99,8 +109,51 @@ export class SequenceTranslator {
         }
 
         for (const channelId of channels) {
-            this.enterChannel(channelId, this.get(channelId), latestSequences?.[channelId]);
+            const latest = latestSequences?.[channelId];
+            this.enterChannel(channelId, this.get(channelId), latest);
+            if (latest !== undefined && privateChannels) {
+                const isPrivate = privateChannels.includes(channelId);
+                for (const segment of this.segmentsOf(channelId, this.epoch)) {
+                    if (segment.private === isPrivate) continue;
+                    segment.private = isPrivate;
+                    this.changed.add(channelId);
+                }
+            }
         }
+    }
+
+    /**
+     * The local ranges (after, through] that came from other relays and have not been copied to this one.
+     * Stops at history that may be private when this relay's channel is not: a channel nobody created
+     * explicitly is public, so copying there would publish it to everyone.
+     */
+    copyRanges(channelId: string, epoch: string): { after: number; through: number }[] {
+        const { segments } = this.get(channelId);
+        const target = segments[segments.length - 1];
+        if (epoch === RETIRED || target?.epoch !== epoch) return [];
+
+        const copied = Math.max(...this.segmentsOf(channelId, epoch).map((s) => s.copiedThrough ?? 0));
+        const ranges: { after: number; through: number }[] = [];
+        for (const [i, segment] of segments.slice(0, -1).entries()) {
+            if (segment.epoch === epoch) continue;
+            const range = { after: Math.max(copied, segment.localStart), through: localEnd(segments, i) };
+            if (range.through <= range.after) continue;
+            if (target.private !== true && segment.private !== false) break;
+            ranges.push(range);
+        }
+        return ranges;
+    }
+
+    markCopied(channelId: string, epoch: string, throughLocal: number): void {
+        for (const segment of this.segmentsOf(channelId, epoch)) {
+            if ((segment.copiedThrough ?? 0) >= throughLocal) continue;
+            segment.copiedThrough = throughLocal;
+            this.changed.add(channelId);
+        }
+    }
+
+    private segmentsOf(channelId: string, epoch: string): TimelineSegment[] {
+        return this.get(channelId).segments.filter((s) => s.epoch === epoch);
     }
 
     toLocal(channelId: string, relaySequence: number): number {
