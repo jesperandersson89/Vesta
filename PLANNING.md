@@ -276,6 +276,23 @@ Feature C. How to use it and what stays behind: `docs/protocol.md`, *Copying his
   (c) C# does not re-subscribe channels added with `SubscribeAsync` after a reconnect, so it only learns from an
   `ACK` that such a channel is private; the other SDKs do.
 
+**Open: versions and compatibility (noted 2026-12-23, not started; do before the release flag becomes YES).**
+
+- **Today:** neither `HELLO` nor `WELCOME` carries a version, so a relay cannot tell which SDKs are in use or refuse a broken
+  one. Compatibility rests on habit: new fields are optional, unknown fields are ignored, and clients check
+  `WELCOME.features`. No test runs old SDKs against a new relay or the reverse.
+- **Bug (confirmed on a running relay):** an unknown message `type` drops the connection. Deserialization throws
+  `JsonException` before the `UNKNOWN_MESSAGE` reply in `ProtocolHandler` can be reached. From reading the code, the C#
+  and Python SDKs also drop the connection on an unknown message; TS and Kotlin ignore it.
+- **Proposed:** (1) a protocol version number in `HELLO` and `WELCOME`, raised only for breaking changes, with a clear
+  "please upgrade" error on mismatch; (2) client name and version in `HELLO` (`vesta-ts/0.6.0`) for logs and statistics
+  only, never for behaviour, because a client can send anything; (3) the relay and all SDKs survive unknown messages.
+  Clients released without (1) and (2) can never be identified later.
+- **At release:** add tests of old SDKs against a new relay and the reverse.
+- **Optional cleanup while unreleased:** remove the code that only serves older versions: telling relays without an epoch
+  apart by URL, holding private events back from relays without `private-publish`, and upgrading old local databases. The
+  release-order notes in the entries above can go too.
+
 **Open: Android SDK and `examples/todo-android` (#34)**, as of 0.4.3 (2026-12-02):
 
 - **Compose relay picker.** The SDK ships the headless `RelayRecoverySession` (a `StateFlow` snapshot plus
