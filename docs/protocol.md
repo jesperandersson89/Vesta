@@ -10,11 +10,14 @@ client                            server
   │── HELLO ──────────────────────▶│
   │       (clientId, channels[],   │
   │        lastSequences{},        │
+  │        positions{}?,           │
   │        publicKey?)             │
   │                                 │
   │◀──────────────────── WELCOME ──│
   │             (serverId,         │
-  │              channels[])       │
+  │              channels[],       │
+  │              epoch,            │
+  │              latestSequences{})│
   │                                 │
   │◀───────── EVENTS_BATCH (×N) ──│  ← catch-up since lastSequences (paged, see below)
   │                                 │
@@ -30,11 +33,26 @@ A client may subscribe to additional channels mid-session (`SUBSCRIBE`), request
 
 Catch-up (after `HELLO` or `SUBSCRIBE { fromSequence }`) arrives as one or more `EVENTS_BATCH` frames per channel, each holding at most the relay's `Protocol:MaxFetchLimit` events (default 1000), in ascending sequence order; a shorter-than-full batch is the last one. `FETCH` limits are clamped to the same value, so clients paging manually should continue from `lastSequence + 1`. Because the clamp is relay configuration the client cannot see, a short `FETCH` page does not prove the end of the channel: the SDKs' paging helpers (`FetchAllAsync` / `fetchAll` / `fetch_all`) keep requesting until the relay returns an empty page. Rejections of a `FETCH` (`ACCESS_DENIED`, `CHANNEL_DELETED`, `INVALID_CHANNEL`, `UNKNOWN_APP`, `APP_NOT_ALLOWED`) carry the `channelId` so a client can tell which request failed.
 
+### Positions and relay epochs
+
+A `sequence` only means something on the relay that assigned it: another relay, or the same relay after its database was wiped, numbers its channels from 1 again. Each relay database therefore has an **epoch**, a random id created with it and sent in `WELCOME.epoch`. Positions from different epochs are never compared.
+
+- **`HELLO.positions`** is `{ epoch: { channelId: sequence } }`: the last sequence the client saw under each epoch it knows. The client sends it before it knows which relay it reached; the relay uses the entry for its own epoch.
+- **`HELLO.lastSequences`** is the fallback, used for a channel with no entry under the relay's epoch. A client that knows its position belongs to another relay sends `0` here.
+- **A position higher than the last assigned sequence** cannot have come from this numbering, so the relay catches the client up from the start. This also covers clients that predate epochs, and a database restored from a backup.
+- **`WELCOME.latestSequences`** carries that last assigned sequence for each subscribed channel, so the client reaches the same conclusion. It counts events that have since expired or been pruned.
+
+Both sides ignore the fields when the other does not send them. Against a relay without an epoch, the SDKs tell numberings apart by URL.
+
+**What apps see.** The SDKs give each channel one continuous *local* numbering that carries on across relays, and translate at the wire. Event callbacks, the local store, projections, snapshots, `updateSequence` and `fromSequence` / `toSequence` all use local sequences. They equal the relay's own numbers until the channel has moved. After a move, `FETCH` only reaches what the *current* relay holds; read older history from the local store. Local sequences differ between devices, so do not put them in payloads: refer to events by `id`.
+
+Delivery stays **at least once**. A relay that lost its data can later hand out an event the client already has; the store keeps one copy per event id, but callbacks fire again. `AppendOnlyLog`, `LwwMap` and `LwwRegister` tolerate that; a custom reducer that counts or adds must skip ids it has seen.
+
 ## Client → Server messages
 
 | `type`          | Record                 | Purpose                                                                                                                                                                                                                                                                                                                                      |
 | ---------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HELLO`          | `HelloMessage`         | Handshake. Declares `clientId`, channels to resume, last-seen sequence per channel, optional Ed25519 public key.                                                                                                                                                                                                                             |
+| `HELLO`          | `HelloMessage`         | Handshake. Declares `clientId`, channels to resume, last-seen sequence per channel (see [Positions and relay epochs](#positions-and-relay-epochs)), optional Ed25519 public key.                                                                                                                                                                                                                             |
 | `PUBLISH`        | `PublishMessage`       | Append an event to a channel. Server validates, assigns sequence, broadcasts. Idempotent on `event.id`: re-publishing an event the server has already stored returns the original `ACK` (same `sequence`) and does **not** allocate a new slot — clients can safely retry after a dropped `ACK`.                                             |
 | `SUBSCRIBE`      | `SubscribeMessage`     | Subscribe to a channel, optionally resuming from `fromSequence`.                                                                                                                                                                                                                                                                             |
 | `PROVE`          | `ProveMessage`         | Answer to a `CHALLENGE`: Ed25519 signature over the nonce, proving the client holds the key behind its `clientId`. See [HELLO key-possession proof](#hello-key-possession-proof). |
@@ -51,7 +69,7 @@ Catch-up (after `HELLO` or `SUBSCRIBE { fromSequence }`) arrives as one or more 
 | `type`        | Record               | Purpose                                                                                                                                                                                                                                                        |
 | -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHALLENGE`    | `ChallengeMessage`   | Sent instead of `WELCOME` when a `HELLO` set `proofSupported` and carried a `publicKey`: `(nonce)`. The client must reply `PROVE` before the handshake completes. |
-| `WELCOME`      | `WelcomeMessage`     | Response to `HELLO`. Confirms connection and lists accessible channels. `features` lists optional relay capabilities (see [Relay features](#relay-features)); absent on older relays.                                                                                                                                                        |
+| `WELCOME`      | `WelcomeMessage`     | Response to `HELLO`. Confirms connection and lists accessible channels. `features` lists optional relay capabilities (see [Relay features](#relay-features)); absent on older relays. `epoch` and `latestSequences` identify the relay's numbering (see [Positions and relay epochs](#positions-and-relay-epochs)).                                                                                                                                                        |
 | `EVENT`        | `EventMessage`       | A single real-time event pushed to subscribers: `(channelId, event, sequence, receivedAt)`.                                                                                                                                                                    |
 | `EVENTS_BATCH` | `EventsBatchMessage` | A batch of `SequencedEvent` (response to `FETCH` or initial catch-up after `HELLO`).                                                                                                                                                                           |
 | `ACK`          | `AckMessage`         | Acknowledges a `PUBLISH`: `(channelId, eventId, sequence)`. Also answers a successful `REGISTER_APP`, `CREATE_CHANNEL`, `GRANT_ACCESS` and `DELETE_CHANNEL` with the nil event id (`00000000-0000-0000-0000-000000000000`) and sequence `0`; all three SDKs surface it through their ack callback/event, so an app can tell a control request succeeded (failures arrive as `ERROR`). |

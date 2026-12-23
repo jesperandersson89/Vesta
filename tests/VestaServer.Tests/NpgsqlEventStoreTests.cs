@@ -189,6 +189,33 @@ public sealed class NpgsqlEventStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetLatestSequenceAsync_AfterEventsWereDeleted_StillReturnsTheLastAssigned()
+    {
+        await _store.AppendAsync(CreateEvent("test/pruned"));
+        await _store.AppendAsync(CreateEvent("test/pruned"));
+        await using NpgsqlCommand delete = _dataSource.CreateCommand("DELETE FROM events WHERE channel_id = 'test/pruned'");
+        await delete.ExecuteNonQueryAsync();
+
+        Assert.Equal(2L, await _store.GetLatestSequenceAsync("test/pruned"));
+    }
+
+    [Fact]
+    public async Task RelayEpoch_LoadedByEveryInstanceOnADatabase_IsTheSameUntilItIsCleared()
+    {
+        RelayEpoch first = new();
+        RelayEpoch second = new();
+        await first.LoadAsync(_dataSource);
+        await second.LoadAsync(_dataSource);
+        Assert.Equal(first.Value, second.Value);
+
+        await using NpgsqlCommand clear = _dataSource.CreateCommand("DELETE FROM relay_metadata WHERE key = 'epoch'");
+        await clear.ExecuteNonQueryAsync();
+        RelayEpoch rotated = new();
+        await rotated.LoadAsync(_dataSource);
+        Assert.NotEqual(first.Value, rotated.Value);
+    }
+
+    [Fact]
     public async Task AppendAsync_PreservesOptionalFields()
     {
         Guid parentId = Guid.NewGuid();

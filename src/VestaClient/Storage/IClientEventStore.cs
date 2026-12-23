@@ -5,12 +5,16 @@ namespace Vesta;
 /// Client-side local storage abstraction.
 /// Stores events received from the server (already sequenced) and
 /// manages the outbox for events created offline.
+/// <para>
+/// Sequences in the store are local: one continuous numbering per channel that <see cref="VestaConnection"/>
+/// keeps across relays. They equal the relay's own as long as the channel has lived on a single relay.
+/// </para>
 /// </summary>
 public interface IClientEventStore
 {
     /// <summary>
     /// Store a sequenced event received from the server.
-    /// Idempotent — duplicate (channelId, sequence) pairs are ignored.
+    /// Idempotent — an event id or (channelId, sequence) pair that is already stored is ignored.
     /// </summary>
     Task StoreEventAsync(SequencedEvent sequencedEvent, CancellationToken cancellationToken = default);
 
@@ -73,6 +77,22 @@ public interface IClientEventStore
     /// Used on reconnect to request catch-up from the server.
     /// </summary>
     Task<IReadOnlyDictionary<string, long>> GetChannelPositionsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The saved timeline of every channel: which local sequences came from which relay numbering.
+    /// Stores that keep the default remember this only for the lifetime of the connection, and may skip
+    /// events when the app restarts after moving between relays.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, IReadOnlyList<TimelineSegment>>> GetTimelinesAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<TimelineSegment>>>(
+            new Dictionary<string, IReadOnlyList<TimelineSegment>>());
+
+    /// <summary>
+    /// Replace the saved timeline of a channel. Called when the channel is first seen and when it moves to
+    /// another relay, always before events from that relay are stored.
+    /// </summary>
+    Task SaveTimelineAsync(string channelId, IReadOnlyList<TimelineSegment> segments, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
 }
 
 /// <summary>

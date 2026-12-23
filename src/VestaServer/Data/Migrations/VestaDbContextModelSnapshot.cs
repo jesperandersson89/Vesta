@@ -427,6 +427,22 @@ namespace VestaServer.Data.Migrations
 
                     b.ToTable("events", (string)null);
                 });
+
+            modelBuilder.Entity("VestaServer.Data.Entities.RelayMetadataEntity", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("value");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("relay_metadata", (string)null);
+                });
 #pragma warning restore 612, 618
         }
     }

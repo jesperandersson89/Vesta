@@ -14,10 +14,20 @@ public sealed record ChallengeMessage(string Nonce) : ProtocolMessage;
 /// <see cref="Features"/> names optional relay capabilities (see <see cref="RelayFeatures"/>); it is
 /// <c>null</c> on relays that predate the field, which clients must treat as "no optional features".
 /// </summary>
+/// <param name="Epoch">
+/// Identifies the sequence numbering of this relay's database. Sequences from different epochs are not
+/// comparable. <c>null</c> on relays that predate the field.
+/// </param>
+/// <param name="LatestSequences">
+/// The last sequence assigned in each channel subscribed by the HELLO. A client whose position is
+/// higher holds events this relay has lost (wiped or restored database) and is caught up from the start.
+/// </param>
 public sealed record WelcomeMessage(
     string ServerId,
     IReadOnlyList<string> Channels,
-    IReadOnlyList<string>? Features = null
+    IReadOnlyList<string>? Features = null,
+    string? Epoch = null,
+    IReadOnlyDictionary<string, long>? LatestSequences = null
 ) : ProtocolMessage;
 
 /// <summary>

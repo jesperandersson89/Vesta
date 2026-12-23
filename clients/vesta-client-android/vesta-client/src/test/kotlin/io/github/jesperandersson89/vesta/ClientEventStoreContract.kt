@@ -37,6 +37,23 @@ abstract class ClientEventStoreContract {
     }
 
     @Test
+    fun storeEvent_sameIdUnderAnotherSequence_isIgnored() = runBlocking {
+        val store: ClientEventStore = createStore()
+        store.storeEvent(sequenced("a/b", 1))
+        store.storeEvent(sequenced("a/b", 1).copy(sequence = 9))
+        assertEquals(listOf(1L), store.getEvents("a/b", 0).map { it.sequence })
+    }
+
+    @Test
+    fun timelines_savedTwice_returnTheLatestPerChannel() = runBlocking {
+        val store: ClientEventStore = createStore()
+        val moved: List<TimelineSegment> = listOf(TimelineSegment("e1", 0, 0), TimelineSegment("", 4, 10))
+        store.saveTimeline("a/b", listOf(TimelineSegment("e1", 0, 0)))
+        store.saveTimeline("a/b", moved)
+        assertEquals(mapOf("a/b" to moved), store.getTimelines())
+    }
+
+    @Test
     fun outbox_lifecycle_pendingSentConfirmedAndRejected() = runBlocking {
         val store: ClientEventStore = createStore()
         store.enqueueOutbox(event("a/b", "1"))

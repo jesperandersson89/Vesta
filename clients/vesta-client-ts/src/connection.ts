@@ -1,3 +1,4 @@
+import { SequenceTranslator } from "./sequence-translator.js";
 import type { ClientEventStore } from "./storage.js";
 import type {
     AckMessage,
@@ -92,6 +93,10 @@ export function remapChannel(
     if (channelId.startsWith("vesta/")) return channelId;
     if (channelId === from) return to;
     return channelId.startsWith(from + "/") ? to + channelId.slice(from.length) : channelId;
+}
+
+function mapKeys(source: Record<string, number>, map: (key: string) => string): Record<string, number> {
+    return Object.fromEntries(Object.entries(source).map(([key, value]) => [map(key), value]));
 }
 
 // ── WebSocket abstraction ────────────────────────────────────────────────────
@@ -293,6 +298,10 @@ export class VestaConnection {
     private readonly identity: VestaIdentity | undefined;
     private readonly localStore: ClientEventStore | undefined;
     private readonly pendingPublishes = new Map<string, VestaEvent>();
+    private readonly sequences = new SequenceTranslator();
+    private timelinesLoading: Promise<void> | null = null;
+    private timelinesLoaded: boolean;
+    private dialledRelay = "";
 
     constructor(options: VestaConnectionOptions) {
         const directory: RelayDirectory | undefined =
@@ -325,6 +334,7 @@ export class VestaConnection {
         this.identity = options.identity;
         this.publicKey = options.publicKey ?? options.identity?.publicKeyB64;
         this.localStore = options.localStore;
+        this.timelinesLoaded = !options.localStore;
         this.relayDirectory = directory;
 
         // Default all channels to sequence 0
@@ -403,13 +413,7 @@ export class VestaConnection {
             throw new Error(`Relay '${url}' is not in the current candidate list.`);
         }
         this.activeRelayIndex = idx;
-        this.cancelReconnect();
-        if (this.socket) {
-            this.socket.close(1000, "Switching relay");
-            this.socket = null;
-        }
-        this._isConnected = false;
-        this.connect();
+        this.restart();
     }
 
     // ── Connection lifecycle ─────────────────────────────────────────────────
@@ -422,23 +426,42 @@ export class VestaConnection {
         this.attemptReachedWelcome = false;
         this.attemptHandshakeError = null;
         const attemptedRelay: string = this.activeRelay;
+        this.dialledRelay = attemptedRelay;
         this.resolveActiveNamespace(attemptedRelay);
         const socket: VestaSocket = this.createSocket(attemptedRelay);
         this.socket = socket;
         let attemptError: string | null = null;
 
-        this.socket.addEventListener("open", () => {
-            if (this.retiredSockets.has(socket)) return;
+        const greet = (): void => {
             // Registering first: greet with no channels so nothing is requested before the namespace exists.
             const registerFirst: boolean = this.registerOnConnect;
+            this.sequences.observe(this.lastSequences);
+            const seen = this.sequences.forHello(attemptedRelay, this.lastSequences);
             this.sendRaw({
                 type: "HELLO",
                 clientId: this.clientId,
                 channels: registerFirst ? [] : this._channels,
-                lastSequences: registerFirst ? {} : this.lastSequences,
+                ...(registerFirst ? { lastSequences: {} } : seen),
                 publicKey: this.publicKey ?? null,
                 ...(this.identity ? { proofSupported: true } : {}),
             });
+        };
+
+        this.socket.addEventListener("open", () => {
+            if (this.retiredSockets.has(socket)) return;
+            if (this.timelinesLoaded) {
+                greet();
+                return;
+            }
+            this.loadTimelines().then(
+                () => {
+                    if (this.socket === socket && socket.readyState === 1 /* OPEN */) greet();
+                },
+                (error: unknown) => {
+                    attemptError = `Local store: ${error instanceof Error ? error.message : String(error)}`;
+                    socket.close(1000, "Local store unavailable");
+                },
+            );
         });
 
         this.socket.addEventListener("message", (ev) => {
@@ -487,6 +510,18 @@ export class VestaConnection {
             const message: unknown = (ev as { message?: unknown } | null)?.message;
             if (typeof message === "string" && message) attemptError = message;
         });
+    }
+
+    private loadTimelines(): Promise<void> {
+        const store: ClientEventStore = this.localStore!;
+        this.timelinesLoading ??= (async () => {
+            this.sequences.load((await store.getTimelines?.()) ?? {});
+            this.sequences.observe(await store.getChannelPositions());
+            this.timelinesLoaded = true;
+        })().finally(() => {
+            this.timelinesLoading = null;
+        });
+        return this.timelinesLoading;
     }
 
     /**
@@ -1095,6 +1130,11 @@ export class VestaConnection {
         this.lastSequences[channelId] = sequence;
     }
 
+    // Never backwards: volatile events have no sequence, and FETCH re-reads old ones.
+    private advanceSequence(channelId: string, sequence: number): void {
+        this.lastSequences[channelId] = Math.max(this.lastSequences[channelId] ?? 0, sequence);
+    }
+
     // ── Event emitter ────────────────────────────────────────────────────────
 
     on<K extends EventKey>(event: K, listener: VestaConnectionEvents[K]): this {
@@ -1120,7 +1160,8 @@ export class VestaConnection {
     // ── Internals ────────────────────────────────────────────────────────────
 
     private handleMessage(raw: ServerMessage): void {
-        const msg: ServerMessage = this.mapInbound(raw);
+        const msg: ServerMessage = this.toLocalSequences(this.mapInbound(raw));
+        this.saveTimelines();
         switch (msg.type) {
             case "CHALLENGE":
                 // Prove we hold the key behind the announced clientId; WELCOME follows on success.
@@ -1136,6 +1177,8 @@ export class VestaConnection {
                 const wasReconnect = this.hasReachedWelcomeOnce;
                 const registerFirst: boolean = this.registerOnConnect;
                 const requested: string[] = this._channels;
+                this.sequences.enter(this.dialledRelay, msg.epoch, requested, msg.latestSequences);
+                this.saveTimelines();
                 this.namespaceConfirmed =
                     !registerFirst &&
                     msg.channels.length > 0 &&
@@ -1178,7 +1221,7 @@ export class VestaConnection {
             }
 
             case "EVENT":
-                this.updateSequence(msg.channelId, msg.sequence);
+                this.advanceSequence(msg.channelId, msg.sequence);
                 if (this.localStore) {
                     void this.localStore.storeEvent({
                         event: msg.event,
@@ -1193,7 +1236,7 @@ export class VestaConnection {
             case "EVENTS_BATCH":
                 if (msg.events.length > 0) {
                     const lastSeq = msg.events[msg.events.length - 1].sequence;
-                    this.updateSequence(msg.channelId, lastSeq);
+                    this.advanceSequence(msg.channelId, lastSeq);
                 }
                 if (this.localStore && msg.events.length > 0) {
                     void this.localStore.storeEvents(msg.events);
@@ -1214,7 +1257,7 @@ export class VestaConnection {
                     else this.emit("ack", msg);
                     break;
                 }
-                this.updateSequence(msg.channelId, msg.sequence);
+                this.advanceSequence(msg.channelId, msg.sequence);
                 if (this.localStore) {
                     void this.cacheEventOnAck(msg);
                 }
@@ -1286,6 +1329,46 @@ export class VestaConnection {
         }
     }
 
+    private saveTimelines(): void {
+        for (const [channelId, segments] of this.sequences.takeChanges()) {
+            void this.localStore?.saveTimeline?.(channelId, segments);
+        }
+    }
+
+    private toRelaySequences(msg: ClientMessage): ClientMessage {
+        const { sequences } = this;
+        switch (msg.type) {
+            case "SUBSCRIBE":
+                return msg.fromSequence == null
+                    ? msg
+                    : { ...msg, fromSequence: sequences.toRelayFrom(msg.channelId, msg.fromSequence) };
+            case "FETCH":
+                return {
+                    ...msg,
+                    fromSequence: sequences.toRelayFrom(msg.channelId, msg.fromSequence),
+                    toSequence: msg.toSequence == null ? msg.toSequence : sequences.toRelayThrough(msg.channelId, msg.toSequence),
+                };
+            default:
+                return msg;
+        }
+    }
+
+    private toLocalSequences(msg: ServerMessage): ServerMessage {
+        const { sequences } = this;
+        switch (msg.type) {
+            case "EVENT":
+            case "ACK":
+                return { ...msg, sequence: sequences.toLocal(msg.channelId, msg.sequence) };
+            case "EVENTS_BATCH":
+                return {
+                    ...msg,
+                    events: msg.events.map((se) => ({ ...se, sequence: sequences.toLocal(msg.channelId, se.sequence) })),
+                };
+            default:
+                return msg;
+        }
+    }
+
     private mapOutbound(msg: ClientMessage): ClientMessage {
         const remote: string | null = this.remoteAppId;
         const local: string | undefined = this.relayDirectory?.config.appId;
@@ -1293,11 +1376,17 @@ export class VestaConnection {
         const map = (channelId: string): string => remapChannel(channelId, local, remote);
         switch (msg.type) {
             case "HELLO": {
-                const lastSequences: Record<string, number> = {};
-                for (const [channelId, sequence] of Object.entries(msg.lastSequences)) {
-                    lastSequences[map(channelId)] = sequence;
+                const mapped: ClientMessage = {
+                    ...msg,
+                    channels: msg.channels.map(map),
+                    lastSequences: mapKeys(msg.lastSequences, map),
+                };
+                if (msg.positions) {
+                    mapped.positions = Object.fromEntries(
+                        Object.entries(msg.positions).map(([epoch, seen]) => [epoch, mapKeys(seen, map)]),
+                    );
                 }
-                return { ...msg, channels: msg.channels.map(map), lastSequences };
+                return mapped;
             }
             case "PUBLISH": {
                 const channelId: string = map(msg.channelId);
@@ -1327,7 +1416,11 @@ export class VestaConnection {
         const map = (channelId: string): string => remapChannel(channelId, remote, local);
         switch (msg.type) {
             case "WELCOME":
-                return { ...msg, channels: msg.channels.map(map) };
+                return {
+                    ...msg,
+                    channels: msg.channels.map(map),
+                    latestSequences: msg.latestSequences ? mapKeys(msg.latestSequences, map) : msg.latestSequences,
+                };
             case "EVENT":
                 return {
                     ...msg,
@@ -1420,7 +1513,7 @@ export class VestaConnection {
         if (!this.socket || this.socket.readyState !== 1 /* OPEN */) {
             throw new Error("Not connected");
         }
-        this.socket.send(JSON.stringify(this.mapOutbound(msg)));
+        this.socket.send(JSON.stringify(this.mapOutbound(this.toRelaySequences(msg))));
     }
 
     private emit<K extends EventKey>(

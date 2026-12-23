@@ -219,6 +219,31 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
         return Task.FromResult<IReadOnlyDictionary<string, long>>(positions);
     }
 
+    public Task<IReadOnlyDictionary<string, IReadOnlyList<TimelineSegment>>> GetTimelinesAsync(CancellationToken cancellationToken = default)
+    {
+        using SqliteCommand cmd = _connection.CreateCommand();
+        cmd.CommandText = "SELECT channel_id, segments FROM timelines";
+
+        Dictionary<string, IReadOnlyList<TimelineSegment>> timelines = [];
+        using SqliteDataReader reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            timelines[reader.GetString(0)] = JsonSerializer.Deserialize<List<TimelineSegment>>(reader.GetString(1)) ?? [];
+        }
+
+        return Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<TimelineSegment>>>(timelines);
+    }
+
+    public Task SaveTimelineAsync(string channelId, IReadOnlyList<TimelineSegment> segments, CancellationToken cancellationToken = default)
+    {
+        using SqliteCommand cmd = _connection.CreateCommand();
+        cmd.CommandText = "INSERT OR REPLACE INTO timelines (channel_id, segments) VALUES ($channel_id, $segments)";
+        cmd.Parameters.AddWithValue("$channel_id", channelId);
+        cmd.Parameters.AddWithValue("$segments", JsonSerializer.Serialize(segments));
+        cmd.ExecuteNonQuery();
+        return Task.CompletedTask;
+    }
+
     public void Dispose()
     {
         _connection.Dispose();
@@ -258,6 +283,11 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
             );
 
             CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status, created_at);
+
+            CREATE TABLE IF NOT EXISTS timelines (
+                channel_id      TEXT PRIMARY KEY,
+                segments        TEXT NOT NULL
+            );
             """;
         cmd.ExecuteNonQuery();
     }

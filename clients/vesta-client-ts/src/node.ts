@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 import type { ClientEventStore, OutboxEntry, OutboxStatus } from "./storage.js";
+import type { TimelineSegment } from "./sequence-translator.js";
 import type { SequencedEvent, VestaEvent } from "./types.js";
 import type { ProjectionSnapshot } from "./projections/index.js";
 import type { ProjectionStore } from "./projection-store.js";
@@ -226,6 +227,7 @@ interface ClientEventStoreFile {
     events: Record<string, SequencedEvent[]>;
     outbox: Record<string, { event: VestaEvent; createdAt: string; status: OutboxStatus; seq: number }>;
     nextOutboxSeq: number;
+    timelines?: Record<string, TimelineSegment[]>;
 }
 
 /**
@@ -247,7 +249,7 @@ export class FileClientEventStore implements ClientEventStore {
     async storeEvent(sequenced: SequencedEvent): Promise<void> {
         const file = this.readAll();
         const list = file.events[sequenced.event.channelId] ?? [];
-        if (list.some((e) => e.sequence === sequenced.sequence)) return;
+        if (list.some((e) => e.sequence === sequenced.sequence || e.event.id === sequenced.event.id)) return;
         list.push(sequenced);
         list.sort((a, b) => a.sequence - b.sequence);
         file.events[sequenced.event.channelId] = list;
@@ -277,6 +279,16 @@ export class FileClientEventStore implements ClientEventStore {
             if (list.length > 0) out[ch] = list[list.length - 1].sequence;
         }
         return out;
+    }
+
+    async getTimelines(): Promise<Record<string, TimelineSegment[]>> {
+        return this.readAll().timelines ?? {};
+    }
+
+    async saveTimeline(channelId: string, segments: TimelineSegment[]): Promise<void> {
+        const file = this.readAll();
+        file.timelines = { ...file.timelines, [channelId]: segments };
+        this.writeAll(file);
     }
 
     async enqueueOutbox(event: VestaEvent): Promise<void> {

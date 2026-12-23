@@ -91,6 +91,10 @@ class WelcomeMessage:
     channels: list[str]
     # Optional relay capabilities (see ``RelayFeatures``); empty on relays that predate the field.
     features: list[str] = field(default_factory=list)
+    # Identifies the sequence numbering of this relay's database; None on relays that predate the field.
+    epoch: str | None = None
+    # The last sequence assigned in each channel subscribed by the HELLO.
+    latest_sequences: dict[str, int] = field(default_factory=dict)
 
 
 class RelayFeatures:
@@ -149,6 +153,8 @@ def parse_server_message(data: dict[str, Any]) -> ServerMessage:
                 server_id=data["serverId"],
                 channels=data["channels"],
                 features=list(data.get("features") or []),
+                epoch=data.get("epoch"),
+                latest_sequences=dict(data.get("latestSequences") or {}),
             )
         case "EVENT":
             return EventMessage(

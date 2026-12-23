@@ -7,12 +7,18 @@ namespace Vesta;
 /// ProofSupported advertises that the client can answer a <see cref="ChallengeMessage"/> with a
 /// <see cref="ProveMessage"/>; relays only challenge clients that set it, so legacy clients are unaffected.
 /// </summary>
+/// <param name="Positions">
+/// Last-seen sequence per channel, per relay epoch (see <see cref="WelcomeMessage.Epoch"/>). The client
+/// does not know which numbering it will meet before WELCOME, so it offers what it has and the relay
+/// picks the entry for its own epoch, falling back to <see cref="LastSequences"/>.
+/// </param>
 public sealed record HelloMessage(
     string ClientId,
     IReadOnlyList<string> Channels,
     IReadOnlyDictionary<string, long> LastSequences,
     string? PublicKey = null,
-    bool? ProofSupported = null
+    bool? ProofSupported = null,
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, long>>? Positions = null
 ) : ProtocolMessage;
 
 /// <summary>

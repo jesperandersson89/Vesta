@@ -120,6 +120,8 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
     private var directory: RelayDirectory?
     private val pendingPublishes: MutableMap<String, VestaEvent> = HashMap()
     private val lastSequences: MutableMap<String, Long> = HashMap()
+    private val sequences: SequenceTranslator = SequenceTranslator()
+    private var timelinesLoaded: Boolean = false
 
     private val stateFlow: MutableStateFlow<ConnectionState> = MutableStateFlow(ConnectionState.DISCONNECTED)
 
@@ -535,6 +537,11 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         synchronized(lock) { lastSequences[channelId] = sequence }
     }
 
+    // Never backwards: volatile events have no sequence, and FETCH re-reads old ones.
+    private fun advanceSequence(channelId: String, sequence: Long) {
+        synchronized(lock) { lastSequences[channelId] = maxOf(lastSequences[channelId] ?: 0L, sequence) }
+    }
+
     // ── Relay independence ───────────────────────────────────────────────────
 
     /**
@@ -643,24 +650,65 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         if (attempt.retired) return
         when (val frame: Frame = item.frame) {
             Frame.Open -> {
+                try {
+                    loadTimelines()
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    attempt.socket?.close(1000, "Local store unavailable")
+                    handleClosed(attempt, "Local store: ${error.message ?: error}")
+                    return
+                }
+                if (attempt.retired) return
                 attempt.open = true
                 val registerFirst: Boolean = synchronized(lock) { registerOnConnect }
+                val local: Map<String, Long> = synchronized(lock) { lastSequences.toMap() }
+                sequences.observe(local)
+                val seen: SequenceTranslator.Seen = sequences.forHello(attempt.relay, local)
                 sendRaw(
                     HelloMessage(
                         clientId = clientId,
                         channels = if (registerFirst) emptyList() else channels,
-                        lastSequences = if (registerFirst) emptyMap() else synchronized(lock) { lastSequences.toMap() },
+                        lastSequences = if (registerFirst) emptyMap() else seen.lastSequences,
                         publicKey = publicKey,
                         proofSupported = identity != null,
+                        positions = if (registerFirst) emptyMap() else seen.positions,
                     ),
                 )
             }
             is Frame.Message -> {
                 val decoded: ServerMessage = Protocol.decode(frame.text) ?: return
-                handleMessage(mapInbound(decoded))
+                val message: ServerMessage = toLocalSequences(mapInbound(decoded))
+                if (message is WelcomeMessage) sequences.enter(attempt.relay, message.epoch, channels, message.latestSequences)
+                for ((channelId: String, segments: List<TimelineSegment>) in sequences.takeChanges()) localStore?.saveTimeline(channelId, segments)
+                handleMessage(message)
             }
             is Frame.Closed -> handleClosed(attempt, frame.reason)
         }
+    }
+
+    private suspend fun loadTimelines() {
+        val store: ClientEventStore = localStore ?: return
+        if (timelinesLoaded) return
+        sequences.load(store.getTimelines())
+        sequences.observe(store.getChannelPositions())
+        timelinesLoaded = true
+    }
+
+    private fun toRelaySequences(message: ClientMessage): ClientMessage = when (message) {
+        is SubscribeMessage -> message.copy(fromSequence = message.fromSequence?.let { sequences.toRelayFrom(message.channelId, it) })
+        is FetchMessage -> message.copy(
+            fromSequence = sequences.toRelayFrom(message.channelId, message.fromSequence),
+            toSequence = message.toSequence?.let { sequences.toRelayThrough(message.channelId, it) },
+        )
+        else -> message
+    }
+
+    private fun toLocalSequences(message: ServerMessage): ServerMessage = when (message) {
+        is EventMessage -> message.copy(sequence = sequences.toLocal(message.channelId, message.sequence))
+        is EventsBatchMessage -> message.copy(events = message.events.map { it.copy(sequence = sequences.toLocal(message.channelId, it.sequence)) })
+        is AckMessage -> message.copy(sequence = sequences.toLocal(message.channelId, message.sequence))
+        else -> message
     }
 
     private suspend fun handleClosed(attempt: Attempt, reason: String) {
@@ -698,13 +746,13 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             }
             is WelcomeMessage -> onWelcome(message)
             is EventMessage -> {
-                updateSequence(message.channelId, message.sequence)
+                advanceSequence(message.channelId, message.sequence)
                 localStore?.storeEvent(SequencedEvent(message.event, message.sequence, message.receivedAt))
                 maybeApplyManifestEvent(message.channelId, message.event)
                 eventListeners.emit(message)
             }
             is EventsBatchMessage -> {
-                if (message.events.isNotEmpty()) updateSequence(message.channelId, message.events.last().sequence)
+                if (message.events.isNotEmpty()) advanceSequence(message.channelId, message.events.last().sequence)
                 if (message.events.isNotEmpty()) localStore?.storeEvents(message.events)
                 val manifestChannel: String? = relayDirectory?.manifestChannel
                 if (manifestChannel != null && message.channelId == manifestChannel) {
@@ -719,7 +767,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
                     if (pending != null) pending.complete(Unit) else ackListeners.emit(message)
                     return
                 }
-                updateSequence(message.channelId, message.sequence)
+                advanceSequence(message.channelId, message.sequence)
                 cacheEventOnAck(message)
                 ackListeners.emit(message)
             }
@@ -893,6 +941,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             is HelloMessage -> message.copy(
                 channels = message.channels.map(map),
                 lastSequences = message.lastSequences.mapKeys { map(it.key) },
+                positions = message.positions.mapValues { epoch -> epoch.value.mapKeys { map(it.key) } },
             )
             is PublishMessage -> {
                 val channelId: String = map(message.channelId)
@@ -920,7 +969,10 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         val local: String = relayDirectory?.config?.appId ?: return message
         val map: (String) -> String = { channelId: String -> remapChannel(channelId, remote, local) }
         return when (message) {
-            is WelcomeMessage -> message.copy(channels = message.channels.map(map))
+            is WelcomeMessage -> message.copy(
+                channels = message.channels.map(map),
+                latestSequences = message.latestSequences.mapKeys { map(it.key) },
+            )
             is EventMessage -> message.copy(channelId = map(message.channelId), event = message.event.copy(channelId = map(message.event.channelId)))
             is EventsBatchMessage -> message.copy(
                 channelId = map(message.channelId),
@@ -936,7 +988,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         val attempt: Attempt? = synchronized(lock) { current }
         val socket: VestaSocket? = attempt?.socket
         if (attempt == null || !attempt.open || socket == null) throw VestaNotConnectedException()
-        if (!socket.send(Protocol.encode(mapOutbound(message)))) throw VestaNotConnectedException()
+        if (!socket.send(Protocol.encode(mapOutbound(toRelaySequences(message))))) throw VestaNotConnectedException()
     }
 
     private fun waitForOutcome(maxFailures: Int): CompletableDeferred<Boolean> {

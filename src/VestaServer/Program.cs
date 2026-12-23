@@ -86,6 +86,7 @@ else
 }
 
 builder.Services.AddSingleton<ConnectionManager>();
+builder.Services.AddSingleton<RelayEpoch>();
 builder.Services.AddSingleton<AppRateLimiter>();
 builder.Services.AddSingleton<RelayBaselineLimiter>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -170,6 +171,8 @@ if (!useInMemory && !string.IsNullOrEmpty(connectionString))
     NpgsqlDataSource dataSource = scope.ServiceProvider.GetRequiredService<NpgsqlDataSource>();
     IAppUsageAccountant usageAccountant = scope.ServiceProvider.GetRequiredService<IAppUsageAccountant>();
     await AppUsageSeeder.SeedAsync(dataSource, usageAccountant);
+
+    await scope.ServiceProvider.GetRequiredService<RelayEpoch>().LoadAsync(dataSource);
 }
 
 if (forwardedHeaders)

@@ -95,6 +95,7 @@ export {
 export type { DiscoverableApp, DiscoveredRelay, ServerDescriptor } from "./federation.js";
 export { InMemoryClientEventStore } from "./storage.js";
 export type { ClientEventStore, OutboxEntry, OutboxStatus } from "./storage.js";
+export type { TimelineSegment } from "./sequence-translator.js";
 export {
     buildManifestSigningInput,
     InMemoryManifestStore,

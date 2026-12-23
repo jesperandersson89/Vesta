@@ -147,8 +147,10 @@ public sealed class NpgsqlEventStore(NpgsqlDataSource dataSource) : IEventStore
 
     public async Task<long> GetLatestSequenceAsync(string channelId, CancellationToken cancellationToken = default)
     {
+        // Not MAX(events.sequence): expiry, replace and retention delete rows, and a client that already
+        // saw those events must not look as if it were ahead of this relay.
         const string sql = """
-            SELECT COALESCE(MAX(sequence), 0) FROM events WHERE channel_id = $1
+            SELECT next_seq - 1 FROM channel_sequences WHERE channel_id = $1
             """;
 
         await using NpgsqlCommand cmd = dataSource.CreateCommand(sql);

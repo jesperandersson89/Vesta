@@ -11,6 +11,7 @@
  * `docs/projections.md` and `clients/vesta-client-ts/README.md`.
  */
 
+import type { TimelineSegment } from "./sequence-translator.js";
 import type { SequencedEvent, VestaEvent } from "./types.js";
 
 export type OutboxStatus = "pending" | "sent" | "confirmed" | "rejected";
@@ -50,6 +51,16 @@ export interface ClientEventStore {
 
     /** Map of channelId → latest cached sequence, for reconnect catch-up. */
     getChannelPositions(): Promise<Record<string, number>>;
+
+    /**
+     * The saved timeline of every channel: which local sequences came from which relay numbering. Without
+     * `getTimelines` / `saveTimeline` the connection remembers this only while it lives, and may skip events
+     * when the app restarts after moving between relays.
+     */
+    getTimelines?(): Promise<Record<string, TimelineSegment[]>>;
+
+    /** Replace the saved timeline of a channel. Always called before events from a new relay are stored. */
+    saveTimeline?(channelId: string, segments: TimelineSegment[]): Promise<void>;
 
     // ── Outbox ───────────────────────────────────────────────────────────────
 
@@ -100,11 +111,12 @@ interface StoredOutboxEntry {
 export class InMemoryClientEventStore implements ClientEventStore {
     private readonly events = new Map<string, SequencedEvent[]>();
     private readonly outbox = new Map<string, StoredOutboxEntry>();
+    private readonly timelines = new Map<string, TimelineSegment[]>();
     private nextOutboxSeq = 0;
 
     async storeEvent(sequenced: SequencedEvent): Promise<void> {
         const list = this.events.get(sequenced.event.channelId) ?? [];
-        if (list.some((e) => e.sequence === sequenced.sequence)) {
+        if (list.some((e) => e.sequence === sequenced.sequence || e.event.id === sequenced.event.id)) {
             return;
         }
         list.push(sequenced);
@@ -141,6 +153,14 @@ export class InMemoryClientEventStore implements ClientEventStore {
             }
         }
         return out;
+    }
+
+    async getTimelines(): Promise<Record<string, TimelineSegment[]>> {
+        return Object.fromEntries(this.timelines);
+    }
+
+    async saveTimeline(channelId: string, segments: TimelineSegment[]): Promise<void> {
+        this.timelines.set(channelId, segments);
     }
 
     async enqueueOutbox(event: VestaEvent): Promise<void> {

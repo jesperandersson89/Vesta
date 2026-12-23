@@ -32,8 +32,9 @@ from vesta_client.relay import (
     sign_manifest,
 )
 from vesta_client.relay_recovery import RelayAdoptResult
+from vesta_client.sequence_translator import SequenceTranslator
 from vesta_client.signing import sign_event, sign_hello_proof
-from vesta_client.storage import ClientEventStore
+from vesta_client.storage import ClientEventStore, TimelineStore
 from vesta_client.types import (
     AckMessage,
     ChallengeMessage,
@@ -168,6 +169,8 @@ class VestaConnection:
         self._local_store = local_store
         self._relay_directory = relay_directory
         self._pending_publishes: dict[str, VestaEvent] = {}
+        self._sequences = SequenceTranslator()
+        self._timelines_loaded = False
 
         self._ws: ClientConnection | None = None
         self._receive_task: asyncio.Task | None = None
@@ -528,18 +531,23 @@ class VestaConnection:
         """Open the WebSocket connection to a specific relay and perform the HELLO handshake."""
         self._resolve_active_namespace(relay)
         register_first: bool = self._register_on_connect
+        await self._load_timelines()
 
         ws = await websockets.connect(relay)
         self._ws = ws
         try:
             # Registering first: greet with no channels so nothing is requested before the
             # namespace exists.
+            self._sequences.observe(self._last_sequences)
+            relay_sequences, positions = self._sequences.for_hello(relay, self._last_sequences)
             hello: dict[str, Any] = {
                 "type": "HELLO",
                 "clientId": self.client_id,
                 "channels": [] if register_first else list(self._channels),
-                "lastSequences": {} if register_first else dict(self._last_sequences),
+                "lastSequences": {} if register_first else relay_sequences,
             }
+            if positions and not register_first:
+                hello["positions"] = positions
             if self.public_key:
                 hello["publicKey"] = self.public_key
                 if self._identity is not None:
@@ -558,6 +566,9 @@ class VestaConnection:
                 raise RuntimeError(f"{msg.code}: {msg.message}")
             if not isinstance(msg, WelcomeMessage):
                 raise RuntimeError(f"Expected WELCOME, got {type(msg).__name__}")
+            msg = self._map_inbound(msg)
+            self._sequences.enter(relay, msg.epoch, self._channels, msg.latest_sequences)
+            await self._save_timelines()
         except BaseException:
             self._ws = None
             try:
@@ -566,7 +577,6 @@ class VestaConnection:
                 pass
             raise
 
-        msg = self._map_inbound(msg)
         requested: list[str] = list(self._channels)
         self._namespace_confirmed = (
             not register_first and bool(msg.channels) and any(c in requested for c in msg.channels)
@@ -666,6 +676,44 @@ class VestaConnection:
             # Socket dropped mid-setup; the next connect repeats the handshake.
             pass
 
+    async def _load_timelines(self) -> None:
+        if self._timelines_loaded or self._local_store is None:
+            return
+        if isinstance(self._local_store, TimelineStore):
+            self._sequences.load(await self._local_store.get_timelines())
+        self._sequences.observe(await self._local_store.get_channel_positions())
+        self._timelines_loaded = True
+
+    async def _save_timelines(self) -> None:
+        for channel_id, segments in self._sequences.take_changes():
+            if isinstance(self._local_store, TimelineStore):
+                await self._local_store.save_timeline(channel_id, segments)
+
+    def _to_relay_sequences(self, msg: dict[str, Any]) -> dict[str, Any]:
+        msg_type: Any = msg.get("type")
+        if msg_type not in ("SUBSCRIBE", "FETCH"):
+            return msg
+        channel_id: str = msg["channelId"]
+        translated: dict[str, Any] = dict(msg)
+        if msg.get("fromSequence") is not None:
+            translated["fromSequence"] = self._sequences.to_relay_from(channel_id, msg["fromSequence"])
+        if msg.get("toSequence") is not None:
+            translated["toSequence"] = self._sequences.to_relay_through(channel_id, msg["toSequence"])
+        return translated
+
+    def _to_local_sequences(self, msg: ServerMessage) -> ServerMessage:
+        if isinstance(msg, (EventMessage, AckMessage)):
+            return replace(msg, sequence=self._sequences.to_local(msg.channel_id, msg.sequence))
+        if isinstance(msg, EventsBatchMessage):
+            return replace(
+                msg,
+                events=[
+                    replace(se, sequence=self._sequences.to_local(msg.channel_id, se.sequence))
+                    for se in msg.events
+                ],
+            )
+        return msg
+
     def _resolve_active_namespace(self, candidate: str) -> None:
         """Decide which app namespace (if any) applies to ``candidate``, from the active override."""
         local_app_id: str | None = self._relay_directory.config.app_id if self._relay_directory else None
@@ -688,12 +736,17 @@ class VestaConnection:
 
         msg_type: Any = msg.get("type")
         if msg_type == "HELLO":
-            last_sequences = {map_id(k): v for k, v in msg.get("lastSequences", {}).items()}
-            return {
+            mapped: dict[str, Any] = {
                 **msg,
                 "channels": [map_id(c) for c in msg.get("channels", [])],
-                "lastSequences": last_sequences,
+                "lastSequences": {map_id(k): v for k, v in msg.get("lastSequences", {}).items()},
             }
+            if "positions" in msg:
+                mapped["positions"] = {
+                    epoch: {map_id(k): v for k, v in seen.items()}
+                    for epoch, seen in msg["positions"].items()
+                }
+            return mapped
         if msg_type == "PUBLISH":
             channel_id: str = map_id(msg["channelId"])
             event: dict[str, Any] = msg["event"]
@@ -719,7 +772,11 @@ class VestaConnection:
             return remap_channel(channel_id, remote, local)
 
         if isinstance(msg, WelcomeMessage):
-            return replace(msg, channels=[map_id(c) for c in msg.channels])
+            return replace(
+                msg,
+                channels=[map_id(c) for c in msg.channels],
+                latest_sequences={map_id(k): v for k, v in msg.latest_sequences.items()},
+            )
         if isinstance(msg, EventMessage):
             return replace(
                 msg,
@@ -744,7 +801,7 @@ class VestaConnection:
     async def _send_mapped(self, msg: dict[str, Any]) -> None:
         if not self._ws:
             raise RuntimeError("Not connected")
-        await self._ws.send(json.dumps(self._map_outbound(msg)))
+        await self._ws.send(json.dumps(self._map_outbound(self._to_relay_sequences(msg))))
 
     async def disconnect(self) -> None:
         """Gracefully close the connection."""
@@ -1202,6 +1259,10 @@ class VestaConnection:
         """Update the last known sequence for a channel."""
         self._last_sequences[channel_id] = sequence
 
+    def _advance_sequence(self, channel_id: str, sequence: int) -> None:
+        # Never backwards: volatile events have no sequence, and FETCH re-reads old ones.
+        self._last_sequences[channel_id] = max(self._last_sequences.get(channel_id, 0), sequence)
+
     # ── Internals ─────────────────────────────────────────────────────────────
 
     async def _send(self, msg: dict[str, Any]) -> None:
@@ -1213,7 +1274,8 @@ class VestaConnection:
         try:
             async for raw in self._ws:  # type: ignore[union-attr]
                 data = json.loads(raw)
-                msg = self._map_inbound(parse_server_message(data))
+                msg = self._to_local_sequences(self._map_inbound(parse_server_message(data)))
+                await self._save_timelines()
                 self._dispatch(msg)
         except websockets.ConnectionClosed:
             pass
@@ -1320,7 +1382,7 @@ class VestaConnection:
     def _dispatch(self, msg: ServerMessage) -> None:
         match msg:
             case EventMessage() as m:
-                self.update_sequence(m.channel_id, m.sequence)
+                self._advance_sequence(m.channel_id, m.sequence)
                 if self._local_store is not None:
                     asyncio.create_task(
                         self._local_store.store_event(
@@ -1337,7 +1399,7 @@ class VestaConnection:
                 self._emit("event", m)
             case EventsBatchMessage() as m:
                 if m.events:
-                    self.update_sequence(m.channel_id, m.events[-1].sequence)
+                    self._advance_sequence(m.channel_id, m.events[-1].sequence)
                     if self._local_store is not None:
                         asyncio.create_task(self._local_store.store_events(m.events))
                 if (
@@ -1359,7 +1421,7 @@ class VestaConnection:
                         self._on_ack(m)
                     self._emit("ack", m)
                     return
-                self.update_sequence(m.channel_id, m.sequence)
+                self._advance_sequence(m.channel_id, m.sequence)
                 if self._local_store is not None:
                     asyncio.create_task(self._cache_event_on_ack(m))
                 if self._on_ack:

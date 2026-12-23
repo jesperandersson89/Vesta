@@ -77,7 +77,8 @@ public sealed class ProtocolHandler(
     IAppUsageAccountant? usageAccountant = null,
     IOptions<ProtocolOptions>? protocolOptions = null,
     IAdminStore? adminStore = null,
-    RelayBaselineLimiter? baselineLimiter = null)
+    RelayBaselineLimiter? baselineLimiter = null,
+    RelayEpoch? relayEpoch = null)
 {
     private static readonly string _serverId = Environment.MachineName + "-" + Guid.NewGuid().ToString("N")[..8];
 
@@ -367,19 +368,36 @@ public sealed class ProtocolHandler(
             connection.Subscriptions.Add(channelId);
         }
 
+        Dictionary<string, long> latestSequences = [];
+        foreach (string channelId in connection.Subscriptions.ToList())
+        {
+            latestSequences[channelId] = await eventStore.GetLatestSequenceAsync(channelId, cancellationToken);
+        }
+
         // Send WELCOME
         await connection.SendAsync(
-            new WelcomeMessage(_serverId, connection.Subscriptions.ToList(), SupportedFeatures),
+            new WelcomeMessage(
+                _serverId, connection.Subscriptions.ToList(), SupportedFeatures, relayEpoch?.Value, latestSequences),
             cancellationToken);
 
         // Catch-up: send missed events for channels with lastSequences
+        IReadOnlyDictionary<string, long>? epochPositions = relayEpoch is null
+            ? null
+            : hello.Positions?.GetValueOrDefault(relayEpoch.Value);
         foreach (KeyValuePair<string, long> entry in hello.LastSequences)
         {
-            if (!connection.Subscriptions.Contains(entry.Key))
+            if (!latestSequences.TryGetValue(entry.Key, out long latest))
                 continue;
 
-            // Client has seen up to entry.Value
-            await SendCatchUpAsync(connection, entry.Key, entry.Value + 1, cancellationToken);
+            long position = epochPositions is not null && epochPositions.TryGetValue(entry.Key, out long known)
+                ? known
+                : entry.Value;
+
+            // Ahead of everything this relay ever numbered: the position belongs to another numbering.
+            if (position > latest)
+                position = 0;
+
+            await SendCatchUpAsync(connection, entry.Key, position + 1, cancellationToken);
         }
 
         logger.LogInformation("Client {ClientId} said HELLO, subscribed to {ChannelCount} channels",

@@ -22,6 +22,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     private readonly VestaIdentity? _identity;
     private readonly VestaAppConfig _appConfig;
     private readonly Dictionary<Guid, VestaEvent> _pendingPublishes = new();
+    private readonly SequenceTranslator _sequences = new();
+    private bool _timelinesLoaded;
     private CancellationTokenSource? _receiveCts;
     private Task? _receiveLoop;
     private IReadOnlyList<Uri> _relayCandidates = [];
@@ -704,6 +706,18 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         // Build lastSequences for catch-up: include ALL subscribed channels.
         // Channels with no local position get 0 (meaning "send me everything").
         Dictionary<string, long> sequences = new();
+        IReadOnlyDictionary<string, long>? stored = null;
+        if (_localStore is not null)
+        {
+            if (!_timelinesLoaded)
+            {
+                _sequences.Load(await _localStore.GetTimelinesAsync(cancellationToken));
+                _timelinesLoaded = true;
+            }
+            stored = await _localStore.GetChannelPositionsAsync(cancellationToken);
+            _sequences.Observe(stored);
+        }
+
         if (lastSequences is not null)
         {
             foreach (KeyValuePair<string, long> kvp in lastSequences)
@@ -711,10 +725,9 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
                 sequences[kvp.Key] = kvp.Value;
             }
         }
-        else if (_localStore is not null)
+        else if (stored is not null)
         {
-            IReadOnlyDictionary<string, long> positions = await _localStore.GetChannelPositionsAsync(cancellationToken);
-            foreach (KeyValuePair<string, long> kvp in positions)
+            foreach (KeyValuePair<string, long> kvp in stored)
             {
                 sequences[kvp.Key] = kvp.Value;
             }
@@ -725,6 +738,10 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         {
             sequences.TryAdd(ch, 0);
         }
+
+        _sequences.Observe(sequences);
+        (Dictionary<string, long> relaySequences, Dictionary<string, IReadOnlyDictionary<string, long>>? positions) =
+            _sequences.ForHello(relay, sequences);
 
         // Send HELLO
         string? publicKeyBase64Url = _identity is not null
@@ -737,9 +754,10 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         HelloMessage hello = new(
             ClientId: _clientId,
             Channels: registerFirst ? [] : _channels!.ToList(),
-            LastSequences: registerFirst ? new Dictionary<string, long>() : sequences,
+            LastSequences: registerFirst ? new Dictionary<string, long>() : relaySequences,
             PublicKey: publicKeyBase64Url,
-            ProofSupported: _identity is not null ? true : null);
+            ProofSupported: _identity is not null ? true : null,
+            Positions: registerFirst ? null : positions);
 
         await SendAsync(hello, cancellationToken);
 
@@ -763,6 +781,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
                 _namespaceConfirmed = !registerFirst
                     && _channels!.Count > 0
                     && welcome.Channels.Any(c => _channels.Contains(c));
+                _sequences.Enter(relay, welcome.Epoch, _channels!, welcome.LatestSequences);
+                await PersistTimelinesAsync(cancellationToken);
                 break;
             }
             else if (response is ErrorMessage error)
@@ -808,6 +828,37 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         }
     }
 
+    private async Task PersistTimelinesAsync(CancellationToken cancellationToken)
+    {
+        foreach ((string channelId, IReadOnlyList<TimelineSegment> segments) in _sequences.TakeChanges())
+        {
+            if (_localStore is not null)
+                await _localStore.SaveTimelineAsync(channelId, segments, cancellationToken);
+        }
+    }
+
+    private ProtocolMessage ToRelaySequences(ProtocolMessage message) => message switch
+    {
+        SubscribeMessage { FromSequence: long from } s => s with { FromSequence = _sequences.ToRelayFrom(s.ChannelId, from) },
+        FetchMessage f => f with
+        {
+            FromSequence = _sequences.ToRelayFrom(f.ChannelId, f.FromSequence),
+            ToSequence = f.ToSequence is long to ? _sequences.ToRelayThrough(f.ChannelId, to) : null,
+        },
+        _ => message,
+    };
+
+    private ProtocolMessage ToLocalSequences(ProtocolMessage message) => message switch
+    {
+        EventMessage e => e with { Sequence = _sequences.ToLocal(e.ChannelId, e.Sequence) },
+        EventsBatchMessage b => b with
+        {
+            Events = b.Events.Select(s => s with { Sequence = _sequences.ToLocal(b.ChannelId, s.Sequence) }).ToList(),
+        },
+        AckMessage a => a with { Sequence = _sequences.ToLocal(a.ChannelId, a.Sequence) },
+        _ => message,
+    };
+
     // Namespace remap: the user may run the app under a different namespace on one relay. The app and
     // its local store always see canonical channel ids; only the wire carries the remote namespace.
     private void ResolveActiveNamespace(Uri candidate)
@@ -845,7 +896,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             HelloMessage h => h with
             {
                 Channels = h.Channels.Select(ToRemote).ToList(),
-                LastSequences = h.LastSequences.ToDictionary(kvp => ToRemote(kvp.Key), kvp => kvp.Value),
+                LastSequences = RemapKeys(h.LastSequences, ToRemote),
+                Positions = h.Positions?.ToDictionary(kvp => kvp.Key, kvp => RemapKeys(kvp.Value, ToRemote)),
             },
             PublishMessage p => RemapPublish(p),
             SubscribeMessage s => s with { ChannelId = ToRemote(s.ChannelId) },
@@ -886,7 +938,11 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
 
         return message switch
         {
-            WelcomeMessage w => w with { Channels = w.Channels.Select(ToLocal).ToList() },
+            WelcomeMessage w => w with
+            {
+                Channels = w.Channels.Select(ToLocal).ToList(),
+                LatestSequences = w.LatestSequences is null ? null : RemapKeys(w.LatestSequences, ToLocal),
+            },
             EventMessage e => e with { ChannelId = ToLocal(e.ChannelId), Event = LocalizeEvent(e.Event) },
             EventsBatchMessage b => b with
             {
@@ -898,6 +954,9 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             _ => message,
         };
     }
+
+    private static IReadOnlyDictionary<string, long> RemapKeys(IReadOnlyDictionary<string, long> source, Func<string, string> map)
+        => source.ToDictionary(kvp => map(kvp.Key), kvp => kvp.Value);
 
     private VestaEvent LocalizeEvent(VestaEvent evt) => evt with { ChannelId = ToLocal(evt.ChannelId) };
 
@@ -1521,7 +1580,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         if (_socket is null)
             throw new InvalidOperationException("Not connected");
 
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(MapOutbound(message), _jsonOptions);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(MapOutbound(ToRelaySequences(message)), _jsonOptions);
 
         await _sendLock.WaitAsync(cancellationToken);
         try
@@ -1573,7 +1632,9 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
                 if (message is null)
                     break;
 
-                DispatchMessage(message);
+                ProtocolMessage local = ToLocalSequences(MapInbound(message));
+                await PersistTimelinesAsync(cancellationToken);
+                DispatchMessage(local);
             }
         }
         catch (OperationCanceledException) { /* normal shutdown */ }
@@ -1620,7 +1681,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
 
     private void DispatchMessage(ProtocolMessage message)
     {
-        switch (MapInbound(message))
+        switch (message)
         {
             case EventMessage evt:
                 CacheEventLocally(evt);

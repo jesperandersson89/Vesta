@@ -25,10 +25,11 @@ import json
 import sqlite3
 import threading
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from datetime import datetime, timezone
 from typing import Literal, Protocol, runtime_checkable
 
+from vesta_client.sequence_translator import TimelineSegment
 from vesta_client.types import SequencedEvent, VestaEvent
 
 OutboxStatus = Literal["pending", "sent", "confirmed", "rejected"]
@@ -62,6 +63,21 @@ class ClientEventStore(Protocol):
     async def mark_outbox_rejected(self, event_id: str, code: str) -> None: ...
 
 
+@runtime_checkable
+class TimelineStore(Protocol):
+    """
+    Optional part of a :class:`ClientEventStore`: remembers which local sequences came from which relay
+    numbering. A store without it still works, but the connection then forgets this on restart and may skip
+    events after the app has moved between relays. Both built-in stores implement it.
+    """
+
+    async def get_timelines(self) -> dict[str, list[TimelineSegment]]: ...
+
+    async def save_timeline(self, channel_id: str, segments: list[TimelineSegment]) -> None:
+        """Replace a channel's timeline. Always called before events from a new relay are stored."""
+        ...
+
+
 # ── In-memory implementation ────────────────────────────────────────────────
 
 
@@ -71,6 +87,7 @@ class InMemoryClientEventStore:
     def __init__(self) -> None:
         self._events: dict[str, list[SequencedEvent]] = {}
         self._outbox: dict[str, tuple[OutboxEntry, int]] = {}
+        self._timelines: dict[str, list[TimelineSegment]] = {}
         self._next_seq = 0
         self._lock = threading.RLock()
 
@@ -78,7 +95,9 @@ class InMemoryClientEventStore:
         with self._lock:
             channel = sequenced.event.channel_id
             existing = self._events.setdefault(channel, [])
-            if any(e.sequence == sequenced.sequence for e in existing):
+            if any(
+                e.sequence == sequenced.sequence or e.event.id == sequenced.event.id for e in existing
+            ):
                 return
             existing.append(sequenced)
             existing.sort(key=lambda e: e.sequence)
@@ -105,6 +124,14 @@ class InMemoryClientEventStore:
     async def get_channel_positions(self) -> dict[str, int]:
         with self._lock:
             return {ch: lst[-1].sequence for ch, lst in self._events.items() if lst}
+
+    async def get_timelines(self) -> dict[str, list[TimelineSegment]]:
+        with self._lock:
+            return dict(self._timelines)
+
+    async def save_timeline(self, channel_id: str, segments: list[TimelineSegment]) -> None:
+        with self._lock:
+            self._timelines[channel_id] = segments
 
     async def enqueue_outbox(self, event: VestaEvent) -> None:
         with self._lock:
@@ -211,6 +238,11 @@ class SqliteClientEventStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_outbox_status
                     ON outbox(status, insert_seq);
+
+                CREATE TABLE IF NOT EXISTS timelines (
+                    channel_id   TEXT PRIMARY KEY,
+                    segments     TEXT NOT NULL
+                );
                 """
             )
             self._conn.commit()
@@ -337,6 +369,25 @@ class SqliteClientEventStore:
             return {r[0]: r[1] for r in rows}
 
         return await asyncio.to_thread(_read)
+
+    async def get_timelines(self) -> dict[str, list[TimelineSegment]]:
+        def _read() -> dict[str, list[TimelineSegment]]:
+            with self._lock:
+                rows = self._conn.execute("SELECT channel_id, segments FROM timelines").fetchall()
+            return {r[0]: [TimelineSegment(*s) for s in json.loads(r[1])] for r in rows}
+
+        return await asyncio.to_thread(_read)
+
+    async def save_timeline(self, channel_id: str, segments: list[TimelineSegment]) -> None:
+        def _write() -> None:
+            with self._lock:
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO timelines (channel_id, segments) VALUES (?, ?)",
+                    (channel_id, json.dumps([astuple(s) for s in segments])),
+                )
+                self._conn.commit()
+
+        await asyncio.to_thread(_write)
 
     async def enqueue_outbox(self, event: VestaEvent) -> None:
         def _write() -> None:

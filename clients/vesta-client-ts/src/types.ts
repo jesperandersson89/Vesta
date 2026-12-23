@@ -22,7 +22,10 @@ export interface VestaEvent {
     metadata?: Record<string, unknown> | null;
 }
 
-/** A VestaEvent wrapped with server-assigned sequence metadata. */
+/**
+ * A VestaEvent wrapped with its position in the channel. `VestaConnection` hands out local sequences: one
+ * continuous numbering that carries on across relays (equal to the relay's own while there has been only one).
+ */
 export interface SequencedEvent {
     event: VestaEvent;
     sequence: number;
@@ -37,6 +40,11 @@ export interface HelloMessage {
     clientId: string;
     channels: string[];
     lastSequences: Record<string, number>;
+    /**
+     * Last-seen sequence per channel, per relay epoch. The client does not know which numbering it will meet
+     * before WELCOME, so it offers what it has; the relay picks its own epoch or falls back to `lastSequences`.
+     */
+    positions?: Record<string, Record<string, number>>;
     publicKey?: string | null;
     /** Advertises that the client can answer a CHALLENGE with a PROVE; relays only challenge clients that set it. */
     proofSupported?: boolean;
@@ -143,6 +151,10 @@ export interface WelcomeMessage {
     serverId: string;
     channels: string[];
     features?: string[] | null;
+    /** Identifies the sequence numbering of this relay's database; absent on relays that predate the field. */
+    epoch?: string | null;
+    /** The last sequence assigned in each channel subscribed by the HELLO. */
+    latestSequences?: Record<string, number> | null;
 }
 
 /** Names of optional relay capabilities advertised in `WelcomeMessage.features`. */

@@ -123,6 +123,8 @@ await store.SaveAsync("presence/myapp", "presence", presence);
 
 The store keys snapshots by `(channelId, projectionId)` — a single channel may have multiple projections (e.g. chat history _and_ a presence map) saved independently. The `state_json` blob is opaque to the store; each reducer owns its own serialization format (including timestamps, tombstones, dedup sets — not just the public `State` view).
 
+The saved sequence stays valid when the app moves to another relay: it is a local sequence, which the connection translates for whichever relay it is on (see [protocol.md](protocol.md#positions-and-relay-epochs)). Events can be delivered more than once around such a move, so a custom reducer that counts or adds must deduplicate by event id.
+
 `ProjectionCheckpoint(string ChannelId, long LastSequence)` remains available as a smaller record if you want to track sequence positions without state — but for the common case, `Snapshot()` carries both.
 
 ### Choosing a storage backend

@@ -95,6 +95,9 @@ tests/*           xUnit; server integration tests use Testcontainers Postgres
   `proofSupported` + `publicKey` is challenged (`CHALLENGE`/`PROVE`, #32) and only then gets an identity,
   admin status or a per-client-id connection cap; `Protocol:RequireHelloProof` makes it mandatory (off by
   default for old SDKs).
+- **Positions belong to a relay epoch.** Every relay database has a random epoch (`relay_metadata`), sent in
+  `WELCOME`; `HELLO.positions` carries the last sequence per epoch. SDKs expose one continuous *local* numbering
+  per channel and translate at the wire. Design and rejected alternatives: *Relay moves* under Status.
 - **Channels:** slug `[a-z0-9][a-z0-9\-/]*[a-z0-9]`, max 128; created implicitly in open mode;
   ACL modes open/private/broadcast via `CREATE_CHANNEL` (roles admin/member/reader); `encrypted: true`
   (private only) makes the relay require the `EncryptedPayload` envelope on every app event (#33). Soft-delete via `deleted_at`, hard-delete
@@ -184,6 +187,43 @@ encrypted example app (an encrypted-channel demo, e.g. `examples/PrivateNotes` o
 `ChatRoom.CLI`) is **unblocked** (encrypted channels have been published since 0.4.0) but needs those bumps first,
 because an example must pin a published version that contains the feature. (#13 client READMEs: ✅ done — both have
 getting-started, API, limits, persistence, snapshots, relay independence, federation and encrypted-channel sections.)
+
+**Relay moves: positions tied to the relay that assigned them (built 2026-12-23, unreleased).**
+
+- **The bug (external review of `464f15b`, confirmed end to end).** All four SDKs sent their last sequence to whichever
+  relay they reached. A client at 100 joining a relay holding 1–5 asked for 101 onwards and got nothing. Every
+  persistent store also has a unique (channel, sequence) with `INSERT OR IGNORE`, so new events whose numbers
+  collided were dropped without an error. Automatic failover was enough to trigger it, as was a wiped database
+  behind the same URL. It broke principle 6 (endpoint fungibility).
+- **Design.** (1) *Relay epoch*: a random id in the new `relay_metadata` table, created at first start and shared by all
+  instances on that database. `WELCOME.serverId` could not be used: it changes on every restart. (2) *HELLO offers a
+  position per known epoch* (`positions`), because the client speaks before it knows who answered; `lastSequences` stays
+  as the fallback for old relays. (3) *Ahead means elsewhere*: a position above the last assigned sequence is
+  treated as 0 by the relay, and `WELCOME.latestSequences` lets the client agree. This also helps old SDKs, and catches
+  a rolled-back database that kept its epoch. (4) *Local sequences*: `SequenceTranslator` (one per SDK, same logic and
+  tests) maps relay numbers to one continuous numbering per channel, stored as a short list of
+  `TimelineSegment(epoch, relayStart, localStart)`.
+- **Why local sequences** rather than keying stored events by (relay, channel, sequence), as the review suggested: that
+  leaves no order across relays, so `getEvents(from)`, `LastSequence`, snapshots and every app that pages the store
+  would have needed a composite position. With local numbers none of those APIs change, snapshots need no
+  migration, and an existing database is valid as it is (its numbers become the first segment).
+- **Also rejected:** the relay URL as identity (one relay can have several URLs, and a wipe keeps the URL; used only for
+  relays without an epoch); sending HELLO without positions and subscribing after WELCOME (an extra round trip on every
+  connect); clearing the local cache on a move (throws away the user's only copy).
+- **Not changed:** the outbox is still cleared after the insert without checking that a row was written. The
+  collision was the reason inserts were lost, and `INSERT OR IGNORE` reports success either way.
+- **Limits.** (a) History is not copied to the new relay; that is still Features B and C. (b) A database from before this
+  change whose *first* connection afterwards is to a different, longer-numbered relay is still taken at its word,
+  because nothing recorded where its numbers came from. (c) A restored backup needs its epoch cleared
+  (`docs/operating-a-relay.md`), or a client that returns after the relay has passed its position skips the
+  events in between. (d) Custom event stores must implement the two optional timeline methods to remember moves across
+  app restarts. (e) Delivery is at least once across moves; custom counting reducers must deduplicate by id.
+- **Found on the way:** in TS, Python and Kotlin a `volatile` event (sequence 0) or a `FETCH` of old events moved the
+  catch-up position *backwards*, causing needless re-delivery on the next reconnect. Received events now only move it
+  forward; `updateSequence` still sets it to any value. `NpgsqlEventStore.GetLatestSequenceAsync` returned the highest
+  *surviving* sequence, which drops when events expire; it now reads `channel_sequences`.
+- **Release order:** either side can ship first. The full fix needs both; a new relay alone already delivers
+  to old clients whose position is above its own numbering, but their stores still drop the colliding events.
 
 **Open: Android SDK and `examples/todo-android` (#34)**, as of 0.4.3 (2026-12-02):
 
@@ -951,8 +991,9 @@ operator-blind log does well.
   Paired with a pluggable **local transport** on Android (the `VestaSocketFactory` seam is the natural hook;
   Nearby Connections needs Play Services, Wi-Fi Direct does not).
 - **C. Relay re-seed from client logs (Layer C, deferred).** An owner-authorised bulk import into an empty relay that
-  keeps the original event ids and *relative* order. Open question: the new relay assigns fresh sequence numbers, so
-  clients need a mapping or a "relay epoch" to avoid double-applying. Probably also an admin `/admin/import` for the
+  keeps the original event ids and *relative* order. Fresh sequence numbers on the new relay are
+  handled by relay epochs and local sequences (see *Relay moves* under Status): stores keep one copy per event id. A
+  re-seeded relay does re-deliver known events once to each client. Probably also an admin `/admin/import` for the
   JSON Lines export.
 - **D. Blobs / attachments.** Photos and snapshots do not belong in JSON events. Options: chunked `vesta.blob`
   events (simple, but costly for quotas), or a content-addressed side store on the relay (`PUT/GET /blobs/{sha256}`,
@@ -1084,9 +1125,16 @@ change (table in `.github/copilot-instructions.md`). Stop and ask on environment
 - Python dev interpreter: `.venv` at the repo root (`.venv\Scripts\python.exe`; the Store `python` on PATH
   lacks `cryptography`). Run `python -m unittest discover -s tests` **from `clients/vesta-client-py`**
   (from the repo root the package is not importable). TS: `npm test` in `clients/vesta-client-ts`.
-- Expected test totals (all green): C# 255 Core + 149 Client + 245 Server (incl. Testcontainers Postgres
-  tests) + 9 AccountServer; TS 170; Py 188; Android 289 JVM (3 relay-interop tests skipped without `VESTA_RELAY_URL`) + 6 instrumented (`connectedDebugAndroidTest`, needs an emulator; not in CI); `timecapsule-android` 13 JVM + 1 relay flow test (skipped without `VESTA_RELAY_URL`). Docker **is** available in this dev environment, so run the full server suite
+- Expected test totals (all green): C# 255 Core + 161 Client + 251 Server (incl. Testcontainers Postgres
+  tests) + 9 AccountServer; TS 177; Py 194; Android 300 JVM (3 relay-interop tests skipped without `VESTA_RELAY_URL`) + 6 instrumented (`connectedDebugAndroidTest`, needs an emulator; not in CI); `timecapsule-android` 13 JVM + 1 relay flow test (skipped without `VESTA_RELAY_URL`). Docker **is** available in this dev environment, so run the full server suite
   (about 3–4 min); don't skip the Postgres tests. `build.yml` lists test projects explicitly: add new ones there.
+- **Linux dev box (Bazzite) with rootless Podman:** the full suites run with `DOTNET_ROOT=~/.dotnet`,
+  `DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock` and `TESTCONTAINERS_RYUK_DISABLED=true` for Testcontainers,
+  and `JAVA_HOME` / `ANDROID_HOME` for Gradle. `dotnet ef` is a global tool in `~/.dotnet/tools`, which must be on `PATH`.
+- **Testcontainers flake:** `57P01: terminating connection due to administrator command` from `InitializeAsync` is the
+  Postgres image restarting itself after first-time setup while the test already connects. Seen once under load; rerun.
+- **`WebApplicationFactory` on a real port** (for `VestaConnection`, which needs a real socket): `UseKestrel(port)` still
+  bound the default 5000; `UseKestrel(o => o.Listen(IPAddress.Loopback, port))` works. See `RelayMoveTests`.
 - **Android emulator (Windows, AMD/Intel with virtualization on and a hypervisor present):** `sdkmanager emulator
   "system-images;android-36;google_apis;x86_64"`, then `avdmanager create avd -n vesta_pixel -k "system-images;android-36;google_apis;x86_64"`.
   **Quirks:** (1) `avdmanager -d pixel_7` fails with "Could not load devices from …devices.xml" because the image has none;

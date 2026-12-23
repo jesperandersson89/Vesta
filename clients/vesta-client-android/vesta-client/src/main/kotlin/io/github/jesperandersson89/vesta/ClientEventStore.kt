@@ -15,9 +15,12 @@ public data class OutboxEntry(
 /**
  * Client-side local storage: a cache of sequenced events received from the relay and an outbox for events
  * published while offline. Implementations must be safe to call from any coroutine.
+ *
+ * Sequences in the store are local: one continuous numbering per channel that [VestaConnection] keeps across
+ * relays. They equal the relay's own as long as the channel has lived on a single relay.
  */
 public interface ClientEventStore {
-    /** Stores a received event; duplicate (channelId, sequence) pairs are ignored. */
+    /** Stores a received event; an event id or (channelId, sequence) pair that is already stored is ignored. */
     public suspend fun storeEvent(sequenced: SequencedEvent)
 
     public suspend fun storeEvents(events: List<SequencedEvent>)
@@ -30,6 +33,16 @@ public interface ClientEventStore {
 
     /** channelId → latest cached sequence, for reconnect catch-up. */
     public suspend fun getChannelPositions(): Map<String, Long>
+
+    /**
+     * The saved timeline of every channel: which local sequences came from which relay numbering. Stores that
+     * keep the default remember this only for the lifetime of the connection, and may skip events when the app
+     * restarts after moving between relays.
+     */
+    public suspend fun getTimelines(): Map<String, List<TimelineSegment>> = emptyMap()
+
+    /** Replaces the saved timeline of a channel. Always called before events from a new relay are stored. */
+    public suspend fun saveTimeline(channelId: String, segments: List<TimelineSegment>) {}
 
     /** Appends an event to the outbox; an id that is already queued is ignored. */
     public suspend fun enqueueOutbox(event: VestaEvent)
@@ -56,11 +69,14 @@ public interface ClientEventStore {
 public class InMemoryClientEventStore : ClientEventStore {
     private val lock = Any()
     private val events = HashMap<String, java.util.TreeMap<Long, SequencedEvent>>()
+    private val eventIds = HashSet<String>()
+    private val timelines = HashMap<String, List<TimelineSegment>>()
     private val outbox = LinkedHashMap<String, OutboxEntry>()
 
     override suspend fun storeEvent(sequenced: SequencedEvent) {
         synchronized(lock) {
-            events.getOrPut(sequenced.event.channelId) { java.util.TreeMap() }.putIfAbsent(sequenced.sequence, sequenced)
+            val channel: java.util.TreeMap<Long, SequencedEvent> = events.getOrPut(sequenced.event.channelId) { java.util.TreeMap() }
+            if (!channel.containsKey(sequenced.sequence) && eventIds.add(sequenced.event.id)) channel[sequenced.sequence] = sequenced
         }
     }
 
@@ -73,11 +89,17 @@ public class InMemoryClientEventStore : ClientEventStore {
     }
 
     override suspend fun getLatestSequence(channelId: String): Long = synchronized(lock) {
-        events[channelId]?.lastKey() ?: 0L
+        events[channelId]?.lastEntry()?.key ?: 0L
     }
 
     override suspend fun getChannelPositions(): Map<String, Long> = synchronized(lock) {
         events.filterValues { it.isNotEmpty() }.mapValues { it.value.lastKey() }
+    }
+
+    override suspend fun getTimelines(): Map<String, List<TimelineSegment>> = synchronized(lock) { timelines.toMap() }
+
+    override suspend fun saveTimeline(channelId: String, segments: List<TimelineSegment>) {
+        synchronized(lock) { timelines[channelId] = segments }
     }
 
     override suspend fun enqueueOutbox(event: VestaEvent) {
