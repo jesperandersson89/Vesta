@@ -214,7 +214,7 @@ public sealed class SqliteClientEventStore : IClientEventStore, IDisposable
         using Lock.Scope scope = _gate.EnterScope();
         using SqliteCommand cmd = _connection.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO outbox (id, channel_id, timestamp, client_id, event_type, payload, parent_id, signature, created_at, status, hints)
+            INSERT OR IGNORE INTO outbox (id, channel_id, timestamp, client_id, event_type, payload, parent_id, signature, created_at, status, hints)
             VALUES ($id, $channel_id, $timestamp, $client_id, $event_type, $payload, $parent_id, $signature, $created_at, 'pending', $hints)
             """;
         cmd.Parameters.AddWithValue("$id", evt.Id.ToString());

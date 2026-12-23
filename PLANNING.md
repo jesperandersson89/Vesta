@@ -248,10 +248,30 @@ Feature C. How to use it and what stays behind: `docs/protocol.md`, *Copying his
 - **Fixed on the way:** the C# outbox dropped `metadata`, `replace` and `volatile`, so an expiring event published offline
   became permanent (Python dropped `volatile`). A volatile event queued offline was re-sent on every connect, because it is
   never ACKed (TS, Kotlin); all four now send it once. `SqliteClientEventStore` (C#) now locks its shared connection.
-- **Still open (security, existed before this):** after a move, *new* publishes to a private channel that nobody
-  re-created also go into an implicitly created public channel. Payloads are safe only on encrypted channels.
-  `privateChannels` gives SDKs what they need to refuse or warn; decide the behaviour (it is a breaking change for apps
-  that rely on it) and who re-creates the channel and its member list.
+- The leak of *new* private events after a move, found while building this, is fixed: see the next entry.
+
+**Private channels across a move (built 2026-12-23, unreleased; security fix).**
+
+- **The bug (reproduced against real relays, existed since relay independence).** Channels are not carried over by a
+  move, and the first publish on a new relay creates the channel implicitly as public. Events for a private channel,
+  including queued offline ones, were readable by anyone after a failover. Encrypted channels leaked only metadata.
+- **Design.** The client remembers which channels any relay has called private (sticky on `TimelineSegment.Private`; a
+  zero-length segment keeps it for a channel without events) and publishes to them with `PUBLISH.private`. The *relay*
+  refuses with `CHANNEL_NOT_PRIVATE` before anything is created. Refused events return to the outbox.
+- **Why the relay checks**, not only the client: WELCOME is a snapshot, and a channel can be deleted, purged or not yet
+  created by the time of a publish. A client-only check would also never notice that the admin has re-created it.
+- **Why true is sticky:** if the same relay later says "not private" (channel purged, app re-registered), forgetting
+  would publish the next event openly. `AllowPublicChannel` is the deliberate way out.
+- **Fail closed on old relays** (no `private-publish`): events are held although the channel may well be private. The
+  alternative is a silent leak that cannot be undone. **Consequence:** ship the relay before the SDKs, and do not
+  roll a relay back below this version once SDKs that have learned private channels are out.
+- **Rejected:** re-creating the channel automatically (clients do not know the member list, and any member could make
+  itself admin); throwing from publish (would lose events in apps that do not catch it, against offline-first).
+- **Still open:** (a) carrying channel definitions and member lists to a new relay, for example as an admin-signed event the
+  admin's SDK replays; needed before a move is painless for apps with private channels. (b) `private` does not say
+  *whose*: on an open relay a stranger can create the channel first. (a) with a pinned admin key would close this.
+  (c) C# does not re-subscribe channels added with `SubscribeAsync` after a reconnect, so it only learns from an
+  `ACK` that such a channel is private; the other SDKs do.
 
 **Open: Android SDK and `examples/todo-android` (#34)**, as of 0.4.3 (2026-12-02):
 
@@ -1153,8 +1173,8 @@ change (table in `.github/copilot-instructions.md`). Stop and ask on environment
 - Python dev interpreter: `.venv` at the repo root (`.venv\Scripts\python.exe`; the Store `python` on PATH
   lacks `cryptography`). Run `python -m unittest discover -s tests` **from `clients/vesta-client-py`**
   (from the repo root the package is not importable). TS: `npm test` in `clients/vesta-client-ts`.
-- Expected test totals (all green): C# 255 Core + 170 Client + 251 Server (incl. Testcontainers Postgres
-  tests) + 9 AccountServer; TS 182; Py 201; Android 309 JVM (3 relay-interop tests skipped without `VESTA_RELAY_URL`) + 6 instrumented (`connectedDebugAndroidTest`, needs an emulator; not in CI); `timecapsule-android` 13 JVM + 1 relay flow test (skipped without `VESTA_RELAY_URL`). Docker **is** available in this dev environment, so run the full server suite
+- Expected test totals (all green): C# 255 Core + 175 Client + 251 Server (incl. Testcontainers Postgres
+  tests) + 9 AccountServer; TS 186; Py 205; Android 313 JVM (3 relay-interop tests skipped without `VESTA_RELAY_URL`) + 6 instrumented (`connectedDebugAndroidTest`, needs an emulator; not in CI); `timecapsule-android` 13 JVM + 1 relay flow test (skipped without `VESTA_RELAY_URL`). Docker **is** available in this dev environment, so run the full server suite
   (about 3–4 min); don't skip the Postgres tests. `build.yml` lists test projects explicitly: add new ones there.
 - **Linux dev box (Bazzite) with rootless Podman:** the full suites run with `DOTNET_ROOT=~/.dotnet`,
   `DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock` and `TESTCONTAINERS_RYUK_DISABLED=true` for Testcontainers,

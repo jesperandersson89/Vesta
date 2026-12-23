@@ -110,6 +110,9 @@ class RelayFeatures:
     # The operator accepts clients re-publishing their own older events after a move from another relay.
     HISTORY_COPY = "history-copy"
 
+    # The relay honours ``private`` on PUBLISH. Events for private channels are held back from relays without it.
+    PRIVATE_PUBLISH = "private-publish"
+
 
 @dataclass
 class EventMessage:
@@ -130,6 +133,8 @@ class AckMessage:
     channel_id: str
     event_id: str
     sequence: int
+    # Whether the channel is private here; sent for CREATE_CHANNEL and the first publish WELCOME did not cover.
+    private: bool | None = None
 
 
 @dataclass
@@ -179,6 +184,7 @@ def parse_server_message(data: dict[str, Any]) -> ServerMessage:
                 channel_id=data["channelId"],
                 event_id=data["eventId"],
                 sequence=data["sequence"],
+                private=data.get("private"),
             )
         case "ERROR":
             return ErrorMessage(

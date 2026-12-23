@@ -19,4 +19,10 @@ public static class RelayFeatures
     /// (<c>Protocol:AllowHistoryCopy</c>), and <see cref="WelcomeMessage.PrivateChannels"/> is filled in.
     /// </summary>
     public const string HistoryCopy = "history-copy";
+
+    /// <summary>
+    /// The relay honours <see cref="PublishMessage.Private"/> and reports <see cref="AckMessage.Private"/>.
+    /// Clients hold events for channels they know as private back from a relay without it.
+    /// </summary>
+    public const string PrivatePublish = "private-publish";
 }

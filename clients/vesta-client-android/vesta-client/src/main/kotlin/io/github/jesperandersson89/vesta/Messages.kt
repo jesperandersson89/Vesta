@@ -80,9 +80,22 @@ public data class ProveMessage(val signature: String) : ClientMessage {
     override fun toJson(): JsonObject = obj(type, "signature" to JsonPrimitive(signature))
 }
 
-public data class PublishMessage(val channelId: String, val event: VestaEvent) : ClientMessage {
+public data class PublishMessage(
+    val channelId: String,
+    val event: VestaEvent,
+    /**
+     * Set when the client knows the channel as private: the relay must then refuse the event with
+     * `CHANNEL_NOT_PRIVATE` unless the channel is private here, instead of creating it as public.
+     */
+    val private: Boolean = false,
+) : ClientMessage {
     override val type: String get() = "PUBLISH"
-    override fun toJson(): JsonObject = obj(type, "channelId" to JsonPrimitive(channelId), "event" to Protocol.eventToJson(event))
+    override fun toJson(): JsonObject = obj(
+        type,
+        "channelId" to JsonPrimitive(channelId),
+        "event" to Protocol.eventToJson(event),
+        "private" to if (private) JsonPrimitive(true) else null,
+    )
 }
 
 public data class SubscribeMessage(val channelId: String, val fromSequence: Long? = null) : ClientMessage {
@@ -186,7 +199,13 @@ public data class EventMessage(
 public data class EventsBatchMessage(val channelId: String, val events: List<SequencedEvent>) : ServerMessage
 
 /** A publish was stored; with [NIL_EVENT_ID] a control request (register, create, grant, delete) succeeded. */
-public data class AckMessage(val channelId: String, val eventId: String, val sequence: Long) : ServerMessage {
+public data class AckMessage(
+    val channelId: String,
+    val eventId: String,
+    val sequence: Long,
+    /** Whether the channel is private here; sent for `CREATE_CHANNEL` and the first publish `WELCOME` did not cover. */
+    val private: Boolean? = null,
+) : ServerMessage {
     public val isControl: Boolean get() = eventId == NIL_EVENT_ID
 
     public companion object {
@@ -245,6 +264,7 @@ public object Protocol {
             channelId = root.str("channelId").orEmpty(),
             eventId = root.req("eventId"),
             sequence = root["sequence"]?.jsonPrimitive?.long ?: 0L,
+            private = root["private"]?.jsonPrimitive?.booleanOrNull,
         )
         "ERROR" -> ErrorMessage(
             code = root.req("code"),

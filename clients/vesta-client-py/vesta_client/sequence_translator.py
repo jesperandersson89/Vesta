@@ -25,7 +25,7 @@ class TimelineSegment:
 
     ``epoch`` is the relay epoch, ``url:<relay>`` for a relay that does not announce one, or ``""`` for a
     numbering that no longer exists. ``private`` says whether the channel was private on that relay (None when
-    the relay did not say). Older history up to local sequence ``copied_through`` has been copied to it.
+    the relay did not say; once true it stays true). Older history up to local sequence ``copied_through`` has been copied to it.
     """
 
     epoch: str
@@ -40,6 +40,8 @@ class _Channel:
     segments: list[TimelineSegment] = field(default_factory=list)
     high: int = 0
     entered: str | None = None
+    # What the connected relay says now; None when it has not said.
+    private_here: bool | None = None
 
     def rename(self, old: str, new: str) -> bool:
         before = self.segments
@@ -85,6 +87,8 @@ class SequenceTranslator:
         ``lastSequences`` for relays that do not announce an epoch, and the position per known epoch.
         """
         self._epoch = _RETIRED
+        for channel in self._channels.values():
+            channel.private_here = None
         last_sequences: dict[str, int] = {}
         positions: dict[str, dict[str, int]] = {}
         for channel_id, local in local_positions.items():
@@ -124,8 +128,25 @@ class SequenceTranslator:
             latest = (latest_sequences or {}).get(channel_id)
             self._enter_channel(channel_id, self._get(channel_id), latest)
             if latest is not None and private is not None:
-                is_private = channel_id in private
-                self._update(channel_id, self._epoch, lambda s: replace(s, private=is_private))
+                self.note_visibility(channel_id, channel_id in private)
+
+    def note_visibility(self, channel_id: str, is_private: bool) -> None:
+        """The connected relay said whether the channel is private there."""
+        self._current(channel_id).private_here = is_private
+        self._update(channel_id, self._epoch, lambda s: replace(s, private=bool(s.private) or is_private))
+
+    def is_private(self, channel_id: str) -> bool:
+        """True when any relay has ever reported the channel as private."""
+        return any(s.private for s in self._get(channel_id).segments)
+
+    def may_be_private_here(self, channel_id: str) -> bool:
+        """False only when the connected relay said the channel is not private there."""
+        return self._get(channel_id).private_here is not False
+
+    def forget_private(self, channel_id: str) -> None:
+        channel = self._get(channel_id)
+        channel.segments = [replace(s, private=False) for s in channel.segments]
+        self._changed[channel_id] = None
 
     def copy_ranges(self, channel_id: str, epoch: str) -> list[tuple[int, int]]:
         """
@@ -144,7 +165,7 @@ class SequenceTranslator:
             after, through = max(copied, segment.local_start), segments[index + 1].local_start
             if through <= after:
                 continue
-            if segments[-1].private is not True and segment.private is not False:
+            if self._get(channel_id).private_here is not True and segment.private is not False:
                 break
             ranges.append((after, through))
         return ranges
@@ -202,6 +223,8 @@ class SequenceTranslator:
         before = list(channel.segments)
         channel.entered = self._epoch
 
+        was_private = any(s.private for s in channel.segments)
+
         # A visit that brought nothing leaves no trace, so flapping between relays does not grow the list.
         while (
             channel.segments
@@ -209,6 +232,10 @@ class SequenceTranslator:
             and channel.segments[-1].local_start >= channel.high
         ):
             channel.segments.pop()
+
+        # Except that the channel is private, which a zero-length segment keeps.
+        if was_private and not any(s.private for s in channel.segments):
+            channel.segments.insert(0, TimelineSegment(_RETIRED, 0, 0, private=True))
 
         # Positions saved before epochs existed (or by a store that does not keep timelines) are taken to
         # be this relay's own, unless the check below proves otherwise.

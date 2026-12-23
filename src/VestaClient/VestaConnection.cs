@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text.Json;
 
@@ -26,6 +27,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     private readonly SemaphoreSlim _timelineLock = new(1, 1);
     private bool _timelinesLoaded;
     private CopyInFlight? _copyInFlight;
+    private volatile bool _welcomed;
+    private readonly ConcurrentDictionary<string, bool> _heldChannels = new(StringComparer.Ordinal);
     private CancellationTokenSource? _receiveCts;
     private Task? _receiveLoop;
     private IReadOnlyList<Uri> _relayCandidates = [];
@@ -702,6 +705,9 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         CancellationToken cancellationToken)
     {
         ResolveActiveNamespace(relay);
+        _welcomed = false;
+        Features = [];
+        _heldChannels.Clear();
         _socket = new ClientWebSocket();
         await _socket.ConnectAsync(relay, cancellationToken);
 
@@ -780,6 +786,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
                 ServerId = welcome.ServerId;
                 Channels = welcome.Channels;
                 Features = welcome.Features ?? [];
+                _welcomed = true;
                 _namespaceConfirmed = !registerFirst
                     && _channels!.Count > 0
                     && welcome.Channels.Any(c => _channels.Contains(c));
@@ -914,7 +921,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             try
             {
                 // Sent without Replace: it would remove a newer event of this type published here already.
-                await SendAsync(new PublishMessage(evt.ChannelId, evt), run.Disconnected);
+                await SendAsync(ToPublish(evt), run.Disconnected);
                 await Task.WhenAny(reply.Task, run.Connection).WaitAsync(CopyReplyTimeout, run.Disconnected);
                 if (!reply.Task.IsCompleted) throw new InvalidOperationException("Connection closed while copying history");
                 error = await reply.Task;
@@ -924,7 +931,9 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
                 Interlocked.CompareExchange(ref _copyInFlight, null, copy);
             }
 
-            if (error is not null && !VestaErrorCodes.Classify(error.Code).IsTransient) return error;
+            if (error is not null && (error.Code == VestaErrorCodes.ChannelNotPrivate || !VestaErrorCodes.Classify(error.Code).IsTransient))
+                return error;
+
 
             await Task.Delay(error is null ? HistoryCopyInterval : retryDelay, run.Disconnected);
             if (error is null) return null;
@@ -1134,9 +1143,15 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
 
         if (IsConnected)
         {
+            bool isPrivate = _sequences.IsPrivate(eventToPublish.ChannelId);
+            if (isPrivate && !SupportsFeature(RelayFeatures.PrivatePublish))
+            {
+                await HoldAsync(eventToPublish, cancellationToken);
+                return;
+            }
+
             _pendingPublishes[eventToPublish.Id] = eventToPublish;
-            PublishMessage message = new(eventToPublish.ChannelId, eventToPublish);
-            await SendAsync(message, cancellationToken);
+            await SendAsync(ToPublish(eventToPublish), cancellationToken);
         }
         else if (_localStore is not null)
         {
@@ -1145,6 +1160,61 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         else
         {
             throw new InvalidOperationException("Not connected and no local store configured for offline publishing");
+        }
+    }
+
+    /// <summary>
+    /// Accept that a channel this device knows as private is public from now on. Without this, events for it are
+    /// held back from every relay where the channel is not private. Sends what was held.
+    /// </summary>
+    public async Task AllowPublicChannelAsync(string channelId, CancellationToken cancellationToken = default)
+    {
+        _sequences.ForgetPrivate(channelId);
+        await PersistTimelinesAsync(cancellationToken);
+        _heldChannels.TryRemove(channelId, out _);
+        if (IsConnected) await FlushOutboxAsync(cancellationToken);
+    }
+
+    private PublishMessage ToPublish(VestaEvent evt)
+        => new(evt.ChannelId, evt, _sequences.IsPrivate(evt.ChannelId) ? true : null);
+
+    // This relay predates PublishMessage.Private, so it would create the channel as public without a word.
+    private async Task HoldAsync(VestaEvent evt, CancellationToken cancellationToken)
+    {
+        if (evt.Volatile is not true)
+        {
+            if (_localStore is null)
+                throw new InvalidOperationException($"{VestaErrorCodes.ChannelNotPrivate}: {NotPrivateReason(evt.ChannelId)}");
+            await _localStore.EnqueueOutboxAsync(evt, cancellationToken);
+        }
+
+        // Before WELCOME nothing is wrong yet: the event just waits for the flush that follows it.
+        if (!_welcomed) return;
+        _heldChannels[evt.ChannelId] = true;
+        OnError?.Invoke(new ErrorMessage(VestaErrorCodes.ChannelNotPrivate, NotPrivateReason(evt.ChannelId), evt.Id, evt.ChannelId));
+    }
+
+    private static string NotPrivateReason(string channelId)
+        => $"Channel '{channelId}' is private, but not confirmed to be private on this relay. Its events are held back.";
+
+    private void NoteVisibility(AckMessage ack)
+    {
+        if (ack.Private is not bool isPrivate) return;
+        _sequences.NoteVisibility(ack.ChannelId, isPrivate);
+
+        if (isPrivate && _heldChannels.TryRemove(ack.ChannelId, out _))
+            _ = Task.Run(FlushHeldAsync);
+    }
+
+    private async Task FlushHeldAsync()
+    {
+        try
+        {
+            await FlushOutboxAsync(CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Connection went away: the next connect flushes the outbox again.
         }
     }
 
@@ -1766,6 +1836,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
                     break;
 
                 ProtocolMessage local = ToLocalSequences(MapInbound(message));
+                if (local is AckMessage ack) NoteVisibility(ack);
                 await PersistTimelinesAsync(cancellationToken);
                 DispatchMessage(local);
             }
@@ -1857,6 +1928,14 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
                 _ = _localStore.MarkOutboxRejectedAsync(eventId, error.Code);
         }
 
+        // Not lost: wait in the outbox until the channel is private here.
+        if (error.Code == VestaErrorCodes.ChannelNotPrivate && error.EventId is Guid heldId &&
+            _pendingPublishes.Remove(heldId, out VestaEvent? held) && _localStore is not null && held.Volatile is not true)
+        {
+            _ = _localStore.EnqueueOutboxAsync(held);
+            _heldChannels[held.ChannelId] = true;
+        }
+
         // Surface a typed limit signal so apps can react without string-matching codes.
         if (classification.IsLimit)
         {
@@ -1904,9 +1983,18 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         IReadOnlyList<OutboxEntry> pending = await _localStore.GetPendingOutboxAsync(cancellationToken);
         foreach (OutboxEntry entry in pending)
         {
+            if (_sequences.IsPrivate(entry.Event.ChannelId) &&
+                !(SupportsFeature(RelayFeatures.PrivatePublish) && _sequences.MayBePrivateHere(entry.Event.ChannelId)))
+            {
+                // One notice per channel and connection, so the app learns that the channel must be re-created.
+                string channelId = entry.Event.ChannelId;
+                if (_heldChannels.TryAdd(channelId, true))
+                    OnError?.Invoke(new ErrorMessage(VestaErrorCodes.ChannelNotPrivate, NotPrivateReason(channelId), null, channelId));
+                continue;
+            }
+
             _pendingPublishes[entry.Event.Id] = entry.Event;
-            PublishMessage message = new(entry.Event.ChannelId, entry.Event);
-            await SendAsync(message, cancellationToken);
+            await SendAsync(ToPublish(entry.Event), cancellationToken);
             if (entry.Event.Volatile is true)
             {
                 // Relayed, never stored, never ACKed: there is nothing to wait for.

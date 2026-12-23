@@ -61,7 +61,8 @@ public interface IClientEventStore
     Task<long> GetLatestSequenceAsync(string channelId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Add an event to the outbox (created offline, pending sync to server).
+    /// Add an event to the outbox (created offline or held back, pending sync to server). An id that is
+    /// already queued is ignored.
     /// </summary>
     Task EnqueueOutboxAsync(VestaEvent evt, CancellationToken cancellationToken = default);
 

@@ -77,6 +77,7 @@ internal sealed class SequenceTranslator
         lock (_gate)
         {
             _epoch = Retired;
+            foreach (Channel channel in _channels.Values) channel.PrivateHere = null;
             Dictionary<string, long> lastSequences = [];
             Dictionary<string, Dictionary<string, long>> positions = [];
             foreach ((string channelId, long local) in localPositions)
@@ -135,11 +136,51 @@ internal sealed class SequenceTranslator
                 EnterChannel(channelId, channel, latest);
 
                 if (latest is not null && privateChannels is not null)
-                {
-                    bool isPrivate = privateChannels.Contains(channelId);
-                    UpdateSegments(channelId, channel, _epoch, s => s with { Private = isPrivate });
-                }
+                    NoteVisibility(channelId, privateChannels.Contains(channelId));
             }
+        }
+    }
+
+    /// <summary>The connected relay said whether the channel is private there.</summary>
+    /// <returns>True when the channel just became known as private on this relay.</returns>
+    public bool NoteVisibility(string channelId, bool isPrivate)
+    {
+        lock (_gate)
+        {
+            Channel channel = Current(channelId);
+            bool becamePrivate = isPrivate && channel.PrivateHere != true;
+            channel.PrivateHere = isPrivate;
+            UpdateSegments(channelId, channel, _epoch, s => s with { Private = s.Private == true || isPrivate });
+            return becamePrivate;
+        }
+    }
+
+    /// <summary>True when any relay has ever reported the channel as private.</summary>
+    public bool IsPrivate(string channelId)
+    {
+        lock (_gate)
+        {
+            return _channels.TryGetValue(channelId, out Channel? channel) && channel.Segments.Any(s => s.Private == true);
+        }
+    }
+
+    /// <summary>False only when the connected relay said the channel is not private there.</summary>
+    public bool MayBePrivateHere(string channelId)
+    {
+        lock (_gate)
+        {
+            return !_channels.TryGetValue(channelId, out Channel? channel) || channel.PrivateHere != false;
+        }
+    }
+
+    public void ForgetPrivate(string channelId)
+    {
+        lock (_gate)
+        {
+            Channel channel = Get(channelId);
+            for (int i = 0; i < channel.Segments.Count; i++)
+                channel.Segments[i] = channel.Segments[i] with { Private = false };
+            _changed.Add(channelId);
         }
     }
 
@@ -152,7 +193,8 @@ internal sealed class SequenceTranslator
     {
         lock (_gate)
         {
-            List<TimelineSegment> segments = Get(channelId).Segments;
+            Channel channel = Get(channelId);
+            List<TimelineSegment> segments = channel.Segments;
             if (epoch == Retired || segments.Count == 0 || segments[^1].Epoch != epoch) return [];
 
             long copied = segments.Where(s => s.Epoch == epoch).Max(s => s.CopiedThrough);
@@ -163,7 +205,7 @@ internal sealed class SequenceTranslator
 
                 (long After, long Through) range = (Math.Max(copied, segments[i].LocalStart), LocalEnd(segments, i));
                 if (range.Through <= range.After) continue;
-                if (segments[^1].Private != true && segments[i].Private != false) break;
+                if (channel.PrivateHere != true && segments[i].Private != false) break;
                 ranges.Add(range);
             }
             return ranges;
@@ -242,8 +284,13 @@ internal sealed class SequenceTranslator
         channel.Entered = _epoch;
 
         // A visit that brought nothing leaves no trace, so flapping between relays does not grow the list.
+        bool wasPrivate = segments.Any(s => s.Private == true);
         while (segments.Count > 0 && segments[^1].Epoch != _epoch && segments[^1].LocalStart >= channel.High)
             segments.RemoveAt(segments.Count - 1);
+
+        // Except that the channel is private, which a zero-length segment keeps.
+        if (wasPrivate && !segments.Any(s => s.Private == true))
+            segments.Insert(0, new TimelineSegment(Retired, 0, 0, Private: true));
 
         // Positions saved before epochs existed (or by a store that does not keep timelines) are taken to be
         // this relay's own, unless the check below proves otherwise.
@@ -317,5 +364,8 @@ internal sealed class SequenceTranslator
         public List<TimelineSegment> Segments { get; } = [];
         public long High { get; set; }
         public string? Entered { get; set; }
+
+        /// <summary>What the connected relay says now; null when it has not said.</summary>
+        public bool? PrivateHere { get; set; }
     }
 }

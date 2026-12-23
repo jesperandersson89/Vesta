@@ -19,7 +19,7 @@ fun event(name: String): VestaEvent = VestaEvent(name, CHANNEL, "2026-01-01T00:0
 class NumberingRelay(private val epoch: String, private val executor: ExecutorService) {
     val log: MutableList<SequencedEvent> = CopyOnWriteArrayList()
 
-    @Volatile var features: List<String> = listOf(RelayFeatures.HISTORY_COPY)
+    @Volatile var features: List<String> = listOf(RelayFeatures.HISTORY_COPY, RelayFeatures.PRIVATE_PUBLISH)
 
     @Volatile var private: Boolean = false
 
@@ -71,14 +71,22 @@ class NumberingRelay(private val epoch: String, private val executor: ExecutorSe
                     reply("EVENTS_BATCH", "channelId" to JsonPrimitive(CHANNEL), "events" to JsonArray(missed.map { Protocol.sequencedToJson(it) }))
                 }
             }
+            "CREATE_CHANNEL" -> {
+                private = true
+                reply(
+                    "ACK", "channelId" to JsonPrimitive(CHANNEL), "eventId" to JsonPrimitive(AckMessage.NIL_EVENT_ID),
+                    "sequence" to JsonPrimitive(0), "private" to JsonPrimitive(true),
+                )
+            }
             "PUBLISH" -> {
                 val published: VestaEvent = Protocol.eventFromJson(message.getValue("event").jsonObject)
-                val code: String? = refuse(published)
+                val unsafe: Boolean = message.containsKey("private") && !private && RelayFeatures.PRIVATE_PUBLISH in features
+                val code: String? = if (unsafe) VestaErrorCodes.CHANNEL_NOT_PRIVATE else refuse(published)
                 if (code != null) {
                     reply("ERROR", "code" to JsonPrimitive(code), "message" to JsonPrimitive(code), "eventId" to JsonPrimitive(published.id), "channelId" to JsonPrimitive(CHANNEL))
                     return
                 }
-                reply("ACK", "channelId" to JsonPrimitive(CHANNEL), "eventId" to JsonPrimitive(published.id), "sequence" to JsonPrimitive(append(published)))
+                reply("ACK", "channelId" to JsonPrimitive(CHANNEL), "eventId" to JsonPrimitive(published.id), "sequence" to JsonPrimitive(append(published)), "private" to JsonPrimitive(private))
             }
         }
     }

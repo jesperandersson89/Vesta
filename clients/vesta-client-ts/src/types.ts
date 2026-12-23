@@ -68,6 +68,11 @@ export interface PublishMessage {
     type: "PUBLISH";
     channelId: string;
     event: VestaEvent;
+    /**
+     * Set when the client knows the channel as private: the relay must then refuse the event with
+     * `CHANNEL_NOT_PRIVATE` unless the channel is private here, instead of creating it as public.
+     */
+    private?: boolean;
 }
 
 /** Client → Server: Subscribe to a channel. */
@@ -169,6 +174,8 @@ export const RelayFeatures = {
     EncryptedChannels: "encrypted-channels",
     /** The operator accepts clients re-publishing their own older events after a move from another relay. */
     HistoryCopy: "history-copy",
+    /** The relay honours `PublishMessage.private`. Events for private channels are held back from relays without it. */
+    PrivatePublish: "private-publish",
 } as const;
 
 /** Server → Client: A single real-time event. */
@@ -193,6 +200,8 @@ export interface AckMessage {
     channelId: string;
     eventId: string;
     sequence: number;
+    /** Whether the channel is private here; sent for CREATE_CHANNEL and the first publish WELCOME did not cover. */
+    private?: boolean | null;
 }
 
 /** Server → Client: Error response. */

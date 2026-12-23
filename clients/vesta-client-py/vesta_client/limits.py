@@ -34,6 +34,9 @@ class VestaErrorCodes:
     CONNECTION_LIMITED = "CONNECTION_LIMITED"
     # The channel is end-to-end encrypted and the payload was not an encrypted envelope; the event can never succeed as sent.
     ENCRYPTION_REQUIRED = "ENCRYPTION_REQUIRED"
+    # The client knows the channel as private but it is not private on this relay (typically after a move).
+    # The event is kept in the outbox and sent once the channel exists here as private.
+    CHANNEL_NOT_PRIVATE = "CHANNEL_NOT_PRIVATE"
 
 @dataclass(frozen=True)
 class ErrorClassification:

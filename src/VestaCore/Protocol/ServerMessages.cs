@@ -56,10 +56,15 @@ public sealed record EventsBatchMessage(
 /// <summary>
 /// SERVER → CLIENT: Acknowledgement that a published event was accepted and sequenced.
 /// </summary>
+/// <param name="Private">
+/// Whether the channel is private on this relay. Sent for CREATE_CHANNEL and for the first publish to a channel
+/// that WELCOME did not cover; <c>null</c> otherwise and on older relays.
+/// </param>
 public sealed record AckMessage(
     string ChannelId,
     Guid EventId,
-    long Sequence
+    long Sequence,
+    bool? Private = null
 ) : ProtocolMessage;
 
 /// <summary>

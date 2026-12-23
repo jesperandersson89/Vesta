@@ -92,8 +92,8 @@ public sealed class ProtocolHandler(
 
     /// <summary>Optional capabilities this relay advertises in WELCOME (see <see cref="RelayFeatures"/>).</summary>
     private IReadOnlyList<string> SupportedFeatures => _options.AllowHistoryCopy
-        ? [RelayFeatures.EncryptedChannels, RelayFeatures.HistoryCopy]
-        : [RelayFeatures.EncryptedChannels];
+        ? [RelayFeatures.EncryptedChannels, RelayFeatures.PrivatePublish, RelayFeatures.HistoryCopy]
+        : [RelayFeatures.EncryptedChannels, RelayFeatures.PrivatePublish];
 
     // Real client ids are base64url, so "*" can never collide with a per-client bucket.
     private const string AppThrottleBucketKey = "*throttle";
@@ -385,6 +385,7 @@ public sealed class ProtocolHandler(
             latestSequences[channelId] = await eventStore.GetLatestSequenceAsync(channelId, cancellationToken);
             if (await accessStore.GetVisibilityAsync(channelId, cancellationToken) == ChannelVisibility.Private)
                 privateChannels.Add(channelId);
+            connection.ReportedVisibility.Add(channelId);
         }
 
         // Send WELCOME
@@ -452,6 +453,21 @@ public sealed class ProtocolHandler(
 
         if (!await EnsureChannelNotDeletedAsync(connection, publish.ChannelId, cancellationToken))
             return;
+
+        // The client knows this channel as private, probably from another relay. Appending would create it
+        // here as public and show the event to everyone.
+        if (publish.Private is true &&
+            await accessStore.GetVisibilityAsync(publish.ChannelId, cancellationToken) != ChannelVisibility.Private)
+        {
+            await connection.SendAsync(
+                new ErrorMessage(
+                    "CHANNEL_NOT_PRIVATE",
+                    $"Channel '{publish.ChannelId}' is not private on this relay; an admin must create it here first.",
+                    publish.Event.Id,
+                    publish.ChannelId),
+                cancellationToken);
+            return;
+        }
 
         if (!await accessStore.CanPublishAsync(publish.ChannelId, connection.ClientId, cancellationToken))
         {
@@ -573,9 +589,14 @@ public sealed class ProtocolHandler(
                 usageAccountant.IncrementMessages(appId);
         }
 
-        // ACK back to the publisher
+        // ACK back to the publisher. The first one for a channel that was not in HELLO also says whether it is
+        // private, so the client can protect it if the app ever moves to another relay.
+        bool? isPrivate = publish.Private;
+        if (connection.ReportedVisibility.Add(publish.ChannelId) && isPrivate is not true)
+            isPrivate = await accessStore.GetVisibilityAsync(publish.ChannelId, cancellationToken) == ChannelVisibility.Private;
+
         await connection.SendAsync(
-            new AckMessage(publish.ChannelId, sequenced.Event.Id, sequenced.Sequence),
+            new AckMessage(publish.ChannelId, sequenced.Event.Id, sequenced.Sequence, isPrivate),
             cancellationToken);
 
         // Broadcast to other subscribers
@@ -888,9 +909,10 @@ public sealed class ProtocolHandler(
 
         // Auto-subscribe the creator
         connection.Subscriptions.Add(create.ChannelId);
+        connection.ReportedVisibility.Add(create.ChannelId);
 
         await connection.SendAsync(
-            new AckMessage(create.ChannelId, Guid.Empty, 0),
+            new AckMessage(create.ChannelId, Guid.Empty, 0, visibility == ChannelVisibility.Private),
             cancellationToken);
 
         logger.LogInformation(

@@ -4,9 +4,15 @@ namespace Vesta;
 /// <summary>
 /// CLIENT → SERVER: Publish a new event to a channel.
 /// </summary>
+/// <param name="Private">
+/// True when the client knows the channel as private: the relay must then refuse the event with
+/// <c>CHANNEL_NOT_PRIVATE</c> unless the channel is private here, instead of creating it as public.
+/// Only relays that advertise <see cref="RelayFeatures.PrivatePublish"/> honour it.
+/// </param>
 public sealed record PublishMessage(
     string ChannelId,
-    VestaEvent Event
+    VestaEvent Event,
+    bool? Private = null
 ) : ProtocolMessage;
 
 /// <summary>

@@ -11,7 +11,7 @@ export async function settle() {
 
 /** Numbers and catches up like the real relay (ProtocolHandler.CompleteHelloAsync). */
 export class NumberingRelay {
-    constructor(epoch, { features = ["history-copy"], privateChannels = [], refuse = () => null } = {}) {
+    constructor(epoch, { features = ["history-copy", "private-publish"], privateChannels = [], refuse = () => null } = {}) {
         this.epoch = epoch;
         this.features = features;
         this.privateChannels = privateChannels;
@@ -58,14 +58,20 @@ export class NumberingRelay {
                     });
                     const seen = msg.positions?.[this.epoch]?.[CHANNEL] ?? msg.lastSequences[CHANNEL];
                     catchUp(seen > this.log.length ? 1 : seen + 1);
+                } else if (msg.type === "CREATE_CHANNEL") {
+                    this.privateChannels = [CHANNEL];
+                    const eventId = "00000000-0000-0000-0000-000000000000";
+                    reply({ type: "ACK", channelId: CHANNEL, eventId, sequence: 0, private: true });
                 } else if (msg.type === "PUBLISH") {
-                    const code = this.refuse(msg.event);
+                    const isPrivate = this.privateChannels.includes(CHANNEL);
+                    const refused = msg.private && !isPrivate && this.features.includes("private-publish");
+                    const code = refused ? "CHANNEL_NOT_PRIVATE" : this.refuse(msg.event);
                     if (code) {
                         reply({ type: "ERROR", code, message: code, eventId: msg.event.id, channelId: CHANNEL });
                         return;
                     }
                     const { sequence } = this.append(msg.event);
-                    reply({ type: "ACK", channelId: CHANNEL, eventId: msg.event.id, sequence });
+                    reply({ type: "ACK", channelId: CHANNEL, eventId: msg.event.id, sequence, private: isPrivate });
                 } else if (msg.type === "SUBSCRIBE" && msg.fromSequence != null) {
                     catchUp(msg.fromSequence);
                 }

@@ -1,5 +1,6 @@
 package io.github.jesperandersson89.vesta
 
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -133,6 +134,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
     private var timelinesLoaded: Boolean = false
     private val timelineMutex: Mutex = Mutex()
     private var copyJob: Job? = null
+    private val heldChannels: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private class CopyInFlight(val event: VestaEvent, val reply: CompletableDeferred<ErrorMessage?>)
 
@@ -416,9 +418,13 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
      */
     public suspend fun publish(event: VestaEvent) {
         if (isConnected) {
+            if (sequences.isPrivate(event.channelId) && !supportsFeature(RelayFeatures.PRIVATE_PUBLISH)) {
+                hold(event)
+                return
+            }
             if (localStore != null) synchronized(lock) { pendingPublishes[event.id] = event }
             try {
-                sendRaw(PublishMessage(event.channelId, event))
+                sendRaw(toPublish(event))
                 return
             } catch (error: VestaNotConnectedException) {
                 synchronized(lock) { pendingPublishes.remove(event.id) }
@@ -429,6 +435,37 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             ?: throw VestaNotConnectedException("Not connected and no localStore configured for offline publishing")
         store.enqueueOutbox(event)
     }
+
+    /**
+     * Accepts that a channel this device knows as private is public from now on. Without this, events for it are
+     * held back from every relay where the channel is not private. Sends what was held.
+     */
+    public suspend fun allowPublicChannel(channelId: String) {
+        sequences.forgetPrivate(channelId)
+        saveTimelines()
+        heldChannels -= channelId
+        if (isConnected) flushOutbox()
+    }
+
+    private fun toPublish(event: VestaEvent): PublishMessage = PublishMessage(event.channelId, event, sequences.isPrivate(event.channelId))
+
+    // This relay predates PublishMessage.private, so it would create the channel as public without a word.
+    private suspend fun hold(event: VestaEvent) {
+        val error: ErrorMessage = notPrivate(event.channelId, event.id)
+        if (event.volatile != true) {
+            val store: ClientEventStore = localStore ?: throw VestaException("${error.code}: ${error.message}")
+            store.enqueueOutbox(event)
+        }
+        heldChannels += event.channelId
+        errorListeners.emit(error)
+    }
+
+    private fun notPrivate(channelId: String, eventId: String? = null): ErrorMessage = ErrorMessage(
+        code = VestaErrorCodes.CHANNEL_NOT_PRIVATE,
+        message = "Channel '$channelId' is private, but not confirmed to be private on this relay. Its events are held back.",
+        eventId = eventId,
+        channelId = channelId,
+    )
 
     // ── Subscriptions ────────────────────────────────────────────────────────
 
@@ -696,6 +733,11 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             is Frame.Message -> {
                 val decoded: ServerMessage = Protocol.decode(frame.text) ?: return
                 val message: ServerMessage = toLocalSequences(mapInbound(decoded))
+                if (message is AckMessage && message.private != null) {
+                    sequences.noteVisibility(message.channelId, message.private)
+                    if (message.private && heldChannels.remove(message.channelId)) scope.launch { flushOutbox() }
+                }
+                if (message is WelcomeMessage) heldChannels.clear()
                 if (message is WelcomeMessage) sequences.enter(attempt.relay, message.epoch, channels, message.latestSequences, message.privateChannels)
                 saveTimelines()
                 if (!handleCopyReply(message)) handleMessage(message)
@@ -874,6 +916,14 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         }
         val store: ClientEventStore? = localStore
         val eventId: String? = message.eventId
+        if (message.code == VestaErrorCodes.CHANNEL_NOT_PRIVATE && eventId != null && store != null) {
+            // Not lost: wait in the outbox until the channel is private here.
+            val held: VestaEvent? = synchronized(lock) { pendingPublishes.remove(eventId) }
+            if (held != null && held.volatile != true) {
+                store.enqueueOutbox(held)
+                heldChannels += held.channelId
+            }
+        }
         if (classification.isEventFatal && eventId != null && store != null) {
             synchronized(lock) { pendingPublishes.remove(eventId) }
             store.markOutboxRejected(eventId, message.code)
@@ -958,7 +1008,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             val copy = CopyInFlight(event, CompletableDeferred())
             copyInFlight = copy
             val error: ErrorMessage? = try {
-                sendRaw(PublishMessage(event.channelId, plain))
+                sendRaw(toPublish(plain))
                 withTimeoutOrNull(COPY_REPLY_TIMEOUT_MS) { copy.reply.join() } ?: throw VestaException("No reply to a copied event")
                 copy.reply.await()
             } finally {
@@ -968,7 +1018,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
                 delay(historyCopyIntervalMs)
                 return null
             }
-            if (!classifyErrorCode(error.code).isTransient) return error
+            if (error.code == VestaErrorCodes.CHANNEL_NOT_PRIVATE || !classifyErrorCode(error.code).isTransient) return error
             delay(retryMs)
             retryMs = minOf(retryMs * 2, COPY_MAX_RETRY_MS)
         }
@@ -993,9 +1043,16 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
     private suspend fun flushOutbox() {
         val store: ClientEventStore = localStore ?: return
         for (entry: OutboxEntry in store.getPendingOutbox()) {
+            val channelId: String = entry.event.channelId
+            val checked: Boolean = supportsFeature(RelayFeatures.PRIVATE_PUBLISH) && sequences.mayBePrivateHere(channelId)
+            if (sequences.isPrivate(channelId) && !checked) {
+                // One notice per channel and connection, so the app learns that the channel must be re-created.
+                if (heldChannels.add(channelId)) errorListeners.emit(notPrivate(channelId))
+                continue
+            }
             synchronized(lock) { pendingPublishes[entry.event.id] = entry.event }
             try {
-                sendRaw(PublishMessage(entry.event.channelId, entry.event))
+                sendRaw(toPublish(entry.event))
                 if (entry.event.volatile == true) {
                     // Relayed, never stored, never ACKed: there is nothing to wait for.
                     synchronized(lock) { pendingPublishes.remove(entry.event.id) }

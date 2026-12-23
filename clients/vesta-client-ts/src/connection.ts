@@ -6,6 +6,7 @@ import type {
     ErrorMessage,
     EventMessage,
     EventsBatchMessage,
+    PublishMessage,
     SequencedEvent,
     ServerMessage,
     VestaEvent,
@@ -25,7 +26,7 @@ import {
     generateGroupId,
 } from "./device-groups.js";
 import type { DeviceGroup } from "./device-groups.js";
-import { classifyErrorCode } from "./limits.js";
+import { classifyErrorCode, VestaErrorCodes } from "./limits.js";
 import type { VestaLimitNotice } from "./limits.js";
 import { FederationClient } from "./federation.js";
 import type { DiscoveredRelay } from "./federation.js";
@@ -127,6 +128,10 @@ function pause(signal: AbortSignal, ms: number): Promise<void> {
     return abortable<void>(signal, null, (resolve) => {
         timer = setTimeout(resolve, ms);
     }).finally(() => clearTimeout(timer));
+}
+
+function notPrivateReason(channelId: string): string {
+    return `Channel '${channelId}' is private, but not confirmed to be private on this relay. Its events are held back.`;
 }
 
 function mapKeys(source: Record<string, number>, map: (key: string) => string): Record<string, number> {
@@ -338,6 +343,7 @@ export class VestaConnection {
     private dialledRelay = "";
     private copyInFlight: { event: VestaEvent; reply(error: ErrorMessage | null): void } | null = null;
     private copyAbort: AbortController | null = null;
+    private readonly heldChannels = new Set<string>();
 
     constructor(options: VestaConnectionOptions) {
         const directory: RelayDirectory | undefined =
@@ -463,6 +469,7 @@ export class VestaConnection {
         this.attemptHandshakeError = null;
         const attemptedRelay: string = this.activeRelay;
         this.dialledRelay = attemptedRelay;
+        this.heldChannels.clear();
         this.resolveActiveNamespace(attemptedRelay);
         const socket: VestaSocket = this.createSocket(attemptedRelay);
         this.socket = socket;
@@ -743,14 +750,14 @@ export class VestaConnection {
      */
     publish(event: VestaEvent): void {
         if (this._isConnected && this.socket?.readyState === 1) {
+            if (this.sequences.isPrivate(event.channelId) && !this.supportsFeature(RelayFeatures.PrivatePublish)) {
+                this.hold(event);
+                return;
+            }
             if (this.localStore) {
                 this.pendingPublishes.set(event.id, event);
             }
-            this.sendRaw({
-                type: "PUBLISH",
-                channelId: event.channelId,
-                event,
-            });
+            this.sendRaw(this.toPublish(event));
             return;
         }
 
@@ -762,6 +769,34 @@ export class VestaConnection {
         throw new Error(
             "Not connected and no localStore configured for offline publishing",
         );
+    }
+
+    /**
+     * Accept that a channel this device knows as private is public from now on. Without this, events for it are
+     * held back from every relay where the channel is not private. Sends what was held.
+     */
+    async allowPublicChannel(channelId: string): Promise<void> {
+        this.sequences.forgetPrivate(channelId);
+        this.saveTimelines();
+        this.heldChannels.delete(channelId);
+        if (this._isConnected) await this.flushOutbox();
+    }
+
+    private toPublish(event: VestaEvent): PublishMessage {
+        const message: PublishMessage = { type: "PUBLISH", channelId: event.channelId, event };
+        return this.sequences.isPrivate(event.channelId) ? { ...message, private: true } : message;
+    }
+
+    // This relay predates `PublishMessage.private`, so it would create the channel as public without a word.
+    private hold(event: VestaEvent): void {
+        const { channelId } = event;
+        const message = notPrivateReason(channelId);
+        if (!event.volatile) {
+            if (!this.localStore) throw new Error(`${VestaErrorCodes.ChannelNotPrivate}: ${message}`);
+            void this.localStore.enqueueOutbox(event);
+        }
+        this.heldChannels.add(channelId);
+        this.emit("error", { type: "ERROR", code: VestaErrorCodes.ChannelNotPrivate, message, eventId: event.id, channelId });
     }
 
     // ── Subscriptions ────────────────────────────────────────────────────────
@@ -1198,6 +1233,10 @@ export class VestaConnection {
 
     private handleMessage(raw: ServerMessage): void {
         const msg: ServerMessage = this.toLocalSequences(this.mapInbound(raw));
+        if (msg.type === "ACK" && typeof msg.private === "boolean") {
+            this.sequences.noteVisibility(msg.channelId, msg.private);
+            if (msg.private && this.heldChannels.delete(msg.channelId)) void this.flushOutbox();
+        }
         this.saveTimelines();
         if (this.handleCopyReply(msg)) return;
         switch (msg.type) {
@@ -1519,6 +1558,15 @@ export class VestaConnection {
                 isTransient: classification.isTransient,
             });
         }
+        if (msg.code === VestaErrorCodes.ChannelNotPrivate && msg.eventId && this.localStore) {
+            // Not lost: wait in the outbox until the channel is private here.
+            const held = this.pendingPublishes.get(msg.eventId);
+            this.pendingPublishes.delete(msg.eventId);
+            if (held && !held.volatile) {
+                void this.localStore.enqueueOutbox(held);
+                this.heldChannels.add(held.channelId);
+            }
+        }
         if (classification.isEventFatal && msg.eventId && this.localStore) {
             this.pendingPublishes.delete(msg.eventId);
             void this.localStore.markOutboxRejected(msg.eventId, msg.code);
@@ -1529,13 +1577,25 @@ export class VestaConnection {
         if (!this.localStore) return;
         const pending = await this.localStore.getPendingOutbox();
         for (const entry of pending) {
+            const { channelId } = entry.event;
+            const checked = this.supportsFeature(RelayFeatures.PrivatePublish) && this.sequences.mayBePrivateHere(channelId);
+            if (this.sequences.isPrivate(channelId) && !checked) {
+                // One notice per channel and connection, so the app learns that the channel must be re-created.
+                if (!this.heldChannels.has(channelId)) {
+                    this.heldChannels.add(channelId);
+                    this.emit("error", {
+                        type: "ERROR",
+                        code: VestaErrorCodes.ChannelNotPrivate,
+                        message: notPrivateReason(channelId),
+                        channelId,
+                    });
+                }
+                continue;
+            }
+
             this.pendingPublishes.set(entry.event.id, entry.event);
             try {
-                this.sendRaw({
-                    type: "PUBLISH",
-                    channelId: entry.event.channelId,
-                    event: entry.event,
-                });
+                this.sendRaw(this.toPublish(entry.event));
                 if (entry.event.volatile) {
                     // Relayed, never stored, never ACKed: there is nothing to wait for.
                     this.pendingPublishes.delete(entry.event.id);
@@ -1617,11 +1677,14 @@ export class VestaConnection {
         for (;;) {
             const error = await abortable<ErrorMessage | null>(signal, historyCopyTiming.replyTimeoutMs, (resolve) => {
                 this.copyInFlight = { event, reply: resolve };
-                this.sendRaw({ type: "PUBLISH", channelId: event.channelId, event: plain });
+                this.sendRaw(this.toPublish(plain));
             }).finally(() => {
                 if (this.copyInFlight?.event === event) this.copyInFlight = null;
             });
-            if (error && !classifyErrorCode(error.code).isTransient) return error;
+            if (error && (error.code === VestaErrorCodes.ChannelNotPrivate || !classifyErrorCode(error.code).isTransient)) {
+                return error;
+            }
+
 
             await pause(signal, error ? retryMs : historyCopyTiming.intervalMs);
             if (!error) return null;

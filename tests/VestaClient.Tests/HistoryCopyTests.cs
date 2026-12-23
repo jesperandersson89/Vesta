@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Vesta;
@@ -25,8 +24,8 @@ public sealed class HistoryCopyTests : IDisposable
     {
         await using LoopbackRelay first = LoopbackRelay.Start();
         await using LoopbackRelay second = LoopbackRelay.Start();
-        await using Client a = CreateClient("a");
-        await using Client b = CreateClient("b");
+        await using RelayClient a = CreateClient("a");
+        await using RelayClient b = CreateClient("b");
         await a.ConnectAsync(first);
         await b.ConnectAsync(first);
         await a.PublishAsync("a1", "a2");
@@ -59,7 +58,7 @@ public sealed class HistoryCopyTests : IDisposable
     {
         await using LoopbackRelay first = LoopbackRelay.Start();
         await using LoopbackRelay second = LoopbackRelay.Start(settings: ("Protocol:AllowHistoryCopy", relayAllows.ToString()));
-        await using Client a = CreateClient("a", mode);
+        await using RelayClient a = CreateClient("a", mode);
         await a.ConnectAsync(first);
         await a.PublishAsync("old");
 
@@ -75,7 +74,7 @@ public sealed class HistoryCopyTests : IDisposable
     {
         await using LoopbackRelay first = LoopbackRelay.Start();
         await using LoopbackRelay second = LoopbackRelay.Start();
-        await using Client a = CreateClient("a", filter: evt => evt.EventType != "secret");
+        await using RelayClient a = CreateClient("a", filter: evt => evt.EventType != "secret");
         await a.ConnectAsync(first);
         await a.PublishAsync("kept", "secret");
         await a.PublishAsync(a.Event("status", "1") with { Replace = true });
@@ -94,7 +93,7 @@ public sealed class HistoryCopyTests : IDisposable
     {
         await using LoopbackRelay first = LoopbackRelay.Start();
         await using LoopbackRelay second = LoopbackRelay.Start();
-        await using Client a = CreateClient("a");
+        await using RelayClient a = CreateClient("a");
         await a.Connection.PublishAsync(
             a.Event("typing", "x") with { Metadata = JsonSerializer.SerializeToElement(new { ttlSeconds = 1 }) });
         await a.ConnectAsync(first);
@@ -112,7 +111,7 @@ public sealed class HistoryCopyTests : IDisposable
     {
         await using LoopbackRelay first = LoopbackRelay.Start();
         await using LoopbackRelay second = LoopbackRelay.Start();
-        await using Client admin = CreateClient("admin");
+        await using RelayClient admin = CreateClient("admin");
         await admin.CreatePrivateAsync(first);
         await admin.ConnectAsync(first);
         await admin.PublishAsync("confidential");
@@ -131,7 +130,7 @@ public sealed class HistoryCopyTests : IDisposable
     {
         await using LoopbackRelay first = LoopbackRelay.Start();
         await using LoopbackRelay second = LoopbackRelay.Start(settings: ("Protocol:Defaults:PublishRatePerMinute", "3"));
-        await using (Client before = CreateClient("a"))
+        await using (RelayClient before = CreateClient("a"))
         {
             await before.ConnectAsync(first);
             await before.PublishAsync("1", "2", "3", "4", "5");
@@ -141,7 +140,7 @@ public sealed class HistoryCopyTests : IDisposable
         }
 
         await using LoopbackRelay third = LoopbackRelay.Start();
-        await using Client after = CreateClient("a");
+        await using RelayClient after = CreateClient("a");
         await after.ConnectAsync(third);
         await WaitForAsync(third, "1", "2", "3", "4", "5");
         IReadOnlyDictionary<string, IReadOnlyList<TimelineSegment>> timelines = await after.Store.GetTimelinesAsync();
@@ -193,7 +192,7 @@ public sealed class HistoryCopyTests : IDisposable
         Assert.Equal(2, (await store.GetEventsAsync(Channel, 0)).Count);
     }
 
-    private Client CreateClient(string name, HistoryCopy mode = HistoryCopy.OwnEvents, Func<VestaEvent, bool>? filter = null)
+    private RelayClient CreateClient(string name, HistoryCopy mode = HistoryCopy.OwnEvents, Func<VestaEvent, bool>? filter = null)
         => new(Path.Combine(_directory, name), mode, filter);
 
     private static async Task<IReadOnlyList<SequencedEvent>> WaitForAsync(LoopbackRelay relay, params string[] types)
@@ -208,93 +207,5 @@ public sealed class HistoryCopyTests : IDisposable
         }
         Assert.Equal(types, events.Select(e => e.Event.EventType));
         return events;
-    }
-
-    private sealed class Client : IAsyncDisposable
-    {
-        private readonly VestaIdentity _identity;
-
-        public SqliteClientEventStore Store { get; }
-        public VestaConnection Connection { get; }
-        public ConcurrentQueue<string> Received { get; } = new();
-        public ConcurrentQueue<Guid> Acks { get; } = new();
-        public ConcurrentQueue<string> Errors { get; } = new();
-
-        public Client(string path, HistoryCopy mode, Func<VestaEvent, bool>? filter)
-        {
-            string key = path + ".key";
-            if (File.Exists(key))
-            {
-                _identity = VestaIdentity.FromPrivateKey(File.ReadAllBytes(key));
-            }
-            else
-            {
-                byte[] seed = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
-                File.WriteAllBytes(key, seed);
-                _identity = VestaIdentity.FromPrivateKey(seed);
-            }
-
-            Store = new SqliteClientEventStore($"Data Source={path}.db");
-            VestaAppConfig config = new("move", _identity.PublicKey, []) { HistoryCopy = mode, HistoryCopyFilter = filter };
-            Connection = new VestaConnection(_identity, config, Store, new RelayDirectory(config));
-            Connection.OnAck += ack => Acks.Enqueue(ack.EventId);
-            Connection.OnError += error => Errors.Enqueue(error.Code);
-            Connection.OnEvent += message => Received.Enqueue(message.Event.EventType);
-            Connection.OnEventsBatch += batch =>
-            {
-                foreach (SequencedEvent sequenced in batch.Events) Received.Enqueue(sequenced.Event.EventType);
-            };
-        }
-
-        public async Task ConnectAsync(LoopbackRelay relay)
-        {
-            await Connection.DisconnectAsync();
-            await Connection.ConnectAsync(relay.Url, [Channel]);
-        }
-
-        public async Task CreatePrivateAsync(LoopbackRelay relay)
-        {
-            await Connection.DisconnectAsync();
-            await Connection.ConnectAsync(relay.Url, []);
-            await Connection.CreateChannelAsync(Channel, "private");
-            await WaitForAckAsync(Guid.Empty);
-        }
-
-        public VestaEvent Event(string type, string payload = "") => new(
-            Guid.NewGuid(), Channel, DateTimeOffset.UtcNow, _identity.ClientId, type, JsonSerializer.SerializeToElement(payload));
-
-        public async Task PublishAsync(params string[] types)
-        {
-            foreach (string type in types) await PublishAsync(Event(type));
-        }
-
-        public async Task PublishAsync(VestaEvent evt)
-        {
-            await Connection.PublishAsync(evt);
-            await WaitForAckAsync(evt.Id);
-        }
-
-        private async Task WaitForAckAsync(Guid id)
-        {
-            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
-            while (!Acks.Contains(id) && DateTime.UtcNow < deadline) await Task.Delay(5);
-            Assert.True(Acks.Contains(id), $"No ACK; errors: {string.Join(',', Errors)}");
-        }
-
-        public async Task<List<string>> StoredAsync() =>
-            (await Store.GetEventsAsync(Channel, 0, int.MaxValue)).Select(e => e.Event.EventType).ToList();
-
-        public async Task WaitForStoredAsync(params string[] types)
-        {
-            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
-            while ((await StoredAsync()).Count < types.Length && DateTime.UtcNow < deadline) await Task.Delay(10);
-            Assert.Equal(types, await StoredAsync());
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await Connection.DisposeAsync();
-            Store.Dispose();
-        }
     }
 }

@@ -17,7 +17,7 @@ from vesta_client.encrypted_channel import EncryptedChannel, EncryptedChannelOpt
 from vesta_client.events import create_event
 from vesta_client.federation import DiscoveredRelay, FederationClient
 from vesta_client.identity import VestaIdentity
-from vesta_client.limits import VestaLimitNotice, classify_error_code
+from vesta_client.limits import VestaErrorCodes, VestaLimitNotice, classify_error_code
 from vesta_client.relay import (
     RELAY_MANIFEST_EVENT_TYPE,
     RelayAttempt,
@@ -61,6 +61,19 @@ _MAX_REFUSED_COPIES = 3
 
 class NotSupportedError(RuntimeError):
     """The connected relay does not advertise a capability the requested operation needs."""
+
+
+def _not_private(channel_id: str, event_id: str | None = None) -> ErrorMessage:
+    return ErrorMessage(
+        code=VestaErrorCodes.CHANNEL_NOT_PRIVATE,
+        message=(
+            f"Channel '{channel_id}' is private, but not confirmed to be private on this relay. "
+            "Its events are held back."
+        ),
+        event_id=event_id,
+        channel_id=channel_id,
+    )
+
 
 # Error codes meaning "the relay does not accept this app namespace".
 NAMESPACE_ERROR_CODES = frozenset(
@@ -180,6 +193,7 @@ class VestaConnection:
         self._timelines_loaded = False
         self._timeline_lock = asyncio.Lock()
         self._copy_task: asyncio.Task | None = None
+        self._held_channels: set[str] = set()
         self._copy_in_flight: tuple[VestaEvent, asyncio.Future[ErrorMessage | None]] | None = None
 
         self._ws: ClientConnection | None = None
@@ -541,6 +555,7 @@ class VestaConnection:
         """Open the WebSocket connection to a specific relay and perform the HELLO handshake."""
         self._resolve_active_namespace(relay)
         register_first: bool = self._register_on_connect
+        self._held_channels.clear()
         await self._load_timelines()
 
         ws = await websockets.connect(relay)
@@ -767,16 +782,17 @@ class VestaConnection:
             reply: asyncio.Future[ErrorMessage | None] = asyncio.get_running_loop().create_future()
             self._copy_in_flight = (event, reply)
             try:
-                await self._send_mapped(
-                    {"type": "PUBLISH", "channelId": event.channel_id, "event": plain.to_dict()}
-                )
+                await self._send_mapped(self._to_publish(plain))
                 error = await asyncio.wait_for(reply, _COPY_REPLY_TIMEOUT)
             finally:
                 self._copy_in_flight = None
             if error is None:
                 await asyncio.sleep(_HISTORY_COPY_INTERVAL)
                 return None
-            if not classify_error_code(error.code).is_transient:
+            if (
+                error.code == VestaErrorCodes.CHANNEL_NOT_PRIVATE
+                or not classify_error_code(error.code).is_transient
+            ):
                 return error
             await asyncio.sleep(retry_delay)
             retry_delay = min(retry_delay * 2, _COPY_MAX_RETRY_DELAY)
@@ -954,14 +970,15 @@ class VestaConnection:
         raises :class:`RuntimeError`.
         """
         if self._ws and self._is_connected:
+            if (
+                self._sequences.is_private(event.channel_id)
+                and RelayFeatures.PRIVATE_PUBLISH not in self._features
+            ):
+                await self._hold(event)
+                return
             if self._local_store is not None:
                 self._pending_publishes[event.id] = event
-            msg = {
-                "type": "PUBLISH",
-                "channelId": event.channel_id,
-                "event": event.to_dict(),
-            }
-            await self._send_mapped(msg)
+            await self._send_mapped(self._to_publish(event))
             return
 
         if self._local_store is not None:
@@ -971,6 +988,46 @@ class VestaConnection:
         raise RuntimeError(
             "Not connected and no local_store configured for offline publishing"
         )
+
+    async def allow_public_channel(self, channel_id: str) -> None:
+        """
+        Accept that a channel this device knows as private is public from now on. Without this, events for it
+        are held back from every relay where the channel is not private. Sends what was held.
+        """
+        self._sequences.forget_private(channel_id)
+        await self._save_timelines()
+        self._held_channels.discard(channel_id)
+        if self._is_connected:
+            await self._flush_outbox()
+
+    def _to_publish(self, event: VestaEvent) -> dict[str, Any]:
+        msg: dict[str, Any] = {"type": "PUBLISH", "channelId": event.channel_id, "event": event.to_dict()}
+        if self._sequences.is_private(event.channel_id):
+            # The relay must refuse rather than create the channel as public.
+            msg["private"] = True
+        return msg
+
+    async def _hold(self, event: VestaEvent) -> None:
+        # This relay predates "private" on PUBLISH, so it would create the channel as public without a word.
+        error = _not_private(event.channel_id, event.id)
+        if not event.volatile:
+            if self._local_store is None:
+                raise RuntimeError(f"{error.code}: {error.message}")
+            await self._local_store.enqueue_outbox(event)
+        self._held_channels.add(event.channel_id)
+        self._raise_error(error)
+
+    def _raise_error(self, error: ErrorMessage) -> None:
+        if self._on_error:
+            self._on_error(error)
+        self._emit("error", error)
+
+    async def _flush_held(self) -> None:
+        try:
+            await self._flush_outbox()
+        except Exception:
+            # Connection went away: the next connect flushes the outbox again.
+            logger.debug("Flushing held events failed", exc_info=True)
 
     # ── Subscriptions ─────────────────────────────────────────────────────────
 
@@ -1387,6 +1444,13 @@ class VestaConnection:
             async for raw in self._ws:  # type: ignore[union-attr]
                 data = json.loads(raw)
                 msg = self._to_local_sequences(self._map_inbound(parse_server_message(data)))
+                if isinstance(msg, AckMessage) and msg.private is not None:
+                    self._sequences.note_visibility(msg.channel_id, msg.private)
+                    if msg.private and msg.channel_id in self._held_channels:
+                        self._held_channels.discard(msg.channel_id)
+                        task: asyncio.Task = asyncio.create_task(self._flush_held())
+                        self._background_tasks.add(task)
+                        task.add_done_callback(self._background_tasks.discard)
                 await self._save_timelines()
                 if not await self._handle_copy_reply(msg):
                     self._dispatch(msg)
@@ -1569,6 +1633,12 @@ class VestaConnection:
                     is_transient=classification.is_transient,
                 )
             )
+        if msg.code == VestaErrorCodes.CHANNEL_NOT_PRIVATE and msg.event_id and self._local_store is not None:
+            # Not lost: wait in the outbox until the channel is private here.
+            held = self._pending_publishes.pop(msg.event_id, None)
+            if held is not None and not held.volatile:
+                asyncio.create_task(self._local_store.enqueue_outbox(held))
+                self._held_channels.add(held.channel_id)
         if classification.is_event_fatal and msg.event_id and self._local_store is not None:
             self._pending_publishes.pop(msg.event_id, None)
             asyncio.create_task(self._local_store.mark_outbox_rejected(msg.event_id, msg.code))
@@ -1613,15 +1683,20 @@ class VestaConnection:
             return
         pending = await self._local_store.get_pending_outbox()
         for entry in pending:
+            channel_id: str = entry.event.channel_id
+            if self._sequences.is_private(channel_id) and not (
+                RelayFeatures.PRIVATE_PUBLISH in self._features
+                and self._sequences.may_be_private_here(channel_id)
+            ):
+                # One notice per channel and connection, so the app learns that the channel must be re-created.
+                if channel_id not in self._held_channels:
+                    self._held_channels.add(channel_id)
+                    self._raise_error(_not_private(channel_id))
+                continue
+
             self._pending_publishes[entry.event.id] = entry.event
             try:
-                await self._send_mapped(
-                    {
-                        "type": "PUBLISH",
-                        "channelId": entry.event.channel_id,
-                        "event": entry.event.to_dict(),
-                    }
-                )
+                await self._send_mapped(self._to_publish(entry.event))
                 if entry.event.volatile:
                     # Relayed, never stored, never ACKed: there is nothing to wait for.
                     self._pending_publishes.pop(entry.event.id, None)

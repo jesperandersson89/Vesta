@@ -8,7 +8,7 @@ export interface TimelineSegment {
     epoch: string;
     relayStart: number;
     localStart: number;
-    /** Whether the channel was private on that relay; absent when the relay did not say. */
+    /** Whether the channel was private on that relay; absent when it did not say. Once true it stays true. */
     private?: boolean;
     /** Older history up to this local sequence has been copied to this relay. */
     copiedThrough?: number;
@@ -18,6 +18,8 @@ interface Channel {
     segments: TimelineSegment[];
     high: number;
     entered: string | null;
+    /** What the connected relay says now; absent when it has not said. */
+    privateHere?: boolean;
 }
 
 const RETIRED = "";
@@ -75,6 +77,7 @@ export class SequenceTranslator {
         localPositions: Record<string, number>,
     ): { lastSequences: Record<string, number>; positions?: Record<string, Record<string, number>> } {
         this.epoch = RETIRED;
+        for (const channel of this.channels.values()) channel.privateHere = undefined;
         const lastSequences: Record<string, number> = {};
         const positions: Record<string, Record<string, number>> = {};
         for (const [channelId, local] of Object.entries(localPositions)) {
@@ -112,14 +115,34 @@ export class SequenceTranslator {
             const latest = latestSequences?.[channelId];
             this.enterChannel(channelId, this.get(channelId), latest);
             if (latest !== undefined && privateChannels) {
-                const isPrivate = privateChannels.includes(channelId);
-                for (const segment of this.segmentsOf(channelId, this.epoch)) {
-                    if (segment.private === isPrivate) continue;
-                    segment.private = isPrivate;
-                    this.changed.add(channelId);
-                }
+                this.noteVisibility(channelId, privateChannels.includes(channelId));
             }
         }
+    }
+
+    /** The connected relay said whether the channel is private there. */
+    noteVisibility(channelId: string, isPrivate: boolean): void {
+        this.current(channelId).privateHere = isPrivate;
+        for (const segment of this.segmentsOf(channelId, this.epoch)) {
+            if (segment.private || segment.private === isPrivate) continue;
+            segment.private = isPrivate;
+            this.changed.add(channelId);
+        }
+    }
+
+    /** True when any relay has ever reported the channel as private. */
+    isPrivate(channelId: string): boolean {
+        return this.get(channelId).segments.some((s) => s.private);
+    }
+
+    /** False only when the connected relay said the channel is not private there. */
+    mayBePrivateHere(channelId: string): boolean {
+        return this.get(channelId).privateHere !== false;
+    }
+
+    forgetPrivate(channelId: string): void {
+        for (const segment of this.get(channelId).segments) segment.private = false;
+        this.changed.add(channelId);
     }
 
     /**
@@ -128,7 +151,7 @@ export class SequenceTranslator {
      * explicitly is public, so copying there would publish it to everyone.
      */
     copyRanges(channelId: string, epoch: string): { after: number; through: number }[] {
-        const { segments } = this.get(channelId);
+        const { segments, privateHere } = this.get(channelId);
         const target = segments[segments.length - 1];
         if (epoch === RETIRED || target?.epoch !== epoch) return [];
 
@@ -138,7 +161,7 @@ export class SequenceTranslator {
             if (segment.epoch === epoch) continue;
             const range = { after: Math.max(copied, segment.localStart), through: localEnd(segments, i) };
             if (range.through <= range.after) continue;
-            if (target.private !== true && segment.private !== false) break;
+            if (privateHere !== true && segment.private !== false) break;
             ranges.push(range);
         }
         return ranges;
@@ -195,6 +218,8 @@ export class SequenceTranslator {
         const before = JSON.stringify(segments);
         channel.entered = this.epoch;
 
+        const wasPrivate = segments.some((s) => s.private);
+
         // A visit that brought nothing leaves no trace, so flapping between relays does not grow the list.
         while (
             segments.length > 0 &&
@@ -202,6 +227,11 @@ export class SequenceTranslator {
             segments[segments.length - 1]!.localStart >= channel.high
         ) {
             segments.pop();
+        }
+
+        // Except that the channel is private, which a zero-length segment keeps.
+        if (wasPrivate && !segments.some((s) => s.private)) {
+            segments.unshift({ epoch: RETIRED, relayStart: 0, localStart: 0, private: true });
         }
 
         // Positions saved before epochs existed (or by a store that does not keep timelines) are taken to be

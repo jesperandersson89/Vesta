@@ -10,7 +10,7 @@ public data class TimelineSegment(
     val epoch: String,
     val relayStart: Long,
     val localStart: Long,
-    /** Whether the channel was private on that relay; `null` when the relay did not say. */
+    /** Whether the channel was private on that relay; `null` when it did not say. Once true it stays true. */
     val private: Boolean? = null,
     /** Older history up to this local sequence has been copied to this relay. */
     val copiedThrough: Long = 0,
@@ -28,6 +28,9 @@ internal class SequenceTranslator {
         var segments: List<TimelineSegment> = emptyList()
         var high: Long = 0
         var entered: String? = null
+
+        /** What the connected relay says now; `null` when it has not said. */
+        var privateHere: Boolean? = null
 
         fun rename(from: String, to: String): Boolean {
             val before: List<TimelineSegment> = segments
@@ -71,6 +74,7 @@ internal class SequenceTranslator {
      */
     fun forHello(relay: String, localPositions: Map<String, Long>): Seen = synchronized(lock) {
         epoch = RETIRED
+        for (channel: Channel in channels.values) channel.privateHere = null
         val lastSequences: MutableMap<String, Long> = LinkedHashMap()
         val positions: MutableMap<String, MutableMap<String, Long>> = LinkedHashMap()
         for ((channelId: String, local: Long) in localPositions) {
@@ -107,8 +111,26 @@ internal class SequenceTranslator {
         for (channelId: String in channelIds) {
             val latest: Long? = latestSequences[channelId]
             enterChannel(channelId, get(channelId), latest)
-            if (latest != null && privateChannels != null) update(channelId, epoch) { it.copy(private = channelId in privateChannels) }
+            if (latest != null && privateChannels != null) noteVisibility(channelId, channelId in privateChannels)
         }
+    }
+
+    /** The connected relay said whether the channel is private there. */
+    fun noteVisibility(channelId: String, isPrivate: Boolean): Unit = synchronized(lock) {
+        currentChannel(channelId).privateHere = isPrivate
+        update(channelId, epoch) { it.copy(private = it.private == true || isPrivate) }
+    }
+
+    /** True when any relay has ever reported the channel as private. */
+    fun isPrivate(channelId: String): Boolean = synchronized(lock) { get(channelId).segments.any { it.private == true } }
+
+    /** False only when the connected relay said the channel is not private there. */
+    fun mayBePrivateHere(channelId: String): Boolean = synchronized(lock) { get(channelId).privateHere != false }
+
+    fun forgetPrivate(channelId: String): Unit = synchronized(lock) {
+        val channel: Channel = get(channelId)
+        channel.segments = channel.segments.map { it.copy(private = false) }
+        changed += channelId
     }
 
     /** The local sequences above [after], up to and including [through]. */
@@ -130,7 +152,7 @@ internal class SequenceTranslator {
             if (segment.epoch == target) continue
             val range = Range(maxOf(copied, segment.localStart), localEnd(segments, index))
             if (range.through <= range.after) continue
-            if (current.private != true && segment.private != false) break
+            if (get(channelId).privateHere != true && segment.private != false) break
             ranges += range
         }
         ranges
@@ -183,8 +205,15 @@ internal class SequenceTranslator {
         val before: List<TimelineSegment> = channel.segments
         channel.entered = epoch
 
+        val wasPrivate: Boolean = before.any { it.private == true }
+
         // A visit that brought nothing leaves no trace, so flapping between relays does not grow the list.
         channel.segments = channel.segments.dropLastWhile { it.epoch != epoch && it.localStart >= channel.high }
+
+        // Except that the channel is private, which a zero-length segment keeps.
+        if (wasPrivate && channel.segments.none { it.private == true }) {
+            channel.segments = listOf(TimelineSegment(RETIRED, 0, 0, private = true)) + channel.segments
+        }
 
         // Positions saved before epochs existed (or by a store that does not keep timelines) are taken to be
         // this relay's own, unless the check below proves otherwise.

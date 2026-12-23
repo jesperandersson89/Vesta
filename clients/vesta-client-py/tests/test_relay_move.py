@@ -41,7 +41,7 @@ class FakeRelay:
     def __init__(self, epoch: str) -> None:
         self.epoch = epoch
         self.log: list[dict[str, Any]] = []
-        self.features: list[str] = ["history-copy"]
+        self.features: list[str] = ["history-copy", "private-publish"]
         self.private_channels: list[str] = []
         self.refuse: Callable[[dict[str, Any]], str | None] = lambda _event: None
 
@@ -81,15 +81,23 @@ class FakeSocket:
             missed = log[0 if seen > len(log) else seen :]
             if missed:
                 self._reply(type="EVENTS_BATCH", channelId=CHANNEL, events=missed)
+        elif msg["type"] == "CREATE_CHANNEL":
+            self._relay.private_channels = [CHANNEL]
+            nil = "00000000-0000-0000-0000-000000000000"
+            self._reply(type="ACK", channelId=CHANNEL, eventId=nil, sequence=0, private=True)
         elif msg["type"] == "PUBLISH":
-            code = self._relay.refuse(msg["event"])
+            private = CHANNEL in self._relay.private_channels
+            unsafe = msg.get("private") and not private and "private-publish" in self._relay.features
+            code = "CHANNEL_NOT_PRIVATE" if unsafe else self._relay.refuse(msg["event"])
             if code:
                 self._reply(
                     type="ERROR", code=code, message=code, eventId=msg["event"]["id"], channelId=CHANNEL
                 )
                 return
             sequence = self._relay.append(msg["event"])
-            self._reply(type="ACK", channelId=CHANNEL, eventId=msg["event"]["id"], sequence=sequence)
+            self._reply(
+                type="ACK", channelId=CHANNEL, eventId=msg["event"]["id"], sequence=sequence, private=private
+            )
 
     def _reply(self, **msg: Any) -> None:
         self._inbox.put_nowait(json.dumps(msg))
