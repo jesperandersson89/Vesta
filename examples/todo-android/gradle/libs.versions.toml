@@ -6,7 +6,7 @@ composeBom = "2026.06.01"
 activityCompose = "1.13.0"
 lifecycle = "2.10.0"
 coreKtx = "1.18.0"
-# The published SDK, exactly as an app outside this repo would consume it. Dependabot keeps it current.
+# The published SDK, exactly as an app outside this repo would consume it.
 vesta = "0.4.3"
 junit = "4.13.2"
 
