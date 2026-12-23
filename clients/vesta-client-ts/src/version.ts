@@ -1,5 +1,5 @@
 /** This package's version. Must equal `version` in package.json (checked by tests and check-version.ps1). */
-export const SDK_VERSION = "0.5.0";
+export const SDK_VERSION = "0.6.0";
 
 /**
  * The wire protocol version. A relay serves every client that is not newer than itself; it is raised only
