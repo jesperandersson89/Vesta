@@ -41,6 +41,7 @@ public sealed class RelayMoveTests : IDisposable
 
         await b.WaitForStoredAsync(105);
         await a.WaitForStoredAsync(105);
+        await b.WaitForReceivedAsync(5);
         Assert.Equal(["new1", "new2", "new3", "new4", "new5"], b.Received);
         Assert.Equal(await a.StoredAsync(), await b.StoredAsync());
         Assert.Equal("new5", (await b.StoredAsync())[^1]);
@@ -67,6 +68,7 @@ public sealed class RelayMoveTests : IDisposable
         await mover.Connection.ConnectAsync(first.Url, [Channel]);
 
         await mover.WaitForStoredAsync(33);
+        await mover.WaitForReceivedAsync(3);
         Assert.Equal(["missed1", "missed2", "missed3"], mover.Received);
         Assert.Equal("missed3", (await mover.StoredAsync())[^1]);
     }
@@ -91,6 +93,7 @@ public sealed class RelayMoveTests : IDisposable
         await after.Connection.ConnectAsync(second.Url, [Channel]);
 
         await after.WaitForStoredAsync(23);
+        await after.WaitForReceivedAsync(8);
         Assert.Equal(Enumerable.Range(1, 8).Select(i => $"missed{i}"), after.Received);
     }
 
@@ -115,6 +118,7 @@ public sealed class RelayMoveTests : IDisposable
         await app.Connection.ConnectAsync(wiped.Url, [Channel]);
 
         await app.WaitForStoredAsync(9);
+        await app.WaitForReceivedAsync(6);
         Assert.Equal(Enumerable.Range(1, 6).Select(i => $"new{i}"), app.Received);
     }
 
@@ -181,6 +185,13 @@ public sealed class RelayMoveTests : IDisposable
             DateTime deadline = DateTime.UtcNow.AddSeconds(5);
             while ((await StoredAsync()).Count < count && DateTime.UtcNow < deadline) await Task.Delay(20);
             Assert.Equal(count, (await StoredAsync()).Count);
+        }
+
+        /// <summary>Callbacks run after the store is written, so waiting for the store is not enough.</summary>
+        public async Task WaitForReceivedAsync(int count)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+            while (Received.Count < count && DateTime.UtcNow < deadline) await Task.Delay(20);
         }
 
         public async ValueTask DisposeAsync()

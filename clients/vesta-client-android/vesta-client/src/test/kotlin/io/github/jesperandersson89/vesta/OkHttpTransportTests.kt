@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -66,11 +67,13 @@ class OkHttpTransportTests {
         )
         try {
             val welcome = async(start = CoroutineStart.UNDISPATCHED) { connection.connected.first() }
+            yield() // The flow registers its listener in a coroutine of its own.
             connection.connect()
             assertEquals("mock", withTimeout(10_000) { welcome.await() }.serverId)
             assertTrue(connection.supportsFeature(RelayFeatures.ENCRYPTED_CHANNELS))
 
             val ack = async(start = CoroutineStart.UNDISPATCHED) { connection.acks.first() }
+            yield() // The flow registers its listener in a coroutine of its own.
             kotlinx.coroutines.delay(100) // let the flow register its listener before the ACK can race it
             val event: VestaEvent = createEvent("app/chat", identity, "t", JsonPrimitive("over the wire"))
             connection.publish(event)
@@ -93,6 +96,7 @@ class OkHttpTransportTests {
         )
         try {
             val failed = async(start = CoroutineStart.UNDISPATCHED) { connection.relayAttemptFailed.first() }
+            yield() // The flow registers its listener in a coroutine of its own.
             connection.connect()
             assertTrue(withTimeout(10_000) { failed.await() }.reason.isNotEmpty())
         } finally {
