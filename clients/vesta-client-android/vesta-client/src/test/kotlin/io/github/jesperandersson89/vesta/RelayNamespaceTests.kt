@@ -66,6 +66,7 @@ class RelayNamespaceTests {
         assertFalse(isValidAppId("a".repeat(65)))
         assertFalse(isValidAppId("Not Valid!"))
         assertFalse(isValidAppId("-chess"))
+        assertFalse(isValidAppId("vesta"))
         assertFalse(isValidAppId("chess-"))
         assertFalse(isValidAppId(""))
         assertFalse(isValidAppId(null))

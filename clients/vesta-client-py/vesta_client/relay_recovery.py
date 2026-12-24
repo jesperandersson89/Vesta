@@ -41,11 +41,13 @@ _INVALID_NAMESPACE_MESSAGE = (
 )
 _APP_ID_PATTERN = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
 _APP_ID_MAX_LENGTH = 64
+# Channels under vesta/ belong to the protocol.
+_RESERVED_APP_ID = "vesta"
 
 
 def is_valid_app_id(app_id: str | None) -> bool:
     """Mirrors C# ``AppId.IsValid``."""
-    return bool(app_id) and len(app_id) <= _APP_ID_MAX_LENGTH and _APP_ID_PATTERN.match(app_id) is not None
+    return bool(app_id) and app_id != _RESERVED_APP_ID and len(app_id) <= _APP_ID_MAX_LENGTH and _APP_ID_PATTERN.match(app_id) is not None
 
 
 @dataclass(frozen=True)

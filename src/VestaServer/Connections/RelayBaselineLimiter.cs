@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Options;
+using Vesta;
 
 namespace VestaServer.Connections;
 
@@ -32,6 +33,18 @@ public sealed class ProtocolLimitDefaults
 
     /// <summary>WebSocket connection attempts per minute per remote IP. Off by default, same caveat as <see cref="MaxConnectionsPerIp"/>.</summary>
     public int ConnectionAttemptsPerMinutePerIp { get; set; }
+
+    /// <summary>
+    /// Largest payload on a <c>vesta/*</c> channel, in bytes. These channels belong to no app, so no app quota
+    /// covers them; the three protocol limits keep them from being used as free storage.
+    /// </summary>
+    public int MaxProtocolPayloadBytes { get; set; } = 4096;
+
+    /// <summary>Events one <c>vesta/*</c> channel may receive. <c>replace</c> events do not add up and are exempt.</summary>
+    public int MaxProtocolEventsPerChannel { get; set; } = 200;
+
+    /// <summary><c>vesta/*</c> channels one client may publish to, instead of <see cref="MaxChannelsPerClientPerApp"/>.</summary>
+    public int MaxProtocolChannelsPerClient { get; set; } = 10;
 }
 
 /// <summary>
@@ -107,11 +120,14 @@ public sealed class RelayBaselineLimiter(IOptions<ProtocolOptions> options, Time
     /// <summary>
     /// Records that <paramref name="clientId"/> publishes to <paramref name="channelId"/> under
     /// <paramref name="appId"/>. Returns false when that would exceed
-    /// <see cref="ProtocolLimitDefaults.MaxChannelsPerClientPerApp"/>.
+    /// <see cref="ProtocolLimitDefaults.MaxChannelsPerClientPerApp"/>, or
+    /// <see cref="ProtocolLimitDefaults.MaxProtocolChannelsPerClient"/> for a protocol channel.
     /// </summary>
     public bool TryTrackChannel(string appId, string clientId, string channelId)
     {
-        int max = Defaults.MaxChannelsPerClientPerApp;
+        int max = ChannelId.IsProtocolChannel(channelId)
+            ? Defaults.MaxProtocolChannelsPerClient
+            : Defaults.MaxChannelsPerClientPerApp;
         if (max <= 0)
             return true;
 

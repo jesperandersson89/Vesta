@@ -1,7 +1,9 @@
 using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Vesta;
+using VestaServer.Storage;
 
 namespace VestaServer.Tests;
 
@@ -163,6 +165,28 @@ public class RequireAppRegistrationTests : IClassFixture<WebApplicationFactory<P
     Assert.DoesNotContain("nope/chat", welcome.Channels);
 
     await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+  }
+
+  [Fact]
+  public async Task RegisterApp_RegistrationClosed_RefusesNewAppsButStillReportsExistingOnes()
+  {
+    await using WebApplicationFactory<Program> closed = _factory.WithWebHostBuilder(builder =>
+        builder.UseSetting("Protocol:AllowAppRegistration", "false"));
+    await closed.Services.GetRequiredService<IAppStore>().RegisterAsync("existing", "owner");
+    using WebSocket ws = await closed.Server.CreateWebSocketClient()
+        .ConnectAsync(new Uri(closed.Server.BaseAddress, "/ws"), CancellationToken.None);
+    await SendAsync(ws, new HelloMessage("client-9", [], new Dictionary<string, long>(), ProtocolVersion.Current));
+    await ReceiveAsync(ws);
+
+    await SendAsync(ws, new RegisterAppMessage("newcomer"));
+    Assert.Equal("APP_NOT_ALLOWED", Assert.IsType<ErrorMessage>(await ReceiveAsync(ws)).Code);
+
+    // Clients that register on every connect take DUPLICATE_APP as success.
+    await SendAsync(ws, new RegisterAppMessage("existing"));
+    Assert.Equal("DUPLICATE_APP", Assert.IsType<ErrorMessage>(await ReceiveAsync(ws)).Code);
+
+    await SendAsync(ws, new PublishMessage("newcomer/chat", CreateEvent("newcomer/chat", "client-9")));
+    Assert.Equal("UNKNOWN_APP", Assert.IsType<ErrorMessage>(await ReceiveAsync(ws)).Code);
   }
 
   // --- Helpers (copies of WebSocketIntegrationTests helpers) ---

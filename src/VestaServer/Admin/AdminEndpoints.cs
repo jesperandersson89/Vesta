@@ -160,6 +160,37 @@ public static class AdminEndpoints
       }));
     });
 
+    admin.MapPost("/apps", async (
+        HttpContext ctx,
+        AppCreateRequest req,
+        IAppStore apps,
+        ILoggerFactory loggers,
+        CancellationToken ct) =>
+    {
+      if (!AppId.IsValid(req.Id))
+        return Results.BadRequest(new { error = $"'{req.Id}' is not a valid app id" });
+      if (string.IsNullOrWhiteSpace(req.OwnerClientId))
+        return Results.BadRequest(new { error = "ownerClientId is required" });
+
+      AppQuotas quotas = req.Quotas ?? AppQuotas.None;
+      try
+      {
+        await apps.RegisterAsync(req.Id, req.OwnerClientId, req.Discoverable, quotas, ct);
+      }
+      catch (AppAlreadyRegisteredException)
+      {
+        return Results.Conflict(new { error = $"App '{req.Id}' already exists" });
+      }
+
+      loggers.CreateLogger("VestaServer.Admin").LogInformation(
+          "App '{App}' created for owner {ClientId} by admin {PublicKey}",
+          req.Id, req.OwnerClientId, ctx.Items[AdminContext.PublicKeyHexItem]);
+      await RecordAuditAsync(ctx, "app.create", req.Id, new { req.OwnerClientId, req.Discoverable, quotas });
+      return Results.Created(
+          $"/admin/apps/{req.Id}",
+          new { id = req.Id, ownerClientId = req.OwnerClientId, discoverable = req.Discoverable, quotas });
+    });
+
     admin.MapGet("/apps/{id}", async (
         string id,
         IAppStore apps,
@@ -636,6 +667,13 @@ public sealed record AdminVerifyRequest(
     [property: JsonPropertyName("publicKey")] string PublicKey,
     [property: JsonPropertyName("nonce")] string Nonce,
     [property: JsonPropertyName("signature")] string Signature);
+
+/// <summary>Request body for <c>POST /admin/apps</c>.</summary>
+public sealed record AppCreateRequest(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("ownerClientId")] string OwnerClientId,
+    [property: JsonPropertyName("quotas")] AppQuotas? Quotas = null,
+    [property: JsonPropertyName("discoverable")] bool Discoverable = false);
 
 /// <summary>Request body for <c>PATCH /admin/apps/{id}/discoverable</c>.</summary>
 public sealed record AppDiscoverableRequest(

@@ -77,7 +77,13 @@ public interface IAppStore
   /// Throws <see cref="AppAlreadyRegisteredException"/> if the app already exists.
   /// </summary>
   /// <param name="discoverable">Whether the owner opts this app into server-to-server discovery at registration time.</param>
-  Task RegisterAsync(string appId, string ownerClientId, bool discoverable = false, CancellationToken cancellationToken = default);
+  /// <param name="quotas">Limits that apply from the first event; none when null.</param>
+  Task RegisterAsync(
+      string appId,
+      string ownerClientId,
+      bool discoverable = false,
+      AppQuotas? quotas = null,
+      CancellationToken cancellationToken = default);
 
   /// <summary>
   /// Set the discoverability flag on an existing app (owner opt-in for federation).

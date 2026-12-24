@@ -12,15 +12,22 @@ public static partial class AppId
 {
   public const int MaxLength = 64;
 
+  /// <summary>
+  /// The one well-formed id no app may use: channels under <see cref="ChannelId.ProtocolPrefix"/> belong to
+  /// the protocol, so an app with this name would own every other app's device groups.
+  /// </summary>
+  public const string Reserved = "vesta";
+
   [GeneratedRegex(@"^[a-z0-9]([a-z0-9\-]*[a-z0-9])?$", RegexOptions.Compiled)]
   private static partial Regex Pattern();
 
   /// <summary>
-  /// Returns true if the format is valid.
+  /// Returns true if the format is valid and the id is not <see cref="Reserved"/>.
   /// </summary>
   public static bool IsValid(string? appId)
   {
     if (string.IsNullOrEmpty(appId)) return false;
+    if (appId == Reserved) return false;
     if (appId.Length > MaxLength) return false;
     if (appId.Contains("--")) return false;
     return Pattern().IsMatch(appId);
@@ -34,7 +41,7 @@ public static partial class AppId
     if (!IsValid(appId))
       throw new ArgumentException(
           $"Invalid app ID '{appId}'. Must be 1-{MaxLength} chars, " +
-          "lowercase alphanumeric with hyphens, no leading/trailing hyphens.",
+          $"lowercase alphanumeric with hyphens, no leading/trailing hyphens, and not '{Reserved}'.",
           nameof(appId));
     return appId!;
   }

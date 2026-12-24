@@ -228,6 +228,57 @@ public class AdminApiTests : IClassFixture<AdminApiTests.Fixture>
   }
 
   [Fact]
+  public async Task CreateApp_NewId_CreatesItWithItsQuotas()
+  {
+    HttpClient client = await GetAuthenticatedClientAsync();
+
+    HttpResponseMessage resp = await client.PostAsJsonAsync("/admin/apps", new
+    {
+      id = "createdapp",
+      ownerClientId = "owner-created",
+      quotas = new { maxMessagesPerMonth = 100, retentionDays = 30 },
+    });
+
+    Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+    VestaServer.Storage.AppInfo app = (await _fixture.Factory.Services
+        .GetRequiredService<VestaServer.Storage.IAppStore>().GetAsync("createdapp"))!;
+    Assert.Equal("owner-created", app.OwnerClientId);
+    Assert.Equal(new VestaServer.Storage.AppQuotas(MaxMessagesPerMonth: 100, RetentionDays: 30), app.Quotas);
+  }
+
+  [Fact]
+  public async Task CreateApp_ExistingId_Returns409AndKeepsTheApp()
+  {
+    VestaServer.Storage.IAppStore appStore = _fixture.Factory.Services.GetRequiredService<VestaServer.Storage.IAppStore>();
+    await appStore.RegisterAsync("takenapp", "first-owner");
+    HttpClient client = await GetAuthenticatedClientAsync();
+
+    HttpResponseMessage resp = await client.PostAsJsonAsync("/admin/apps", new { id = "takenapp", ownerClientId = "second-owner" });
+
+    Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+    Assert.Equal("first-owner", (await appStore.GetAsync("takenapp"))!.OwnerClientId);
+  }
+
+  [Theory]
+  [InlineData("vesta", "owner")]
+  [InlineData("Bad/Id", "owner")]
+  [InlineData("goodapp", "")]
+  public async Task CreateApp_InvalidRequest_Returns400(string id, string ownerClientId)
+  {
+    HttpClient client = await GetAuthenticatedClientAsync();
+    HttpResponseMessage resp = await client.PostAsJsonAsync("/admin/apps", new { id, ownerClientId });
+    Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+  }
+
+  [Fact]
+  public async Task CreateApp_WithoutToken_Returns401()
+  {
+    HttpResponseMessage resp = await _fixture.Factory.CreateClient()
+        .PostAsJsonAsync("/admin/apps", new { id = "sneaky", ownerClientId = "owner" });
+    Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
+  }
+
+  [Fact]
   public async Task SetOwner_RegisteredApp_RebindsOwner()
   {
     VestaServer.Storage.IAppStore appStore = _fixture.Factory.Services.GetRequiredService<VestaServer.Storage.IAppStore>();

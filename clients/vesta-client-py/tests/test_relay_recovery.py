@@ -21,6 +21,7 @@ from vesta_client import (
     FilePeerCacheStore,
     InMemoryPeerCacheStore,
     InMemoryRelayOverrideStore,
+    RelayAdoptOptions,
     RelayAdoptResult,
     RelayAttempt,
     RelayDirectory,
@@ -249,6 +250,12 @@ class RelayRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_use_manual_rejects_invalid_scheme(self) -> None:
         session, host = self._session()
         await session.use_manual("ftp://nope.example")
+        self.assertEqual(session.snapshot.phase, "failed")
+        self.assertEqual(host.adopted, [])
+
+    async def test_use_manual_rejects_the_reserved_app_id(self) -> None:
+        session, host = self._session()
+        await session.use_manual("wss://typed.example/ws", RelayAdoptOptions(app_id="vesta"))
         self.assertEqual(session.snapshot.phase, "failed")
         self.assertEqual(host.adopted, [])
 

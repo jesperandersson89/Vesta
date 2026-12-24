@@ -160,6 +160,63 @@ public class BaselineLimitsTests(WebApplicationFactory<Program> baseFactory) : I
         Assert.True(limiter.TryTrackChannel("other", "alice", "other/a"));
     }
 
+    [Theory]
+    [InlineData("vesta.identity.announce", 10, false, null)]
+    [InlineData("vesta.identity-backup", 10, false, null)]
+    [InlineData("vesta.free-storage", 10, false, "PROTOCOL_NAMESPACE_RESERVED")]
+    [InlineData("vesta.identity.announce", 10, true, "PROTOCOL_NAMESPACE_RESERVED")]
+    [InlineData("vesta.identity.announce", 5000, false, "QUOTA_EXCEEDED")]
+    public async Task ProtocolChannel_AcceptsOnlySmallStoredProtocolEvents(string type, int size, bool isVolatile, string? expectedError)
+    {
+        await using WebApplicationFactory<Program> factory = CreateFactory();
+        using WebSocket ws = await ConnectAsync(factory);
+        await HelloAsync(ws, "client-1", "vesta/identity/abc");
+        VestaEvent evt = CreateEvent("vesta/identity/abc", "client-1") with
+        {
+            EventType = type,
+            Payload = JsonSerializer.SerializeToElement(new string('x', size)),
+            Volatile = isVolatile ? true : null,
+        };
+
+        await SendAsync(ws, new PublishMessage(evt.ChannelId, evt));
+
+        ProtocolMessage? reply = await ReceiveAsync(ws);
+        Assert.Equal(expectedError, (reply as ErrorMessage)?.Code);
+        Assert.Equal(expectedError is null, reply is AckMessage);
+    }
+
+    [Fact]
+    public async Task ProtocolChannel_Full_StillAcceptsReplaceEvents()
+    {
+        await using WebApplicationFactory<Program> factory = CreateFactory(("Protocol:Defaults:MaxProtocolEventsPerChannel", "1"));
+        using WebSocket ws = await ConnectAsync(factory);
+        await HelloAsync(ws, "client-1", "vesta/identity/abc");
+        VestaEvent Next(bool replace) => CreateEvent("vesta/identity/abc", "client-1") with
+        {
+            EventType = "vesta.identity-backup",
+            Replace = replace,
+        };
+
+        await SendAsync(ws, new PublishMessage("vesta/identity/abc", Next(false)));
+        Assert.IsType<AckMessage>(await ReceiveAsync(ws));
+        await SendAsync(ws, new PublishMessage("vesta/identity/abc", Next(false)));
+        Assert.Equal("QUOTA_EXCEEDED", Assert.IsType<ErrorMessage>(await ReceiveAsync(ws)).Code);
+        await SendAsync(ws, new PublishMessage("vesta/identity/abc", Next(true)));
+        Assert.IsType<AckMessage>(await ReceiveAsync(ws));
+    }
+
+    [Fact]
+    public void TryTrackChannel_ProtocolChannels_HaveTheirOwnCap()
+    {
+        RelayBaselineLimiter limiter = CreateLimiter(
+            new ProtocolLimitDefaults { MaxChannelsPerClientPerApp = 5, MaxProtocolChannelsPerClient = 1 }, TimeProvider.System);
+
+        Assert.True(limiter.TryTrackChannel("vesta", "client-1", "vesta/identity/a"));
+        Assert.False(limiter.TryTrackChannel("vesta", "client-1", "vesta/identity/b"));
+        Assert.True(limiter.TryTrackChannel("app", "client-1", "app/a"));
+        Assert.True(limiter.TryTrackChannel("app", "client-1", "app/b"));
+    }
+
     private static RelayBaselineLimiter CreateLimiter(ProtocolLimitDefaults defaults, TimeProvider clock) =>
         new(Options.Create(new ProtocolOptions { Defaults = defaults }), clock);
 

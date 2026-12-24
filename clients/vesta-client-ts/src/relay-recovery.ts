@@ -89,10 +89,12 @@ const INVALID_NAMESPACE_MESSAGE =
     "Invalid app namespace: use lowercase letters, digits and single hyphens (max 64 characters).";
 const APP_ID_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 const APP_ID_MAX_LENGTH = 64;
+// Channels under vesta/ belong to the protocol.
+const RESERVED_APP_ID = "vesta";
 
 /** Mirrors C# `AppId.IsValid`. */
 export function isValidAppId(appId: string | null | undefined): boolean {
-    return !!appId && appId.length <= APP_ID_MAX_LENGTH && APP_ID_PATTERN.test(appId);
+    return !!appId && appId !== RESERVED_APP_ID && appId.length <= APP_ID_MAX_LENGTH && APP_ID_PATTERN.test(appId);
 }
 
 export class RelayRecoverySession {

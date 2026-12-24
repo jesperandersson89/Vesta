@@ -37,14 +37,26 @@ public sealed class NpgsqlAppStoreQuotaTests : IAsyncLifetime
     await _postgres.DisposeAsync();
   }
 
+  private static readonly AppQuotas EveryQuota = new(
+      MaxPayloadBytes: 1, PublishRatePerMinute: 2, MaxChannels: 3, MaxEventsPerChannel: 4,
+      RetentionDays: 5, TotalStorageBytes: 6, MaxMessagesPerMonth: 7, MaxConnections: 8, VolatileRatePerMinute: 9,
+      MaxEncryptedChannels: 10);
+
+  [Fact]
+  public async Task Register_WithQuotas_StoresEveryField()
+  {
+    await _store.RegisterAsync("limitedapp", "owner-4", discoverable: true, EveryQuota);
+
+    AppInfo app = (await _store.GetAsync("limitedapp"))!;
+    Assert.Equal(EveryQuota, app.Quotas);
+    Assert.True(app.Discoverable);
+  }
+
   [Fact]
   public async Task SetQuotas_RoundTripsEveryField_IncludingRealtimeQuotas()
   {
     await _store.RegisterAsync("quotaapp", "owner-1");
-    AppQuotas quotas = new(
-        MaxPayloadBytes: 1, PublishRatePerMinute: 2, MaxChannels: 3, MaxEventsPerChannel: 4,
-        RetentionDays: 5, TotalStorageBytes: 6, MaxMessagesPerMonth: 7, MaxConnections: 8, VolatileRatePerMinute: 9,
-        MaxEncryptedChannels: 10);
+    AppQuotas quotas = EveryQuota;
 
     Assert.True(await _store.SetQuotasAsync("quotaapp", quotas));
 

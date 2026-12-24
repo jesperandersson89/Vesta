@@ -128,7 +128,8 @@ These are what a port must preserve:
   local store always see the **canonical** app id and only the adopted relay sees the chosen one.
   Leave it null/empty to keep the app's own id.
 - `RegisterApp` sends `REGISTER_APP` for the effective namespace right after connecting
-  (needed on relays with `RequireAppRegistration` that don't already know this app).
+  (needed on relays with `RequireAppRegistration` that don't already know this app). A relay whose operator
+  closed registration refuses it with `APP_NOT_ALLOWED`.
 
 Adoption is **probationary**: if the relay refuses the namespace or the registration (`INVALID_APP`,
 `APP_NOT_ALLOWED`, `APPS_NOT_SUPPORTED`, `UNKNOWN_APP`, `DUPLICATE_APP` on first register), the

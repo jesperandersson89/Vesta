@@ -346,8 +346,10 @@ test("RelayRecoverySession.adopt rejects an invalid namespace without adopting",
         acceptsUnregisteredApps: null,
     };
 
-    await session.adopt(choice, { appId: "Not Valid!" });
+    for (const appId of ["Not Valid!", "vesta"]) {
+        await session.adopt(choice, { appId });
 
-    assert.equal(session.snapshot.phase, "failed");
-    assert.equal(host.adopted.length, 0);
+        assert.equal(session.snapshot.phase, "failed");
+        assert.equal(host.adopted.length, 0);
+    }
 });

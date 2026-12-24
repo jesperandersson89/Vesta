@@ -18,9 +18,14 @@ public sealed class InMemoryAppStore : IAppStore
   public Task<bool> ExistsAsync(string appId, CancellationToken cancellationToken = default)
       => Task.FromResult(_apps.TryGetValue(appId, out AppInfo? info) && info.DeletedAt is null);
 
-  public Task RegisterAsync(string appId, string ownerClientId, bool discoverable = false, CancellationToken cancellationToken = default)
+  public Task RegisterAsync(
+      string appId,
+      string ownerClientId,
+      bool discoverable = false,
+      AppQuotas? quotas = null,
+      CancellationToken cancellationToken = default)
   {
-    AppInfo info = new(appId, ownerClientId, DateTimeOffset.UtcNow, AppQuotas.None, discoverable);
+    AppInfo info = new(appId, ownerClientId, DateTimeOffset.UtcNow, quotas ?? AppQuotas.None, discoverable);
     if (!_apps.TryAdd(appId, info))
     {
       throw new AppAlreadyRegisteredException(appId);

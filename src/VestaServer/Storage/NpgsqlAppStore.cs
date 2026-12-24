@@ -36,13 +36,25 @@ public sealed class NpgsqlAppStore(NpgsqlDataSource dataSource) : IAppStore
     return result is not null;
   }
 
-  public async Task RegisterAsync(string appId, string ownerClientId, bool discoverable = false, CancellationToken cancellationToken = default)
+  public async Task RegisterAsync(
+      string appId,
+      string ownerClientId,
+      bool discoverable = false,
+      AppQuotas? quotas = null,
+      CancellationToken cancellationToken = default)
   {
-    const string sql = "INSERT INTO apps (id, owner_client_id, discoverable) VALUES ($1, $2, $3)";
+    const string sql = """
+            INSERT INTO apps (
+                id, owner_client_id, discoverable,
+                max_payload_bytes, publish_rate_per_minute, max_channels, max_events_per_channel, retention_days,
+                total_storage_bytes, max_messages_per_month, max_connections, volatile_rate_per_minute, max_encrypted_channels)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+            """;
     await using NpgsqlCommand cmd = dataSource.CreateCommand(sql);
     cmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = appId });
     cmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = ownerClientId });
     cmd.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = discoverable });
+    AddQuotaParameters(cmd, quotas ?? AppQuotas.None);
     try
     {
       await cmd.ExecuteNonQueryAsync(cancellationToken);
@@ -91,6 +103,14 @@ public sealed class NpgsqlAppStore(NpgsqlDataSource dataSource) : IAppStore
             """;
     await using NpgsqlCommand cmd = dataSource.CreateCommand(sql);
     cmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = appId });
+    AddQuotaParameters(cmd, quotas);
+    int rows = await cmd.ExecuteNonQueryAsync(cancellationToken);
+    return rows > 0;
+  }
+
+  // In the column order both statements above use.
+  private static void AddQuotaParameters(NpgsqlCommand cmd, AppQuotas quotas)
+  {
     cmd.Parameters.Add(new NpgsqlParameter { Value = (object?)quotas.MaxPayloadBytes ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer });
     cmd.Parameters.Add(new NpgsqlParameter { Value = (object?)quotas.PublishRatePerMinute ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer });
     cmd.Parameters.Add(new NpgsqlParameter { Value = (object?)quotas.MaxChannels ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer });
@@ -101,8 +121,6 @@ public sealed class NpgsqlAppStore(NpgsqlDataSource dataSource) : IAppStore
     cmd.Parameters.Add(new NpgsqlParameter { Value = (object?)quotas.MaxConnections ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer });
     cmd.Parameters.Add(new NpgsqlParameter { Value = (object?)quotas.VolatileRatePerMinute ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer });
     cmd.Parameters.Add(new NpgsqlParameter { Value = (object?)quotas.MaxEncryptedChannels ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer });
-    int rows = await cmd.ExecuteNonQueryAsync(cancellationToken);
-    return rows > 0;
   }
 
   public Task<IReadOnlyList<AppInfo>> ListAsync(CancellationToken cancellationToken = default)

@@ -31,6 +31,14 @@ public sealed class ProtocolOptions
     public bool RequireAppRegistration { get; set; }
 
     /// <summary>
+    /// When true (default), any client may claim a free app namespace with <c>REGISTER_APP</c>. When false, only
+    /// the operator creates apps, with <c>POST /admin/apps</c>, and a new claim is refused with
+    /// <c>APP_NOT_ALLOWED</c>. Combine with <see cref="RequireAppRegistration"/>: without it, unregistered
+    /// namespaces stay usable.
+    /// </summary>
+    public bool AllowAppRegistration { get; set; } = true;
+
+    /// <summary>
     /// An optional operator allow-list of app IDs the server has acknowledged. When non-empty,
     /// only these app namespaces may be used or registered; every other PUBLISH / SUBSCRIBE /
     /// FETCH / CREATE_CHANNEL / REGISTER_APP is rejected with <c>APP_NOT_ALLOWED</c>. This is the
@@ -100,6 +108,14 @@ public sealed partial class ProtocolHandler(
     private IReadOnlyList<string> SupportedFeatures => _options.AllowHistoryCopy
         ? [RelayFeatures.EncryptedChannels, RelayFeatures.HistoryCopy]
         : [RelayFeatures.EncryptedChannels];
+
+    private static readonly HashSet<string> ProtocolChannelEventTypes = new(StringComparer.Ordinal)
+    {
+        IdentityLinkBuilder.AnnounceEventType,
+        IdentityLinkBuilder.LinkEventType,
+        IdentityLinkBuilder.UnlinkEventType,
+        RelayBackup.EventType,
+    };
 
     // Real client ids are base64url, so "*" can never collide with a per-client bucket.
     private const string AppThrottleBucketKey = "*throttle";
@@ -579,6 +595,10 @@ public sealed partial class ProtocolHandler(
             return;
         }
 
+        if (ChannelId.IsProtocolChannel(publish.ChannelId) &&
+            !await EnforceProtocolChannelLimitsAsync(connection, publish, cancellationToken))
+            return;
+
         // Per-app quota enforcement (max payload size and publish rate).
         if (!await EnforcePublishQuotasAsync(connection, publish, cancellationToken))
             return;
@@ -693,6 +713,46 @@ public sealed partial class ProtocolHandler(
             await SendCatchUpAsync(
                 connection, subscribe.ChannelId, subscribe.FromSequence.Value, cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// <c>vesta/*</c> channels need no registered app and no app quota covers them, so without limits of their own
+    /// anyone could store or relay data there for free.
+    /// </summary>
+    private async Task<bool> EnforceProtocolChannelLimitsAsync(
+        ClientConnection connection,
+        PublishMessage publish,
+        CancellationToken cancellationToken)
+    {
+        VestaEvent evt = publish.Event;
+        int maxBytes = _options.Defaults.MaxProtocolPayloadBytes;
+        int maxEvents = _options.Defaults.MaxProtocolEventsPerChannel;
+
+        (string Code, string Message)? refusal = null;
+        if (evt.Volatile is true || !ProtocolChannelEventTypes.Contains(evt.EventType))
+        {
+            refusal = ("PROTOCOL_NAMESPACE_RESERVED",
+                $"Channel '{publish.ChannelId}' only accepts stored device-group and identity-backup events");
+        }
+        else if (maxBytes > 0 && EstimatePayloadBytes(evt) is int size && size > maxBytes)
+        {
+            refusal = ("QUOTA_EXCEEDED",
+                $"Event payload ({size} B) exceeds the {maxBytes} B allowed on 'vesta/' channels (Protocol:Defaults:MaxProtocolPayloadBytes)");
+        }
+        else if (maxEvents > 0 && evt.Replace is not true &&
+            await eventStore.GetLatestSequenceAsync(publish.ChannelId, cancellationToken) >= maxEvents)
+        {
+            refusal = ("QUOTA_EXCEEDED",
+                $"Channel '{publish.ChannelId}' already received {maxEvents} events (Protocol:Defaults:MaxProtocolEventsPerChannel)");
+        }
+
+        if (refusal is null)
+            return true;
+
+        await connection.SendAsync(
+            new ErrorMessage(refusal.Value.Code, refusal.Value.Message, evt.Id, publish.ChannelId),
+            cancellationToken);
+        return false;
     }
 
     /// <summary>
@@ -1081,9 +1141,21 @@ public sealed partial class ProtocolHandler(
             return;
         }
 
+        // An app that already exists still answers DUPLICATE_APP below: clients that register on every connect
+        // take that as success and must keep working after the operator closes registration.
+        if (!_options.AllowAppRegistration &&
+            await appStore.GetAsync(register.AppId, cancellationToken) is null)
+        {
+            await connection.SendAsync(
+                new ErrorMessage("APP_NOT_ALLOWED", "Apps on this relay are created by its operator, not with REGISTER_APP"),
+                cancellationToken);
+            return;
+        }
+
         try
         {
-            await appStore.RegisterAsync(register.AppId, connection.ClientId, register.Discoverable, cancellationToken);
+            await appStore.RegisterAsync(
+                register.AppId, connection.ClientId, register.Discoverable, cancellationToken: cancellationToken);
         }
         catch (AppAlreadyRegisteredException)
         {
@@ -1368,7 +1440,9 @@ public sealed partial class ProtocolHandler(
             await connection.SendAsync(
                 new ErrorMessage(
                     "QUOTA_EXCEEDED",
-                    $"Client already publishes to {_options.Defaults.MaxChannelsPerClientPerApp} channels on app '{appId}' (Protocol:Defaults:MaxChannelsPerClientPerApp)",
+                    ChannelId.IsProtocolChannel(publish.ChannelId)
+                        ? $"Client already publishes to {_options.Defaults.MaxProtocolChannelsPerClient} 'vesta/' channels (Protocol:Defaults:MaxProtocolChannelsPerClient)"
+                        : $"Client already publishes to {_options.Defaults.MaxChannelsPerClientPerApp} channels on app '{appId}' (Protocol:Defaults:MaxChannelsPerClientPerApp)",
                     publish.Event.Id,
                     publish.ChannelId),
                 cancellationToken);

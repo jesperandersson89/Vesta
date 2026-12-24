@@ -23,6 +23,7 @@ public class AppIdTests
   [InlineData("with/slash")]
   [InlineData("UPPER")]
   [InlineData("double--dash")]
+  [InlineData("vesta")]
   public void IsValid_RejectsInvalidIds(string? id)
   {
     Assert.False(AppId.IsValid(id));
