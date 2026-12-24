@@ -136,6 +136,9 @@ test("refusals: retries a rate limit, skips an oversized event, and resumes afte
         await wait();
         assert.deepEqual(relays["ws://full"].ids, ["a"]);
         assert.deepEqual(first.errors, []);
+        // The relay has an event before the client has saved that it was copied.
+        const saved = async () => (await new FileClientEventStore(path).getTimelines())[CHANNEL] ?? [];
+        for (let i = 0; i < 100 && !(await saved()).some((s) => s.epoch === "e3" && s.copiedThrough >= 1); i++) await wait(10);
         first.conn.dispose();
 
         relays["ws://full"].refuse = () => null;
