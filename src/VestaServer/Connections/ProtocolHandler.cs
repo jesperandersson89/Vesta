@@ -119,6 +119,7 @@ public sealed partial class ProtocolHandler(
 
     // Real client ids are base64url, so "*" can never collide with a per-client bucket.
     private const string AppThrottleBucketKey = "*throttle";
+    private const string ProtocolBucketKey = "*protocol";
     private static readonly TimeSpan DisconnectGrace = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan HelloProofWindow = TimeSpan.FromSeconds(30);
     private readonly ProtocolOptions _options = protocolOptions?.Value ?? new ProtocolOptions();
@@ -255,6 +256,7 @@ public sealed partial class ProtocolHandler(
         connection.IsAdmin = false;
         connection.ClientId = null;
         connection.PublicKey = null;
+        connection.AppId = null;
         connection.Subscriptions.Clear();
         connection.Software = hello.Client is not null && SoftwareName.IsMatch(hello.Client) ? hello.Client : null;
 
@@ -268,6 +270,13 @@ public sealed partial class ProtocolHandler(
                     ProtocolVersion.DescribeMismatch(relay: ProtocolVersion.Current, client: hello.ProtocolVersion)),
                 "Protocol version mismatch",
                 DisconnectGrace);
+            await connection.DrainAsync(cancellationToken);
+            return;
+        }
+
+        if (hello.App is not null && await FindAppRefusalAsync(hello.App, hello.Channels.Count > 0, cancellationToken) is ErrorMessage refusal)
+        {
+            await connection.DisconnectAsync(refusal, "App not accepted", DisconnectGrace);
             await connection.DrainAsync(cancellationToken);
             return;
         }
@@ -317,6 +326,33 @@ public sealed partial class ProtocolHandler(
 
         await CompleteHelloAsync(connection, hello, publicKeyBytes, authenticated: false, cancellationToken);
     }
+
+    /// <summary>
+    /// Why a client of <paramref name="app"/> has no business here, or null. Closing before WELCOME lets it try its next
+    /// relay instead of joining a namesake. A client that asks for no channels may still come to register its app.
+    /// </summary>
+    private async Task<ErrorMessage?> FindAppRefusalAsync(AppClaim app, bool wantsChannels, CancellationToken cancellationToken)
+    {
+        if (!AppId.IsValid(app.Id))
+            return new ErrorMessage("INVALID_APP", $"Invalid app ID: '{app.Id}'");
+
+        AppInfo? hosted = appStore is null ? null : await appStore.GetAsync(app.Id, cancellationToken);
+        if (hosted is { DeletedAt: null } && !string.Equals(hosted.Fingerprint, app.Fingerprint, StringComparison.Ordinal))
+            return AppMismatchError(app.Id);
+
+        if (!wantsChannels)
+            return null;
+
+        if (_options.AllowedApps.Count > 0 && !_options.AllowedApps.Contains(app.Id, StringComparer.Ordinal))
+            return new ErrorMessage("APP_NOT_ALLOWED", $"App '{app.Id}' is not on this server's allow-list");
+
+        return _options.RequireAppRegistration && appStore is not null && hosted is not { DeletedAt: null }
+            ? new ErrorMessage("UNKNOWN_APP", $"App '{app.Id}' is not registered")
+            : null;
+    }
+
+    private static ErrorMessage AppMismatchError(string appId) =>
+        new("APP_MISMATCH", $"This relay hosts a different app named '{appId}'");
 
     private async Task HandleProveAsync(
         ClientConnection connection,
@@ -376,6 +412,8 @@ public sealed partial class ProtocolHandler(
         connection.ClientId = hello.ClientId;
         connection.PublicKey = publicKeyBytes;
         connection.Authenticated = authenticated;
+        if (hello.App is not null && appStore is not null && await appStore.ExistsAsync(hello.App.Id, cancellationToken))
+            connection.AppId = hello.App.Id;
 
         // Promote to server admin only for a proven key in the admin allow-list: the operator's public
         // key is public, so announcing it in HELLO must never be enough.
@@ -728,8 +766,17 @@ public sealed partial class ProtocolHandler(
         int maxBytes = _options.Defaults.MaxProtocolPayloadBytes;
         int maxEvents = _options.Defaults.MaxProtocolEventsPerChannel;
 
+        // Clients that predate HELLO.app still show their app by the channels they subscribe to.
+        string? appId = connection.AppId ?? connection.JoinedApps.Keys.FirstOrDefault(id => id != AppId.Reserved);
+        int rate = _options.Defaults.ProtocolPublishRatePerMinutePerApp;
+        bool needsApp = _options.RequireAppRegistration && appStore is not null;
+
         (string Code, string Message)? refusal = null;
-        if (evt.Volatile is true || !ProtocolChannelEventTypes.Contains(evt.EventType))
+        if (needsApp && (appId is null || !await appStore!.ExistsAsync(appId, cancellationToken)))
+        {
+            refusal = ("UNKNOWN_APP", "Publishing on 'vesta/' channels takes a connection that belongs to a registered app");
+        }
+        else if (evt.Volatile is true || !ProtocolChannelEventTypes.Contains(evt.EventType))
         {
             refusal = ("PROTOCOL_NAMESPACE_RESERVED",
                 $"Channel '{publish.ChannelId}' only accepts stored device-group and identity-backup events");
@@ -744,6 +791,12 @@ public sealed partial class ProtocolHandler(
         {
             refusal = ("QUOTA_EXCEEDED",
                 $"Channel '{publish.ChannelId}' already received {maxEvents} events (Protocol:Defaults:MaxProtocolEventsPerChannel)");
+        }
+
+        else if (needsApp && rate > 0 && rateLimiter?.TryAcquire(appId!, ProtocolBucketKey, rate) == false)
+        {
+            refusal = ("RATE_LIMITED",
+                $"App '{appId}' reached {rate} events per minute on 'vesta/' channels (Protocol:Defaults:ProtocolPublishRatePerMinutePerApp)");
         }
 
         if (refusal is null)
@@ -1141,10 +1194,30 @@ public sealed partial class ProtocolHandler(
             return;
         }
 
-        // An app that already exists still answers DUPLICATE_APP below: clients that register on every connect
-        // take that as success and must keep working after the operator closes registration.
-        if (!_options.AllowAppRegistration &&
-            await appStore.GetAsync(register.AppId, cancellationToken) is null)
+        if (register.Fingerprint is not null && !AppFingerprint.IsValid(register.Fingerprint))
+        {
+            await connection.SendAsync(
+                new ErrorMessage("INVALID_APP", "Invalid app fingerprint"),
+                cancellationToken);
+            return;
+        }
+
+        AppInfo? existing = await appStore.GetAsync(register.AppId, cancellationToken);
+        if (existing is not null)
+        {
+            // Clients that register on every connect take DUPLICATE_APP as success, so it must mean the same app.
+            bool mismatch = register.Fingerprint is not null && register.Fingerprint != existing.Fingerprint;
+            if (!mismatch && existing.DeletedAt is null)
+                connection.AppId = existing.Id;
+            await connection.SendAsync(
+                mismatch
+                    ? AppMismatchError(register.AppId)
+                    : new ErrorMessage("DUPLICATE_APP", $"App '{register.AppId}' is already registered"),
+                cancellationToken);
+            return;
+        }
+
+        if (!_options.AllowAppRegistration)
         {
             await connection.SendAsync(
                 new ErrorMessage("APP_NOT_ALLOWED", "Apps on this relay are created by its operator, not with REGISTER_APP"),
@@ -1155,7 +1228,11 @@ public sealed partial class ProtocolHandler(
         try
         {
             await appStore.RegisterAsync(
-                register.AppId, connection.ClientId, register.Discoverable, cancellationToken: cancellationToken);
+                register.AppId,
+                connection.ClientId,
+                register.Discoverable,
+                fingerprint: register.Fingerprint,
+                cancellationToken: cancellationToken);
         }
         catch (AppAlreadyRegisteredException)
         {
@@ -1165,6 +1242,7 @@ public sealed partial class ProtocolHandler(
             return;
         }
 
+        connection.AppId = register.AppId;
         await connection.SendAsync(
             new AckMessage(register.AppId, Guid.Empty, 0),
             cancellationToken);

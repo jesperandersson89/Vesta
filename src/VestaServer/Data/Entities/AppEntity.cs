@@ -11,6 +11,9 @@ public sealed class AppEntity
   public string OwnerClientId { get; set; } = string.Empty;
   public DateTimeOffset CreatedAt { get; set; }
 
+  /// <summary>Which app this is, from its original owner key. Stays when the owner changes.</summary>
+  public string Fingerprint { get; set; } = string.Empty;
+
   /// <summary>
   /// Whether the app owner has opted this app into server-to-server discovery (federation).
   /// When true and the host relay has discovery enabled, the relay advertises the app in its

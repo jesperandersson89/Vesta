@@ -146,6 +146,7 @@ export {
     buildHelloProofInput,
     buildSigningInput,
     canonicalize,
+    computeAppFingerprint,
     deriveClientId,
     normalizeTimestampForSigning,
     signEvent,

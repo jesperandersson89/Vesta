@@ -37,6 +37,9 @@ public static class VestaErrorCodes
     public const string AccessDenied = "ACCESS_DENIED";
     public const string AppNotAllowed = "APP_NOT_ALLOWED";
 
+    /// <summary>The relay hosts a different app under this id.</summary>
+    public const string AppMismatch = "APP_MISMATCH";
+
     /// <summary>The operator paused the app: publishes are refused until it is resumed.</summary>
     public const string AppPaused = "APP_PAUSED";
 
@@ -60,7 +63,9 @@ public static class VestaErrorCodes
     /// <param name="IsTransient">True when retrying the same event later may succeed.</param>
     /// <param name="IsEventFatal">True when retrying the same event can never succeed, so a
     /// matching outbox entry should be dead-lettered rather than re-sent forever.</param>
-    public readonly record struct Classification(bool IsLimit, bool IsTransient, bool IsEventFatal);
+    /// <param name="IsHeld">True when the event itself is fine but does not belong on this relay as it is now. It
+    /// goes back to the outbox and is sent again after the next connect.</param>
+    public readonly record struct Classification(bool IsLimit, bool IsTransient, bool IsEventFatal, bool IsHeld = false);
 
     /// <summary>
     /// Classify a server error code into limit / retry semantics.
@@ -72,10 +77,12 @@ public static class VestaErrorCodes
         AppPaused => new Classification(IsLimit: true, IsTransient: true, IsEventFatal: false),
         QuotaExceeded => new Classification(IsLimit: true, IsTransient: false, IsEventFatal: true),
         MessageQuotaExceeded => new Classification(IsLimit: true, IsTransient: false, IsEventFatal: true),
-        UnknownApp => new Classification(IsLimit: true, IsTransient: false, IsEventFatal: true),
         AccessDenied => new Classification(IsLimit: true, IsTransient: false, IsEventFatal: true),
-        AppNotAllowed => new Classification(IsLimit: true, IsTransient: false, IsEventFatal: true),
         ConnectionLimited => new Classification(IsLimit: true, IsTransient: false, IsEventFatal: false),
+
+        // This relay does not host the app; another one may, so nothing the user wrote is thrown away.
+        UnknownApp or AppNotAllowed or AppMismatch
+            => new Classification(IsLimit: true, IsTransient: false, IsEventFatal: false, IsHeld: true),
 
         // Doomed events that are client/protocol errors, not "limits": still dead-letter so the
         // offline outbox doesn't re-send them on every reconnect.
@@ -84,7 +91,7 @@ public static class VestaErrorCodes
             => new Classification(IsLimit: false, IsTransient: false, IsEventFatal: true),
 
         // Succeeds as soon as an admin has re-created the channel here.
-        ChannelNotPrivate => new Classification(IsLimit: false, IsTransient: true, IsEventFatal: false),
+        ChannelNotPrivate => new Classification(IsLimit: false, IsTransient: true, IsEventFatal: false, IsHeld: true),
 
         // Unknown codes: be conservative: don't dead-letter, don't claim it's a limit.
         _ => new Classification(IsLimit: false, IsTransient: true, IsEventFatal: false),

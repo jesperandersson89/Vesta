@@ -54,8 +54,13 @@ class ClassifyErrorCodeTests(unittest.TestCase):
         self.assertFalse(c.is_transient)
         self.assertTrue(c.is_event_fatal)
 
+    def test_a_relay_that_does_not_host_the_app_is_a_limit_that_keeps_the_event(self) -> None:
+        for code in ["UNKNOWN_APP", "APP_NOT_ALLOWED", "APP_MISMATCH"]:
+            c = classify_error_code(code)
+            self.assertEqual((c.is_limit, c.is_transient, c.is_event_fatal, c.is_held), (True, False, False, True))
+
     def test_fatal_limit_codes(self) -> None:
-        for code in ["UNKNOWN_APP", "ACCESS_DENIED", "APP_NOT_ALLOWED", "MESSAGE_QUOTA_EXCEEDED"]:
+        for code in ["ACCESS_DENIED", "MESSAGE_QUOTA_EXCEEDED"]:
             c = classify_error_code(code)
             self.assertTrue(c.is_limit, code)
             self.assertFalse(c.is_transient, code)

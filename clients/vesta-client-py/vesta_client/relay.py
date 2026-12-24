@@ -9,6 +9,7 @@ byte-for-byte (RFC 8785 JCS + Ed25519) so manifests verify across all three clie
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Callable
@@ -20,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from vesta_client.identity import VestaIdentity, b64url_decode, b64url_encode
+from vesta_client.identity import VestaIdentity, b64url_decode, b64url_encode, derive_client_id
 from vesta_client.signing import _canonicalize, normalize_timestamp_for_signing
 
 if TYPE_CHECKING:
@@ -28,6 +29,16 @@ if TYPE_CHECKING:
     from vesta_client.types import VestaEvent
 
 RELAY_MANIFEST_EVENT_TYPE = "vesta.relay-manifest"
+
+
+def compute_app_fingerprint(app_id: str, owner_client_id: str) -> str:
+    """
+    Names an app independently of where it is hosted, matches C# ``AppFingerprint.Compute``:
+    ``base64url(sha256("vesta-app-v1\\n{appId}\\n{ownerClientId}"))[:22]``. It is public and proves nothing; it keeps
+    clients off a relay that hosts a different app under the same name.
+    """
+    digest: bytes = hashlib.sha256(f"vesta-app-v1\n{app_id}\n{owner_client_id}".encode()).digest()
+    return b64url_encode(digest)[:22]
 
 
 def manifest_channel_for(app_id: str) -> str:
@@ -113,6 +124,15 @@ class VestaAppConfig:
     history_copy: Literal["off", "own_events"] = "off"
     # Narrows ``history_copy``: return False for an event that must stay behind.
     history_copy_filter: Callable[[VestaEvent], bool] | None = None
+    # Tells relays which app this is. Derived from the id and the owner key; set it only after the owner key was
+    # replaced, to the fingerprint from the original key, which is the one relays keep.
+    fingerprint: str | None = None
+
+    def resolve_fingerprint(self) -> str:
+        """The fingerprint a client of this app announces."""
+        return self.fingerprint or compute_app_fingerprint(
+            self.app_id, derive_client_id(b64url_decode(self.owner_public_key))
+        )
 
 
 @dataclass

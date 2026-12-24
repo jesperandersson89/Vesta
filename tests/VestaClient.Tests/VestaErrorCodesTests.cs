@@ -39,11 +39,20 @@ public sealed class VestaErrorCodesTests
     }
 
     [Theory]
+    [InlineData("UNKNOWN_APP")]
+    [InlineData("APP_NOT_ALLOWED")]
+    [InlineData("APP_MISMATCH")]
+    public void Classify_AppNotHostedHere_IsALimitThatKeepsTheEvent(string code)
+    {
+        Assert.Equal(
+            new VestaErrorCodes.Classification(IsLimit: true, IsTransient: false, IsEventFatal: false, IsHeld: true),
+            VestaErrorCodes.Classify(code));
+    }
+
+    [Theory]
     [InlineData("QUOTA_EXCEEDED")]
     [InlineData("MESSAGE_QUOTA_EXCEEDED")]
-    [InlineData("UNKNOWN_APP")]
     [InlineData("ACCESS_DENIED")]
-    [InlineData("APP_NOT_ALLOWED")]
     public void Classify_PermanentLimits_AreFatalAndNonTransient(string code)
     {
         VestaErrorCodes.Classification c = VestaErrorCodes.Classify(code);

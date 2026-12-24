@@ -243,6 +243,7 @@ public class AdminApiTests : IClassFixture<AdminApiTests.Fixture>
     VestaServer.Storage.AppInfo app = (await _fixture.Factory.Services
         .GetRequiredService<VestaServer.Storage.IAppStore>().GetAsync("createdapp"))!;
     Assert.Equal("owner-created", app.OwnerClientId);
+    Assert.Equal(AppFingerprint.Compute("createdapp", "owner-created"), app.Fingerprint);
     Assert.Equal(new VestaServer.Storage.AppQuotas(MaxMessagesPerMonth: 100, RetentionDays: 30), app.Quotas);
   }
 

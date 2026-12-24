@@ -105,6 +105,7 @@ public sealed class VestaDbContext(DbContextOptions<VestaDbContext> options) : D
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id").HasMaxLength(64);
             entity.Property(e => e.OwnerClientId).HasColumnName("owner_client_id").IsRequired();
+            entity.Property(e => e.Fingerprint).HasColumnName("fingerprint").IsRequired().HasMaxLength(22);
             entity.Property(e => e.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
 
             entity.Property(e => e.Discoverable).HasColumnName("discoverable").HasDefaultValue(false);

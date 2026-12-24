@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Vesta;
 
 namespace VestaServer.Storage;
 
@@ -23,9 +24,16 @@ public sealed class InMemoryAppStore : IAppStore
       string ownerClientId,
       bool discoverable = false,
       AppQuotas? quotas = null,
+      string? fingerprint = null,
       CancellationToken cancellationToken = default)
   {
-    AppInfo info = new(appId, ownerClientId, DateTimeOffset.UtcNow, quotas ?? AppQuotas.None, discoverable);
+    AppInfo info = new(
+        appId,
+        ownerClientId,
+        fingerprint ?? AppFingerprint.Compute(appId, ownerClientId),
+        DateTimeOffset.UtcNow,
+        quotas ?? AppQuotas.None,
+        discoverable);
     if (!_apps.TryAdd(appId, info))
     {
       throw new AppAlreadyRegisteredException(appId);

@@ -122,8 +122,9 @@ connection.on("limited", (notice) => {
 ```
 
 When a `localStore` is configured and the limit is not transient (e.g. `QUOTA_EXCEEDED`,
-`UNKNOWN_APP`, `ACCESS_DENIED`), the matching outbox entry is automatically marked `"rejected"` so
-it is dead-lettered instead of retried forever.
+`ACCESS_DENIED`), the matching outbox entry is automatically marked `"rejected"` so
+it is dead-lettered instead of retried forever. A relay that does not host the app (`UNKNOWN_APP`,
+`APP_NOT_ALLOWED`, `APP_MISMATCH`) rejects nothing for good: those events stay in the outbox for the next relay.
 
 ### Offline & persistence
 

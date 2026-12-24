@@ -43,13 +43,15 @@ public sealed class NpgsqlAppStoreQuotaTests : IAsyncLifetime
       MaxEncryptedChannels: 10);
 
   [Fact]
-  public async Task Register_WithQuotas_StoresEveryField()
+  public async Task Register_WithQuotasAndFingerprint_StoresEveryField()
   {
-    await _store.RegisterAsync("limitedapp", "owner-4", discoverable: true, EveryQuota);
+    await _store.RegisterAsync("limitedapp", "owner-4", discoverable: true, EveryQuota, "ocY-ai3Vs0FkgrL_yxRv8q");
+    await _store.SetOwnerAsync("limitedapp", "owner-5");
 
     AppInfo app = (await _store.GetAsync("limitedapp"))!;
     Assert.Equal(EveryQuota, app.Quotas);
     Assert.True(app.Discoverable);
+    Assert.Equal(("owner-5", "ocY-ai3Vs0FkgrL_yxRv8q"), (app.OwnerClientId, app.Fingerprint));
   }
 
   [Fact]

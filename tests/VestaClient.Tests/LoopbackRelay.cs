@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Vesta;
+using VestaServer.Storage;
 
 namespace VestaClient.Tests;
 
@@ -33,6 +34,8 @@ internal sealed class LoopbackRelay : IAsyncDisposable
         factory.StartServer();
         return new LoopbackRelay(factory, chosen);
     }
+
+    public IAppStore Apps => _factory.Services.GetRequiredService<IAppStore>();
 
     /// <summary>What a client joining now would get.</summary>
     public Task<IReadOnlyList<SequencedEvent>> EventsAsync(string channelId)

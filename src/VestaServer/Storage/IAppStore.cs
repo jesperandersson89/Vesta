@@ -42,9 +42,11 @@ public sealed record AppQuotas(
 /// <param name="PausedAt">Set by an operator to reject every PUBLISH and CREATE_CHANNEL for the app with <c>APP_PAUSED</c>; reads keep working. <c>null</c> when running normally.</param>
 /// <param name="ThrottlePerMinute">Operator-imposed cap on the app's total publishes per minute (all clients combined), enforced as <c>RATE_LIMITED</c>. Independent of <see cref="AppQuotas.PublishRatePerMinute"/>; <c>null</c> means unthrottled.</param>
 /// <param name="OwnerOnlyChannelCreation">When true only <paramref name="OwnerClientId"/> may create channels in the namespace (CREATE_CHANNEL, or a PUBLISH that would implicitly create one); everyone else gets <c>ACCESS_DENIED</c>. Existing channels are unaffected.</param>
+/// <param name="Fingerprint">Which app this is (see <see cref="Vesta.AppFingerprint"/>). Set at registration, never changed.</param>
 public sealed record AppInfo(
     string Id,
     string OwnerClientId,
+    string Fingerprint,
     DateTimeOffset CreatedAt,
     AppQuotas Quotas,
     bool Discoverable = false,
@@ -78,11 +80,13 @@ public interface IAppStore
   /// </summary>
   /// <param name="discoverable">Whether the owner opts this app into server-to-server discovery at registration time.</param>
   /// <param name="quotas">Limits that apply from the first event; none when null.</param>
+  /// <param name="fingerprint">Which app this is; derived from the id and the owner when null.</param>
   Task RegisterAsync(
       string appId,
       string ownerClientId,
       bool discoverable = false,
       AppQuotas? quotas = null,
+      string? fingerprint = null,
       CancellationToken cancellationToken = default);
 
   /// <summary>
@@ -96,6 +100,7 @@ public interface IAppStore
   /// rotation, or recovery from a lost identity). This is a deliberate simplification of
   /// full multi-owner-key support: the relay recognizes exactly one owner per app at a
   /// time, and rebinding it is an explicit admin action, not a self-service key exchange.
+  /// The fingerprint stays, because every installed copy of the app carries the original one.
   /// Returns false if the app does not exist.
   /// </summary>
   Task<bool> SetOwnerAsync(string appId, string ownerClientId, CancellationToken cancellationToken = default);

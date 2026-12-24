@@ -26,7 +26,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     private readonly IClientEventStore? _localStore;
     private readonly VestaIdentity? _identity;
     private readonly VestaAppConfig _appConfig;
-    private readonly Dictionary<Guid, VestaEvent> _pendingPublishes = new();
+    private readonly ConcurrentDictionary<Guid, VestaEvent> _pendingPublishes = new();
     private readonly SequenceTranslator _sequences = new();
     private readonly SemaphoreSlim _timelineLock = new(1, 1);
     private bool _timelinesLoaded;
@@ -59,7 +59,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
 
     private static readonly HashSet<string> NamespaceErrorCodes = new(StringComparer.Ordinal)
     {
-        "APP_NOT_ALLOWED", "UNKNOWN_APP", "INVALID_APP", "APPS_NOT_SUPPORTED", "INVALID_CHANNEL", "ACCESS_DENIED",
+        "APP_NOT_ALLOWED", "UNKNOWN_APP", "APP_MISMATCH", "INVALID_APP", "APPS_NOT_SUPPORTED", "INVALID_CHANNEL", "ACCESS_DENIED",
     };
 
     /// <summary>
@@ -767,7 +767,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             PublicKey: publicKeyBase64Url,
             ProofSupported: _identity is not null ? true : null,
             Positions: registerFirst ? null : positions,
-            Client: ClientSoftware);
+            Client: ClientSoftware,
+            App: registerFirst ? null : new AppClaim(ActiveAppId, _appConfig.Fingerprint));
 
         await SendAsync(hello, cancellationToken);
 
@@ -1018,6 +1019,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         _registerOnConnect = applies && active!.RegisterApp;
     }
 
+    private string ActiveAppId => _remoteAppId ?? _appConfig.AppId;
+
     private string ToRemote(string channelId) => RemapChannel(channelId, _appConfig.AppId, _remoteAppId);
 
     private string ToLocal(string channelId) => RemapChannel(channelId, _remoteAppId, _appConfig.AppId);
@@ -1113,8 +1116,8 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     // (access to its channels is still gated by the relay).
     private async Task RegisterNamespaceAsync(CancellationToken cancellationToken)
     {
-        string ns = _remoteAppId ?? _appConfig.AppId;
-        await SendAsync(new RegisterAppMessage(ns), cancellationToken);
+        string ns = ActiveAppId;
+        await RegisterAppAsync(ns, cancellationToken);
 
         while (true)
         {
@@ -1579,7 +1582,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
     /// </summary>
     public async Task RegisterAppAsync(string appId, CancellationToken cancellationToken = default)
     {
-        RegisterAppMessage message = new(appId);
+        RegisterAppMessage message = new(appId, Fingerprint: appId == ActiveAppId ? _appConfig.Fingerprint : null);
         await SendAsync(message, cancellationToken);
     }
 
@@ -1905,17 +1908,21 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         // Transient limits (e.g. RATE_LIMITED) are left in place to retry later.
         if (error.EventId is Guid eventId && classification.IsEventFatal)
         {
-            _pendingPublishes.Remove(eventId);
+            _pendingPublishes.TryRemove(eventId, out _);
             if (_localStore is not null)
                 _ = _localStore.MarkOutboxRejectedAsync(eventId, error.Code);
         }
 
-        // Not lost: wait in the outbox until the channel is private here.
-        if (error.Code == VestaErrorCodes.ChannelNotPrivate && error.EventId is Guid heldId &&
-            _pendingPublishes.Remove(heldId, out VestaEvent? held) && _localStore is not null && held.Volatile is not true)
+        // Not lost: wait in the outbox until the channel is private here, or for a relay that hosts the app.
+        if (classification.IsHeld && _localStore is not null)
         {
-            _ = _localStore.EnqueueOutboxAsync(held);
-            _heldChannels[held.ChannelId] = true;
+            foreach (VestaEvent held in TakeRefused(error))
+            {
+                if (held.Volatile is true) continue;
+                _ = _localStore.EnqueueOutboxAsync(held);
+                if (error.Code == VestaErrorCodes.ChannelNotPrivate)
+                    _heldChannels[held.ChannelId] = true;
+            }
         }
 
         // Surface a typed limit signal so apps can react without string-matching codes.
@@ -1928,6 +1935,22 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
                 error.EventId,
                 classification.IsTransient));
         }
+    }
+
+    /// <summary>
+    /// The unconfirmed events an error is about. A relay that refuses the whole app names only the channel, or nothing.
+    /// Taking one too many is harmless: relays ignore an event id they already have.
+    /// </summary>
+    private List<VestaEvent> TakeRefused(ErrorMessage error)
+    {
+        List<VestaEvent> refused = [];
+        foreach (VestaEvent evt in _pendingPublishes.Values.OrderBy(e => e.Timestamp))
+        {
+            bool matches = error.EventId is Guid id ? evt.Id == id : error.ChannelId is null || evt.ChannelId == error.ChannelId;
+            if (matches && _pendingPublishes.TryRemove(evt.Id, out _))
+                refused.Add(evt);
+        }
+        return refused;
     }
 
     private void CacheEventLocally(EventMessage eventMessage)
@@ -1948,7 +1971,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
         if (_localStore is null) return;
 
         // If we have the published event in flight, cache it locally with the server-assigned sequence
-        if (_pendingPublishes.Remove(ack.EventId, out VestaEvent? publishedEvent))
+        if (_pendingPublishes.TryRemove(ack.EventId, out VestaEvent? publishedEvent))
         {
             SequencedEvent sequenced = new(publishedEvent, ack.Sequence, DateTimeOffset.UtcNow);
             _ = _localStore.StoreOwnEventAsync(sequenced);
@@ -1979,7 +2002,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             if (entry.Event.Volatile is true)
             {
                 // Relayed, never stored, never ACKed: there is nothing to wait for.
-                _pendingPublishes.Remove(entry.Event.Id);
+                _pendingPublishes.TryRemove(entry.Event.Id, out _);
                 await _localStore.MarkOutboxConfirmedAsync(entry.Event.Id, cancellationToken);
                 continue;
             }

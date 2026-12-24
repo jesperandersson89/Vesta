@@ -152,6 +152,12 @@ namespace VestaServer.Data.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("discoverable");
 
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(22)
+                        .HasColumnType("character varying(22)")
+                        .HasColumnName("fingerprint");
+
                     b.Property<int?>("MaxChannels")
                         .HasColumnType("integer")
                         .HasColumnName("max_channels");

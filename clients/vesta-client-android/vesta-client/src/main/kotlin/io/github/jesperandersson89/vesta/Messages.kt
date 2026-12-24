@@ -66,6 +66,11 @@ public data class HelloMessage(
     val protocolVersion: Int = ProtocolVersion.CURRENT,
     /** The software behind the connection, such as `vesta-android/1.2.3`; for the relay's logs and statistics. */
     val client: String? = null,
+    /**
+     * The app this client is. A relay that hosts a different app under that id, or requires registration and does not
+     * know it, answers with an error and closes the connection before `WELCOME`.
+     */
+    val app: AppClaim? = null,
 ) : ClientMessage {
     override val type: String get() = "HELLO"
     override fun toJson(): JsonObject = obj(
@@ -78,8 +83,12 @@ public data class HelloMessage(
         "positions" to if (positions.isEmpty()) null else JsonObject(positions.mapValues { longs(it.value) }),
         "publicKey" to (publicKey?.let { JsonPrimitive(it) } ?: JsonNull),
         "proofSupported" to if (proofSupported) JsonPrimitive(true) else null,
+        "app" to app?.let { JsonObject(mapOf("id" to JsonPrimitive(it.id), "fingerprint" to JsonPrimitive(it.fingerprint))) },
     )
 }
+
+/** Which app a client says it is: the namespace it uses on this relay, and its [computeAppFingerprint]. */
+public data class AppClaim(val id: String, val fingerprint: String)
 
 public data class ProveMessage(val signature: String) : ClientMessage {
     override val type: String get() = "PROVE"
@@ -170,9 +179,13 @@ public data class RevokeAccessMessage(val channelId: String, val clientId: Strin
     override fun toJson(): JsonObject = obj(type, "channelId" to JsonPrimitive(channelId), "clientId" to JsonPrimitive(clientId))
 }
 
-public data class RegisterAppMessage(val appId: String) : ClientMessage {
+public data class RegisterAppMessage(
+    val appId: String,
+    /** Which app to host; the relay derives it from [appId] and the connecting client when null. */
+    val fingerprint: String? = null,
+) : ClientMessage {
     override val type: String get() = "REGISTER_APP"
-    override fun toJson(): JsonObject = obj(type, "appId" to JsonPrimitive(appId))
+    override fun toJson(): JsonObject = obj(type, "appId" to JsonPrimitive(appId), "fingerprint" to fingerprint?.let { JsonPrimitive(it) })
 }
 
 public data class DeleteChannelMessage(val channelId: String) : ClientMessage {

@@ -33,6 +33,9 @@ public sealed class ClientConnection : IDisposable
     /// </summary>
     public ConcurrentDictionary<string, byte> JoinedApps { get; } = new();
 
+    /// <summary>The registered app this client named in HELLO or registered itself; null for clients that named none.</summary>
+    public string? AppId { get; set; }
+
     /// <summary>
     /// True when this connection's verified public key matched an entry in
     /// <c>Admin:BootstrapPublicKeys</c>. Gates admin-only protocol messages

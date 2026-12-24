@@ -12,6 +12,8 @@ import {
     base64UrlToBytes,
     bytesToBase64Url,
     canonicalize,
+    computeAppFingerprint,
+    deriveClientId,
     normalizeTimestampForSigning,
 } from "./signing.js";
 import type { VestaIdentity } from "./identity.js";
@@ -62,6 +64,11 @@ export interface VestaAppConfig {
     appId: string;
     /** The owner's Ed25519 public key (base64url), the manifest trust anchor. */
     ownerPublicKey: string;
+    /**
+     * Tells relays which app this is. Derived from `appId` and `ownerPublicKey`; set it only after the owner key was
+     * replaced, to the fingerprint from the original key, which is the one relays keep.
+     */
+    fingerprint?: string;
     /** Compiled-in default relays, in preference order. */
     defaultRelays: string[];
     /** Extra relays to ask about federation peers when recovering from total relay loss. */
@@ -76,6 +83,11 @@ export interface VestaAppConfig {
     historyCopy?: "off" | "ownEvents";
     /** Narrows `historyCopy`: return false for an event that must stay behind. */
     historyCopyFilter?: (event: VestaEvent) => boolean;
+}
+
+/** The fingerprint a client of this app announces. */
+export function appFingerprintOf(config: VestaAppConfig): string {
+    return config.fingerprint ?? computeAppFingerprint(config.appId, deriveClientId(base64UrlToBytes(config.ownerPublicKey)));
 }
 
 // Manifest signing / verification

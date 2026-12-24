@@ -127,12 +127,12 @@ These are what a port must preserve:
   there). `VestaConnection` remaps every channel id transparently on the wire, so the app and its
   local store always see the **canonical** app id and only the adopted relay sees the chosen one.
   Leave it null/empty to keep the app's own id.
-- `RegisterApp` sends `REGISTER_APP` for the effective namespace right after connecting
+- `RegisterApp` sends `REGISTER_APP` with the app's fingerprint for the effective namespace right after connecting
   (needed on relays with `RequireAppRegistration` that don't already know this app). A relay whose operator
   closed registration refuses it with `APP_NOT_ALLOWED`.
 
 Adoption is **probationary**: if the relay refuses the namespace or the registration (`INVALID_APP`,
-`APP_NOT_ALLOWED`, `APPS_NOT_SUPPORTED`, `UNKNOWN_APP`, `DUPLICATE_APP` on first register), the
+`APP_NOT_ALLOWED`, `APP_MISMATCH`, `APPS_NOT_SUPPORTED`, `UNKNOWN_APP`, `DUPLICATE_APP` on first register), the
 session falls back to `Choices` with `failureReason` set and `failedChoice` / `failedOptions`
 carrying what was just tried, so a view can reopen the same form pre-filled with an error instead
 of losing the user's input. The override is only persisted once the relay has accepted the

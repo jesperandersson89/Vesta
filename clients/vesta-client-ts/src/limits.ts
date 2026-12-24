@@ -26,6 +26,8 @@ export const VestaErrorCodes = {
     UnknownApp: "UNKNOWN_APP",
     AccessDenied: "ACCESS_DENIED",
     AppNotAllowed: "APP_NOT_ALLOWED",
+    /** The relay hosts a different app under this id. */
+    AppMismatch: "APP_MISMATCH",
     /** The operator paused the app: publishes are refused until it is resumed. */
     AppPaused: "APP_PAUSED",
     /** The connection hit a relay per-connection cap (e.g. subscriptions); not tied to any outbox event. */
@@ -47,6 +49,11 @@ export interface ErrorClassification {
     isTransient: boolean;
     /** True when retrying the same event can never succeed, so a matching outbox entry should be dead-lettered. */
     isEventFatal: boolean;
+    /**
+     * True when the event itself is fine but does not belong on this relay as it is now. It goes back to the outbox and
+     * is sent again after the next connect.
+     */
+    isHeld?: boolean;
 }
 
 /** Classify a server error code into limit / retry semantics. */
@@ -59,10 +66,18 @@ export function classifyErrorCode(code: string): ErrorClassification {
             return { isLimit: true, isTransient: false, isEventFatal: false };
         case VestaErrorCodes.QuotaExceeded:
         case VestaErrorCodes.MessageQuotaExceeded:
-        case VestaErrorCodes.UnknownApp:
         case VestaErrorCodes.AccessDenied:
-        case VestaErrorCodes.AppNotAllowed:
             return { isLimit: true, isTransient: false, isEventFatal: true };
+
+        // This relay does not host the app; another one may, so nothing the user wrote is thrown away.
+        case VestaErrorCodes.UnknownApp:
+        case VestaErrorCodes.AppNotAllowed:
+        case VestaErrorCodes.AppMismatch:
+            return { isLimit: true, isTransient: false, isEventFatal: false, isHeld: true };
+
+        // Succeeds as soon as an admin has re-created the channel here.
+        case VestaErrorCodes.ChannelNotPrivate:
+            return { isLimit: false, isTransient: true, isEventFatal: false, isHeld: true };
 
         // Doomed events that are client/protocol errors, not "limits": still dead-letter so the
         // offline outbox doesn't re-send them on every reconnect.

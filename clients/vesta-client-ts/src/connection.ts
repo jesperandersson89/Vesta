@@ -2,6 +2,7 @@ import { SequenceTranslator } from "./sequence-translator.js";
 import type { ClientEventStore } from "./storage.js";
 import type {
     AckMessage,
+    AppClaim,
     ClientMessage,
     ErrorMessage,
     EventMessage,
@@ -31,7 +32,7 @@ import type { VestaLimitNotice } from "./limits.js";
 import { FederationClient } from "./federation.js";
 import type { DiscoveredRelay } from "./federation.js";
 import { createEvent } from "./events.js";
-import { manifestChannelFor, RELAY_MANIFEST_EVENT_TYPE, RelayDirectory, signManifest } from "./relay.js";
+import { appFingerprintOf, manifestChannelFor, RELAY_MANIFEST_EVENT_TYPE, RelayDirectory, signManifest } from "./relay.js";
 import type {
     RelayAttempt,
     RelayManifest,
@@ -74,6 +75,7 @@ export function setRelayPickerEnabled(enabled: boolean): void {
 export const NAMESPACE_ERROR_CODES: ReadonlySet<string> = new Set([
     "APP_NOT_ALLOWED",
     "UNKNOWN_APP",
+    "APP_MISMATCH",
     "INVALID_APP",
     "APPS_NOT_SUPPORTED",
     "INVALID_CHANNEL",
@@ -488,6 +490,7 @@ export class VestaConnection {
                 ...(registerFirst ? { lastSequences: {} } : seen),
                 publicKey: this.publicKey ?? null,
                 ...(this.identity ? { proofSupported: true } : {}),
+                ...(registerFirst || !this.relayDirectory ? {} : { app: this.appClaim(this.relayDirectory.config) }),
             });
         };
 
@@ -555,6 +558,10 @@ export class VestaConnection {
             const message: unknown = (ev as { message?: unknown } | null)?.message;
             if (typeof message === "string" && message) attemptError = message;
         });
+    }
+
+    private appClaim(config: VestaAppConfig): AppClaim {
+        return { id: this.remoteAppId ?? config.appId, fingerprint: appFingerprintOf(config) };
     }
 
     private loadTimelines(): Promise<void> {
@@ -1094,9 +1101,12 @@ export class VestaConnection {
      * The connecting client becomes the owner.
      */
     registerApp(appId: string): void {
+        const config: VestaAppConfig | undefined = this.relayDirectory?.config;
+        const own: AppClaim | null = config ? this.appClaim(config) : null;
         this.sendRaw({
             type: "REGISTER_APP",
             appId,
+            ...(own?.id === appId ? { fingerprint: own.fingerprint } : {}),
         });
     }
 
@@ -1367,7 +1377,7 @@ export class VestaConnection {
             if (!appId) throw new Error("No app id to register");
             await new Promise<void>((resolve, reject) => {
                 this.registration = { resolve, reject };
-                this.sendRaw({ type: "REGISTER_APP", appId });
+                this.registerApp(appId);
             });
         } catch (error) {
             const reason: string = error instanceof Error ? error.message : String(error);
@@ -1551,19 +1561,30 @@ export class VestaConnection {
                 isTransient: classification.isTransient,
             });
         }
-        if (msg.code === VestaErrorCodes.ChannelNotPrivate && msg.eventId && this.localStore) {
-            // Not lost: wait in the outbox until the channel is private here.
-            const held = this.pendingPublishes.get(msg.eventId);
-            this.pendingPublishes.delete(msg.eventId);
-            if (held && !held.volatile) {
+        if (classification.isHeld && this.localStore) {
+            // Not lost: wait in the outbox until the channel is private here, or for a relay that hosts the app.
+            for (const held of this.takeRefused(msg)) {
+                if (held.volatile) continue;
                 void this.localStore.enqueueOutbox(held);
-                this.heldChannels.add(held.channelId);
+                if (msg.code === VestaErrorCodes.ChannelNotPrivate) this.heldChannels.add(held.channelId);
             }
         }
         if (classification.isEventFatal && msg.eventId && this.localStore) {
             this.pendingPublishes.delete(msg.eventId);
             void this.localStore.markOutboxRejected(msg.eventId, msg.code);
         }
+    }
+
+    /**
+     * The unconfirmed events an error is about. A relay that refuses the whole app names only the channel, or nothing.
+     * Taking one too many is harmless: relays ignore an event id they already have.
+     */
+    private takeRefused(msg: ErrorMessage): VestaEvent[] {
+        const refused = [...this.pendingPublishes.values()].filter((e) =>
+            msg.eventId ? e.id === msg.eventId : !msg.channelId || e.channelId === msg.channelId,
+        );
+        for (const event of refused) this.pendingPublishes.delete(event.id);
+        return refused;
     }
 
     private async flushOutbox(): Promise<void> {

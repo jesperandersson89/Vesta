@@ -13,6 +13,7 @@ client                            server
   │        clientId, channels[],   │
   │        lastSequences{},        │
   │        positions{}?,           │
+  │        app?,                   │
   │        publicKey?)             │
   │                                 │
   │◀──────────────────── WELCOME ──│
@@ -52,6 +53,29 @@ The number is raised only for changes an older relay cannot ignore, and a relay 
 - A message with an unknown `type` never ends the connection. The relay answers `UNKNOWN_MESSAGE`, the SDKs skip it.
 
 `HELLO.client` names the software, such as `vesta-dotnet/1.2.3` (also `vesta-ts`, `vesta-py`, `vesta-android`). It is optional, at most 64 characters from `A-Z a-z 0-9 . _ + / -`, and ignored when malformed. The relay logs it and counts connections per name in [`GET /admin/metrics`](server-configuration.md#admin-http-api); it never changes behaviour, and it proves nothing about the client.
+
+### Which app a client is
+
+Two apps can have the same id on different relays, so an id alone does not say which app a relay hosts. `HELLO.app` is `{ id, fingerprint }`: the namespace the client uses on this relay, and the app's **fingerprint**:
+
+```
+base64url(sha256("vesta-app-v1\n{appId}\n{ownerClientId}"))   first 22 characters
+```
+
+Here `appId` is the app's own id and `ownerClientId` belongs to the owner key it was first released with. Both are in every copy of the app, so the SDKs compute it, and it is the same on every relay whatever the namespace is there. The relay stores it with the app (from `REGISTER_APP` or [`POST /admin/apps`](server-configuration.md#admin-http-api)) and compares:
+
+| The relay | Answer |
+| --- | --- |
+| hosts this app | `WELCOME` |
+| hosts a different app under that id | `ERROR { code: "APP_MISMATCH" }`, then closes |
+| requires registration and does not know the id | `ERROR { code: "UNKNOWN_APP" }`, then closes |
+| has an allow-list without the id | `ERROR { code: "APP_NOT_ALLOWED" }`, then closes |
+
+Closing before `WELCOME` makes the client try its next relay. A `HELLO` without channels passes the last two, because it may come to register the app or to restore an identity. Clients that send no `app` are served as before.
+
+A fingerprint is public and proves nothing. It keeps honest clients off the wrong relay; it does not keep anyone out.
+
+**After the owner key was replaced**, relays keep the original fingerprint, so installed copies go on working. A new release that contains the new key must also set `VestaAppConfig.Fingerprint` (`fingerprint`) to the original value, otherwise it counts as a different app.
 
 ### Positions and relay epochs
 
@@ -136,7 +160,7 @@ The setting is the app's, compiled in. The relay cannot tell a copied event from
 | `CREATE_CHANNEL` | `CreateChannelMessage` | Explicitly create a channel: `(channelId, visibility, initialMembers[], encrypted?)`. Issuer becomes admin. `encrypted: true` marks the channel [end-to-end encrypted](#encrypted-channels) (requires `private`).                                                                                                                                                              |
 | `GRANT_ACCESS`   | `GrantAccessMessage`   | Admin-only: grant `member`/`admin`/`reader` role on a private or broadcast channel.                                                                                                                                                                                                                                                                                |
 | `REVOKE_ACCESS`  | `RevokeAccessMessage`  | Admin-only: remove a client's access entry `(channelId, clientId)` from a private or broadcast channel. Idempotent (an unknown client still gets `ACK`); an admin cannot revoke itself (`ACCESS_DENIED`), so a channel never loses its last admin. |
-| `REGISTER_APP`   | `RegisterAppMessage`   | Register an app namespace (`appId`, optional `discoverable`). Connecting client becomes the app owner. Refused with `APP_NOT_ALLOWED` when the operator [creates apps itself](server-configuration.md#closing-registration). `discoverable` opts the app into [server-to-server discovery](#server-to-server-discovery-federation). See [server-configuration.md](server-configuration.md#app-registration).                                                                                                                                                                                       |
+| `REGISTER_APP`   | `RegisterAppMessage`   | Register an app namespace (`appId`, optional `discoverable`, optional [`fingerprint`](#which-app-a-client-is)). Connecting client becomes the app owner. Refused with `APP_NOT_ALLOWED` when the operator [creates apps itself](server-configuration.md#closing-registration). `discoverable` opts the app into [server-to-server discovery](#server-to-server-discovery-federation). See [server-configuration.md](server-configuration.md#app-registration).                                                                                                                                                                                       |
 | `DELETE_CHANNEL` | `DeleteChannelMessage` | **Server admin only.** Soft-delete a channel: stamps a deletion tombstone. Existing events are retained for a future hard-delete sweep; further `PUBLISH` / `SUBSCRIBE` / `FETCH` / `CREATE_CHANNEL` for that channel are rejected with `CHANNEL_DELETED`. Idempotent. See [server-configuration.md](server-configuration.md#server-admins). |
 
 ## Server to client messages
@@ -148,14 +172,15 @@ The setting is the app's, compiled in. The relay cannot tell a copied event from
 | `EVENT`        | `EventMessage`       | A single real-time event pushed to subscribers: `(channelId, event, sequence, receivedAt)`.                                                                                                                                                                    |
 | `EVENTS_BATCH` | `EventsBatchMessage` | A batch of `SequencedEvent` (response to `FETCH` or initial catch-up after `HELLO`).                                                                                                                                                                           |
 | `ACK`          | `AckMessage`         | Acknowledges a `PUBLISH`: `(channelId, eventId, sequence)`. Also answers a successful `REGISTER_APP`, `CREATE_CHANNEL`, `GRANT_ACCESS` and `DELETE_CHANNEL` with the nil event id (`00000000-0000-0000-0000-000000000000`) and sequence `0`; all three SDKs surface it through their ack callback/event, so an app can tell a control request succeeded (failures arrive as `ERROR`). |
-| `ERROR`        | `ErrorMessage`       | `(code, message, eventId?, channelId?)`. Codes include `PROTOCOL_VERSION_MISMATCH` and `UNKNOWN_MESSAGE` (see [Versions](#versions)), `INVALID_MESSAGE` (not a well-formed message; the connection stays open), `unauthorized`, `channel_not_found`, `invalid_signature`, `NOT_ADMIN` (caller is not a server admin), `CHANNEL_DELETED` (channel has been soft-deleted), `CHANNEL_NOT_FOUND` (target of `DELETE_CHANNEL` doesn't exist), plus the per-app limit codes `RATE_LIMITED`, `QUOTA_EXCEEDED`, `MESSAGE_QUOTA_EXCEEDED` (over `max_messages_per_month`), `CONNECTION_LIMITED` (per-connection cap such as subscriptions; not tied to an event), `UNKNOWN_APP`, `ACCESS_DENIED`, `APP_NOT_ALLOWED` (app not on the server's allow-list), `APP_PAUSED` (an operator paused the app: publishes and channel creation are refused until it is resumed; transient), `ENCRYPTION_REQUIRED` (a non-envelope payload was published to an [encrypted channel](#encrypted-channels)), `CHANNEL_NOT_PRIVATE` (see [Private channels and a new relay](#private-channels-and-a-new-relay); the event stays in the outbox). An operator-imposed throttle is reported as `RATE_LIMITED`. On publish rejections the relay stamps the optional `eventId` / `channelId` so the client can correlate the failure to the exact event. |
+| `ERROR`        | `ErrorMessage`       | `(code, message, eventId?, channelId?)`. Codes include `PROTOCOL_VERSION_MISMATCH` and `UNKNOWN_MESSAGE` (see [Versions](#versions)), `INVALID_MESSAGE` (not a well-formed message; the connection stays open), `unauthorized`, `channel_not_found`, `invalid_signature`, `NOT_ADMIN` (caller is not a server admin), `CHANNEL_DELETED` (channel has been soft-deleted), `CHANNEL_NOT_FOUND` (target of `DELETE_CHANNEL` doesn't exist), plus the per-app limit codes `RATE_LIMITED`, `QUOTA_EXCEEDED`, `MESSAGE_QUOTA_EXCEEDED` (over `max_messages_per_month`), `CONNECTION_LIMITED` (per-connection cap such as subscriptions; not tied to an event), `UNKNOWN_APP`, `ACCESS_DENIED`, `APP_NOT_ALLOWED` (app not on the server's allow-list), `APP_MISMATCH` (see [Which app a client is](#which-app-a-client-is)), `APP_PAUSED` (an operator paused the app: publishes and channel creation are refused until it is resumed; transient), `ENCRYPTION_REQUIRED` (a non-envelope payload was published to an [encrypted channel](#encrypted-channels)), `CHANNEL_NOT_PRIVATE` (see [Private channels and a new relay](#private-channels-and-a-new-relay); the event stays in the outbox). An operator-imposed throttle is reported as `RATE_LIMITED`. On publish rejections the relay stamps the optional `eventId` / `channelId` so the client can correlate the failure to the exact event. |
 
 ### Limits and the client's reaction
 
 When the relay limits an app (managed quotas on Atrium, or `AppQuotas` on a self-hosted server), the publish is rejected with an `ERROR` frame carrying the offending `eventId` / `channelId`. All three SDKs interpret these codes (`VestaErrorCodes.Classify` in C#, `classifyErrorCode` in TS, `classify_error_code` in Python) and:
 
 - raise a typed limit signal (`OnLimited(VestaLimitNotice)` in C#, the `limited` event in TS, `on_limited(VestaLimitNotice)` in Python), distinct from the raw error callback, so apps can back off, surface UI, or prompt an upgrade without string-matching codes;
-- **dead-letter** the offending outbox entry for non-transient codes (`QUOTA_EXCEEDED`, `MESSAGE_QUOTA_EXCEEDED`, `UNKNOWN_APP`, `ACCESS_DENIED`, `APP_NOT_ALLOWED`) so a doomed offline event is never re-sent on every reconnect. Transient limits (`RATE_LIMITED`, `APP_PAUSED`) are left in the outbox to retry later. `CONNECTION_LIMITED` surfaces via `OnLimited` but dead-letters nothing.
+- **dead-letter** the offending outbox entry for non-transient codes (`QUOTA_EXCEEDED`, `MESSAGE_QUOTA_EXCEEDED`, `ACCESS_DENIED`) so a doomed offline event is never re-sent on every reconnect. Transient limits (`RATE_LIMITED`, `APP_PAUSED`) are left in the outbox to retry later. `CONNECTION_LIMITED` surfaces via `OnLimited` but dead-letters nothing.
+- **keep** events the relay refused because it does not host the app (`UNKNOWN_APP`, `APP_NOT_ALLOWED`, `APP_MISMATCH`): they return to the outbox and are sent after the next connect, on whichever relay that is. These errors may name only the channel, or nothing, instead of an event; the SDKs then keep every unconfirmed event it could be about. The relay does not add the event id, because SDK 0.6.0 and older would drop the event.
 
 The TypeScript and Python `ErrorMessage` types carry the same optional `eventId` / `channelId` fields, and both clients now ship the same classification + dead-letter behavior as C#.
 

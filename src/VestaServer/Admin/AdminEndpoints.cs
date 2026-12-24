@@ -148,6 +148,7 @@ public static class AdminEndpoints
       {
         id = a.Id,
         ownerClientId = a.OwnerClientId,
+        fingerprint = a.Fingerprint,
         createdAt = a.CreatedAt,
         quotas = a.Quotas,
         discoverable = a.Discoverable,
@@ -171,11 +172,14 @@ public static class AdminEndpoints
         return Results.BadRequest(new { error = $"'{req.Id}' is not a valid app id" });
       if (string.IsNullOrWhiteSpace(req.OwnerClientId))
         return Results.BadRequest(new { error = "ownerClientId is required" });
+      if (req.Fingerprint is not null && !AppFingerprint.IsValid(req.Fingerprint))
+        return Results.BadRequest(new { error = "fingerprint is not valid" });
 
+      string fingerprint = req.Fingerprint ?? AppFingerprint.Compute(req.Id, req.OwnerClientId);
       AppQuotas quotas = req.Quotas ?? AppQuotas.None;
       try
       {
-        await apps.RegisterAsync(req.Id, req.OwnerClientId, req.Discoverable, quotas, ct);
+        await apps.RegisterAsync(req.Id, req.OwnerClientId, req.Discoverable, quotas, fingerprint, ct);
       }
       catch (AppAlreadyRegisteredException)
       {
@@ -185,10 +189,10 @@ public static class AdminEndpoints
       loggers.CreateLogger("VestaServer.Admin").LogInformation(
           "App '{App}' created for owner {ClientId} by admin {PublicKey}",
           req.Id, req.OwnerClientId, ctx.Items[AdminContext.PublicKeyHexItem]);
-      await RecordAuditAsync(ctx, "app.create", req.Id, new { req.OwnerClientId, req.Discoverable, quotas });
+      await RecordAuditAsync(ctx, "app.create", req.Id, new { req.OwnerClientId, fingerprint, req.Discoverable, quotas });
       return Results.Created(
           $"/admin/apps/{req.Id}",
-          new { id = req.Id, ownerClientId = req.OwnerClientId, discoverable = req.Discoverable, quotas });
+          new { id = req.Id, ownerClientId = req.OwnerClientId, fingerprint, discoverable = req.Discoverable, quotas });
     });
 
     admin.MapGet("/apps/{id}", async (
@@ -207,6 +211,7 @@ public static class AdminEndpoints
       {
         id = app.Id,
         ownerClientId = app.OwnerClientId,
+        fingerprint = app.Fingerprint,
         createdAt = app.CreatedAt,
         quotas = app.Quotas,
         discoverable = app.Discoverable,
@@ -673,7 +678,8 @@ public sealed record AppCreateRequest(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("ownerClientId")] string OwnerClientId,
     [property: JsonPropertyName("quotas")] AppQuotas? Quotas = null,
-    [property: JsonPropertyName("discoverable")] bool Discoverable = false);
+    [property: JsonPropertyName("discoverable")] bool Discoverable = false,
+    [property: JsonPropertyName("fingerprint")] string? Fingerprint = null);
 
 /// <summary>Request body for <c>PATCH /admin/apps/{id}/discoverable</c>.</summary>
 public sealed record AppDiscoverableRequest(

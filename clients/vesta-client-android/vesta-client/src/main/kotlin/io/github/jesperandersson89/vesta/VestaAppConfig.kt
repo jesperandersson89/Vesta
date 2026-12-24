@@ -17,6 +17,11 @@ public data class VestaAppConfig(
     val historyCopy: HistoryCopy = HistoryCopy.OFF,
     /** Narrows [historyCopy]: return false for an event that must stay behind. */
     val historyCopyFilter: ((VestaEvent) -> Boolean)? = null,
+    /**
+     * Tells relays which app this is. Derived from [appId] and [ownerPublicKey]; set it only after the owner key was
+     * replaced, to the fingerprint from the original key, which is the one relays keep.
+     */
+    val fingerprint: String = computeAppFingerprint(appId, Signing.deriveClientId(Base64Url.decode(ownerPublicKey))),
 )
 
 /** What a client re-publishes on a relay that does not have it yet. */

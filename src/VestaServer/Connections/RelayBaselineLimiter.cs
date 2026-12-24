@@ -45,6 +45,12 @@ public sealed class ProtocolLimitDefaults
 
     /// <summary><c>vesta/*</c> channels one client may publish to, instead of <see cref="MaxChannelsPerClientPerApp"/>.</summary>
     public int MaxProtocolChannelsPerClient { get; set; } = 10;
+
+    /// <summary>
+    /// Events per minute on <c>vesta/*</c> channels from all clients of one app together, on relays that require app
+    /// registration. The other limits count per client id, and anyone can make more of those.
+    /// </summary>
+    public int ProtocolPublishRatePerMinutePerApp { get; set; } = 60;
 }
 
 /// <summary>

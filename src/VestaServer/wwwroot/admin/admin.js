@@ -501,6 +501,8 @@ async function viewApp(id) {
         <div class="card"><div class="card-header">Ownership &amp; discovery</div><div class="card-body">
             <div class="field"><span class="label">Owner client id</span>
                 <div class="row"><code>${esc(app.ownerClientId)}</code>${copyBtn(app.ownerClientId)}</div></div>
+            <div class="field"><span class="label">Fingerprint</span>
+                <div class="row"><code>${esc(app.fingerprint)}</code>${copyBtn(app.fingerprint)}</div></div>
             <div class="field"><label class="label" for="newOwner">Rebind owner</label>
                 <div class="row"><input class="input input-md" id="newOwner" placeholder="new owner client id" ${deleted ? "disabled" : ""}/>
                 <button class="btn btn-secondary" data-action="rebind-owner" ${deleted ? "disabled" : ""}>Rebind</button></div>

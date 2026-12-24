@@ -28,6 +28,8 @@ class VestaErrorCodes:
     UNKNOWN_APP = "UNKNOWN_APP"
     ACCESS_DENIED = "ACCESS_DENIED"
     APP_NOT_ALLOWED = "APP_NOT_ALLOWED"
+    # The relay hosts a different app under this id.
+    APP_MISMATCH = "APP_MISMATCH"
     # The operator paused the app: publishes are refused until it is resumed.
     APP_PAUSED = "APP_PAUSED"
     # The connection hit a relay per-connection cap (e.g. subscriptions); not tied to any outbox event.
@@ -45,14 +47,22 @@ class ErrorClassification:
     is_limit: bool
     is_transient: bool
     is_event_fatal: bool
+    # The event itself is fine but does not belong on this relay as it is now. It goes back to the outbox and is sent
+    # again after the next connect.
+    is_held: bool = False
 
 
 _FATAL_LIMIT_CODES = (
     VestaErrorCodes.QUOTA_EXCEEDED,
     VestaErrorCodes.MESSAGE_QUOTA_EXCEEDED,
-    VestaErrorCodes.UNKNOWN_APP,
     VestaErrorCodes.ACCESS_DENIED,
+)
+
+# This relay does not host the app; another one may, so nothing the user wrote is thrown away.
+_APP_REFUSED_CODES = (
+    VestaErrorCodes.UNKNOWN_APP,
     VestaErrorCodes.APP_NOT_ALLOWED,
+    VestaErrorCodes.APP_MISMATCH,
 )
 
 _FATAL_PROTOCOL_CODES = (
@@ -72,6 +82,11 @@ def classify_error_code(code: str) -> ErrorClassification:
         return ErrorClassification(is_limit=True, is_transient=True, is_event_fatal=False)
     if code == VestaErrorCodes.CONNECTION_LIMITED:
         return ErrorClassification(is_limit=True, is_transient=False, is_event_fatal=False)
+    if code in _APP_REFUSED_CODES:
+        return ErrorClassification(is_limit=True, is_transient=False, is_event_fatal=False, is_held=True)
+    if code == VestaErrorCodes.CHANNEL_NOT_PRIVATE:
+        # Succeeds as soon as an admin has re-created the channel here.
+        return ErrorClassification(is_limit=False, is_transient=True, is_event_fatal=False, is_held=True)
     if code in _FATAL_LIMIT_CODES:
         return ErrorClassification(is_limit=True, is_transient=False, is_event_fatal=True)
     if code in _FATAL_PROTOCOL_CODES:

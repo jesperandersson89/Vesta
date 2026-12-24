@@ -17,6 +17,9 @@ public object VestaErrorCodes {
     public const val UNKNOWN_APP: String = "UNKNOWN_APP"
     public const val ACCESS_DENIED: String = "ACCESS_DENIED"
     public const val APP_NOT_ALLOWED: String = "APP_NOT_ALLOWED"
+
+    /** The relay hosts a different app under this id. */
+    public const val APP_MISMATCH: String = "APP_MISMATCH"
     public const val APP_PAUSED: String = "APP_PAUSED"
     public const val CONNECTION_LIMITED: String = "CONNECTION_LIMITED"
     public const val ENCRYPTION_REQUIRED: String = "ENCRYPTION_REQUIRED"
@@ -47,6 +50,11 @@ public data class ErrorClassification(
     val isTransient: Boolean,
     /** Retrying the same event can never succeed, so its outbox entry should be dead-lettered. */
     val isEventFatal: Boolean,
+    /**
+     * The event itself is fine but does not belong on this relay as it is now. It goes back to the outbox and is sent
+     * again after the next connect.
+     */
+    val isHeld: Boolean = false,
 )
 
 /** Classifies a relay error code; identical in every Vesta SDK so managed and self-hosted relays behave alike. */
@@ -57,10 +65,16 @@ public fun classifyErrorCode(code: String): ErrorClassification = when (code) {
         ErrorClassification(isLimit = true, isTransient = false, isEventFatal = false)
     VestaErrorCodes.QUOTA_EXCEEDED,
     VestaErrorCodes.MESSAGE_QUOTA_EXCEEDED,
-    VestaErrorCodes.UNKNOWN_APP,
     VestaErrorCodes.ACCESS_DENIED,
-    VestaErrorCodes.APP_NOT_ALLOWED,
     -> ErrorClassification(isLimit = true, isTransient = false, isEventFatal = true)
+    // This relay does not host the app; another one may, so nothing the user wrote is thrown away.
+    VestaErrorCodes.UNKNOWN_APP,
+    VestaErrorCodes.APP_NOT_ALLOWED,
+    VestaErrorCodes.APP_MISMATCH,
+    -> ErrorClassification(isLimit = true, isTransient = false, isEventFatal = false, isHeld = true)
+    // Succeeds as soon as an admin has re-created the channel here.
+    VestaErrorCodes.CHANNEL_NOT_PRIVATE ->
+        ErrorClassification(isLimit = false, isTransient = true, isEventFatal = false, isHeld = true)
     "INVALID_CHANNEL",
     "INVALID_SIGNATURE",
     "SIGNATURE_REQUIRED",

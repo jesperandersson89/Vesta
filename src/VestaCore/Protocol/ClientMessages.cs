@@ -20,6 +20,10 @@ namespace Vesta;
 /// Name and version of the client software, such as <c>vesta-dotnet/1.2.0</c>. For the operator's logs and
 /// statistics only: a client can send anything here, so no behaviour may depend on it.
 /// </param>
+/// <param name="App">
+/// The app this client is. A relay that hosts a different app under that id, or requires registration and does not
+/// know it, answers with an error and closes the connection before WELCOME.
+/// </param>
 public sealed record HelloMessage(
     string ClientId,
     IReadOnlyList<string> Channels,
@@ -28,8 +32,14 @@ public sealed record HelloMessage(
     string? PublicKey = null,
     bool? ProofSupported = null,
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, long>>? Positions = null,
-    string? Client = null
+    string? Client = null,
+    AppClaim? App = null
 ) : ProtocolMessage;
+
+/// <summary>Which app a client says it is.</summary>
+/// <param name="Id">The app namespace the client uses on this relay.</param>
+/// <param name="Fingerprint">See <see cref="AppFingerprint"/>.</param>
+public sealed record AppClaim(string Id, string Fingerprint);
 
 /// <summary>
 /// Client to server: Explicitly create a new channel.
@@ -79,9 +89,14 @@ public sealed record RevokeAccessMessage(
 /// </summary>
 /// <param name="AppId">The app namespace to claim.</param>
 /// <param name="Discoverable">When true, the owner opts the app into server-to-server discovery (federation) so discovery-enabled relays may advertise it.</param>
+/// <param name="Fingerprint">
+/// The <see cref="AppFingerprint"/> of the app to host. Needed when the client is not the app's owner or uses another
+/// namespace; when null the relay derives it from <paramref name="AppId"/> and the connecting client.
+/// </param>
 public sealed record RegisterAppMessage(
     string AppId,
-    bool Discoverable = false
+    bool Discoverable = false,
+    string? Fingerprint = null
 ) : ProtocolMessage;
 
 /// <summary>

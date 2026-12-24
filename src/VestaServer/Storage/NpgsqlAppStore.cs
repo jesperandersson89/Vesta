@@ -1,4 +1,5 @@
 using Npgsql;
+using Vesta;
 
 namespace VestaServer.Storage;
 
@@ -13,7 +14,7 @@ public sealed class NpgsqlAppStore(NpgsqlDataSource dataSource) : IAppStore
             max_events_per_channel, retention_days, total_storage_bytes, discoverable,
             max_messages_per_month, deleted_at, paused_at, throttle_per_minute,
             max_connections, volatile_rate_per_minute, owner_only_channel_creation,
-            max_encrypted_channels
+            max_encrypted_channels, fingerprint
             """;
 
   public async Task<AppInfo?> GetAsync(string appId, CancellationToken cancellationToken = default)
@@ -41,20 +42,23 @@ public sealed class NpgsqlAppStore(NpgsqlDataSource dataSource) : IAppStore
       string ownerClientId,
       bool discoverable = false,
       AppQuotas? quotas = null,
+      string? fingerprint = null,
       CancellationToken cancellationToken = default)
   {
     const string sql = """
             INSERT INTO apps (
                 id, owner_client_id, discoverable,
                 max_payload_bytes, publish_rate_per_minute, max_channels, max_events_per_channel, retention_days,
-                total_storage_bytes, max_messages_per_month, max_connections, volatile_rate_per_minute, max_encrypted_channels)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                total_storage_bytes, max_messages_per_month, max_connections, volatile_rate_per_minute, max_encrypted_channels,
+                fingerprint)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
             """;
     await using NpgsqlCommand cmd = dataSource.CreateCommand(sql);
     cmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = appId });
     cmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = ownerClientId });
     cmd.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = discoverable });
     AddQuotaParameters(cmd, quotas ?? AppQuotas.None);
+    cmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = fingerprint ?? AppFingerprint.Compute(appId, ownerClientId) });
     try
     {
       await cmd.ExecuteNonQueryAsync(cancellationToken);
@@ -211,6 +215,7 @@ public sealed class NpgsqlAppStore(NpgsqlDataSource dataSource) : IAppStore
     return new AppInfo(
         reader.GetString(0),
         reader.GetString(1),
+        reader.GetString(18),
         reader.GetFieldValue<DateTimeOffset>(2),
         quotas,
         reader.GetBoolean(9),

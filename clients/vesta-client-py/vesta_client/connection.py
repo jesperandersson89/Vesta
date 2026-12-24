@@ -84,6 +84,7 @@ NAMESPACE_ERROR_CODES = frozenset(
     {
         "APP_NOT_ALLOWED",
         "UNKNOWN_APP",
+        "APP_MISMATCH",
         "INVALID_APP",
         "APPS_NOT_SUPPORTED",
         "INVALID_CHANNEL",
@@ -583,6 +584,9 @@ class VestaConnection:
                 hello["publicKey"] = self.public_key
                 if self._identity is not None:
                     hello["proofSupported"] = True
+            app = None if register_first else self._app_claim()
+            if app is not None:
+                hello["app"] = app
             await ws.send(json.dumps(self._map_outbound(hello)))
 
             # Wait for WELCOME; a relay that verifies key possession answers HELLO with a CHALLENGE first.
@@ -665,6 +669,12 @@ class VestaConnection:
             await self._flush_outbox()
         self._start_history_copy()
 
+    def _app_claim(self) -> dict[str, str] | None:
+        if self._relay_directory is None:
+            return None
+        config = self._relay_directory.config
+        return {"id": self._remote_app_id or config.app_id, "fingerprint": config.resolve_fingerprint()}
+
     async def _register_then_subscribe(self) -> None:
         """After a register-first handshake: claim the namespace, then subscribe and flush as usual."""
         app_id: str | None = self._remote_app_id or (
@@ -676,7 +686,7 @@ class VestaConnection:
             loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
             future: asyncio.Future[None] = loop.create_future()
             self._registration = future
-            await self._send_mapped({"type": "REGISTER_APP", "appId": app_id})
+            await self.register_app(app_id)
             await future
         except Exception as error:
             reason: str = str(error) or type(error).__name__
@@ -1310,10 +1320,11 @@ class VestaConnection:
         before publishing or subscribing on any channel in its namespace.
         The connecting client becomes the owner.
         """
-        await self._send({
-            "type": "REGISTER_APP",
-            "appId": app_id,
-        })
+        msg: dict[str, Any] = {"type": "REGISTER_APP", "appId": app_id}
+        own = self._app_claim()
+        if own is not None and own["id"] == app_id:
+            msg["fingerprint"] = own["fingerprint"]
+        await self._send(msg)
 
     async def delete_channel(self, channel_id: str) -> None:
         """
@@ -1630,15 +1641,31 @@ class VestaConnection:
                     is_transient=classification.is_transient,
                 )
             )
-        if msg.code == VestaErrorCodes.CHANNEL_NOT_PRIVATE and msg.event_id and self._local_store is not None:
-            # Not lost: wait in the outbox until the channel is private here.
-            held = self._pending_publishes.pop(msg.event_id, None)
-            if held is not None and not held.volatile:
+        if classification.is_held and self._local_store is not None:
+            # Not lost: wait in the outbox until the channel is private here, or for a relay that hosts the app.
+            for held in self._take_refused(msg):
+                if held.volatile:
+                    continue
                 asyncio.create_task(self._local_store.enqueue_outbox(held))
-                self._held_channels.add(held.channel_id)
+                if msg.code == VestaErrorCodes.CHANNEL_NOT_PRIVATE:
+                    self._held_channels.add(held.channel_id)
         if classification.is_event_fatal and msg.event_id and self._local_store is not None:
             self._pending_publishes.pop(msg.event_id, None)
             asyncio.create_task(self._local_store.mark_outbox_rejected(msg.event_id, msg.code))
+
+    def _take_refused(self, msg: ErrorMessage) -> list[VestaEvent]:
+        """
+        The unconfirmed events an error is about. A relay that refuses the whole app names only the channel, or
+        nothing. Taking one too many is harmless: relays ignore an event id they already have.
+        """
+        refused = [
+            event
+            for event in self._pending_publishes.values()
+            if (event.id == msg.event_id if msg.event_id else msg.channel_id in (None, event.channel_id))
+        ]
+        for event in refused:
+            del self._pending_publishes[event.id]
+        return refused
 
     def _maybe_apply_manifest_event(self, channel_id: str, event: VestaEvent) -> None:
         directory = self._relay_directory

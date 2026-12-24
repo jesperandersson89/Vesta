@@ -53,6 +53,16 @@ export function deriveClientId(publicKey: Uint8Array): string {
     return bytesToBase64Url(digest).slice(0, 22);
 }
 
+/**
+ * Names an app independently of where it is hosted: `base64url(sha256("vesta-app-v1\n{appId}\n{ownerClientId}"))[:22]`,
+ * matches C# `AppFingerprint.Compute`. It is public and proves nothing; it keeps clients off a relay that hosts a
+ * different app under the same name.
+ */
+export function computeAppFingerprint(appId: string, ownerClientId: string): string {
+    const digest = sha256(new TextEncoder().encode(`vesta-app-v1\n${appId}\n${ownerClientId}`));
+    return bytesToBase64Url(digest).slice(0, 22);
+}
+
 // JCS canonicalization
 
 /**

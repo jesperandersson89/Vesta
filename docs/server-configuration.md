@@ -45,6 +45,7 @@ The in-memory backend is intended for development and tests only, because it los
             "MaxProtocolPayloadBytes": 4096,
             "MaxProtocolEventsPerChannel": 200,
             "MaxProtocolChannelsPerClient": 10,
+            "ProtocolPublishRatePerMinutePerApp": 60,
         },
     },
 }
@@ -70,8 +71,9 @@ Without any per-app quota a relay would accept unlimited traffic from anyone, so
 | `MaxProtocolPayloadBytes`          | 4096    | Payload and metadata of one event on a `vesta/*` channel.                                         | `ERROR { code: "QUOTA_EXCEEDED" }`                                        |
 | `MaxProtocolEventsPerChannel`      | 200     | Events one `vesta/*` channel ever receives. `replace` events are exempt, because they do not add up. | `ERROR { code: "QUOTA_EXCEEDED" }`                                     |
 | `MaxProtocolChannelsPerClient`     | 10      | Distinct `vesta/*` channels one client has published to, instead of `MaxChannelsPerClientPerApp`. | `ERROR { code: "QUOTA_EXCEEDED" }`                                        |
+| `ProtocolPublishRatePerMinutePerApp` | 60    | Events per minute on `vesta/*` channels from all clients of one app together. Only with `RequireAppRegistration`. | `ERROR { code: "RATE_LIMITED" }`                          |
 
-The three `MaxProtocol*` limits exist because `vesta/*` channels (device groups, identity backups) belong to no app: they work without registration and no app quota covers them. The relay also accepts only the event types the SDKs publish there, and no `volatile` events, so the channels cannot serve as free storage or a free message bus. A value of 0 turns a limit off. They bound what one identity can store, not what someone with many identities can.
+These four limits exist because `vesta/*` channels (device groups, identity backups) belong to no app: they work without registration and no app quota covers them. The relay also accepts only the event types the SDKs publish there, and no `volatile` events, so the channels cannot serve as free storage or a free message bus. With `RequireAppRegistration` the connection must also belong to a registered app: it named one in `HELLO.app`, or it subscribed to one of its channels. Otherwise the publish is refused with `UNKNOWN_APP`; reading stays open, so an identity can be restored anywhere. A value of 0 turns a limit off.
 
 The two per-IP limits are off by default because behind a reverse proxy every client appears to come from the proxy's address. Turn on `ForwardedHeaders:Enabled` (so the relay sees `X-Forwarded-For`) **before** enabling them, and remember that users behind one NAT (an office, a school, a household) share an IP.
 
@@ -236,7 +238,7 @@ Tokens are kept in-process; a server restart invalidates everything. Multi-host 
 | `GET`    | `/admin/channels/{id}`    | Channel detail: visibility, `encrypted`, timestamps, event count / payload bytes / latest sequence, members. |
 | `DELETE` | `/admin/channels/{id}`    | Soft-delete a channel (same effect as the protocol `DELETE_CHANNEL` message).                   |
 | `GET`    | `/admin/apps`             | List active apps with quotas, current storage usage, `deletedAt` and `activeAlerts`. `?includeDeleted=true` also lists soft-deleted apps. |
-| `POST`   | `/admin/apps`             | Create an app: `{ id, ownerClientId, quotas?, discoverable? }` (`201`; `400` for an invalid or reserved id; `409` if it exists, deleted or not). The quotas apply from the first event. |
+| `POST`   | `/admin/apps`             | Create an app: `{ id, ownerClientId, quotas?, discoverable?, fingerprint? }` (`201`; `400` for an invalid or reserved id; `409` if it exists, deleted or not). The quotas apply from the first event. Pass [`fingerprint`](protocol.md#which-app-a-client-is) when `ownerClientId` is not the app's original owner or `id` is not its own id. |
 | `GET`    | `/admin/apps/{id}`        | App detail including `channelCount`, `encryptedChannels`, storage rollup, `deletedAt` and `activeConnections` (open connections subscribed to the app; best-effort). |
 | `GET`    | `/admin/apps/{id}/usage`  | Current-period usage rollup: `{ id, periodStart, messages, storageBytes, channelCount, encryptedChannels, quotas }`. |
 | `GET`    | `/admin/apps/{id}/usage/history` | `?months=12` (1–36) returning `[{ periodStart, messages }]`, oldest first, from `app_usage`. In-memory mode only has the current period. |
@@ -251,7 +253,7 @@ Tokens are kept in-process; a server restart invalidates everything. Multi-host 
 | `PATCH`  | `/admin/apps/{id}/channel-creation` | `{ "ownerOnly": bool }`: when true only the app's owner may create channels in its namespace; see [Owner-only channel creation](#owner-only-channel-creation). |
 | `PATCH`  | `/admin/apps/{id}/quotas` | Replace the app's `AppQuotas` body. `409` for a deleted app (same for `owner` and `discoverable`). |
 | `PATCH`  | `/admin/apps/{id}/discoverable` | `{ "discoverable": bool }`: federation opt-in. |
-| `PATCH`  | `/admin/apps/{id}/owner`  | Operator-assisted rebind of the app's recognized owner to a new client id (key rotation / recovery from a lost identity). |
+| `PATCH`  | `/admin/apps/{id}/owner`  | Operator-assisted rebind of the app's recognized owner to a new client id (key rotation / recovery from a lost identity). The [fingerprint](protocol.md#which-app-a-client-is) stays. |
 | `GET`    | `/admin/alerts`           | Quota alerts across apps. `?active=true` (default) hides resolved ones, `?app=<id>` filters. |
 | `POST`   | `/admin/alerts/{id}/ack`  | Mark an alert acknowledged (`204`); it stays open until usage drops. |
 | `GET`    | `/admin/audit`            | Newest-first audit entries. `?limit=` (1–500, default 100), `?target=<exact target>`. |

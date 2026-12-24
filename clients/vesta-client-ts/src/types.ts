@@ -51,6 +51,19 @@ export interface HelloMessage {
     publicKey?: string | null;
     /** Advertises that the client can answer a CHALLENGE with a PROVE; relays only challenge clients that set it. */
     proofSupported?: boolean;
+    /**
+     * The app this client is. A relay that hosts a different app under that id, or requires registration and does
+     * not know it, answers with an error and closes the connection before WELCOME.
+     */
+    app?: AppClaim;
+}
+
+/** Which app a client says it is. */
+export interface AppClaim {
+    /** The app namespace the client uses on this relay. */
+    id: string;
+    /** See `computeAppFingerprint`. */
+    fingerprint: string;
 }
 
 /** Client to server: Signature over the relay's CHALLENGE nonce, proving the client holds its key. */
@@ -136,6 +149,8 @@ export interface RevokeAccessMessage {
 export interface RegisterAppMessage {
     type: "REGISTER_APP";
     appId: string;
+    /** Which app to host; the relay derives it from `appId` and the connecting client when absent. */
+    fingerprint?: string;
 }
 
 /**

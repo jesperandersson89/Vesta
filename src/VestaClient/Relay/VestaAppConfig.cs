@@ -23,6 +23,17 @@ public sealed record VestaAppConfig(
     IReadOnlyList<Uri>? DiscoverySeeds = null)
 {
     /// <summary>
+    /// Tells relays which app this is, so that a client never joins a different app with the same id. Derived from
+    /// <see cref="AppId"/> and <see cref="OwnerPublicKey"/>. Set it only after the owner key was replaced: to the
+    /// fingerprint from the original key, which is the one relays keep.
+    /// </summary>
+    public string Fingerprint
+    {
+        get => field ?? AppFingerprint.Compute(AppId, VestaIdentity.DeriveClientId(OwnerPublicKey));
+        init;
+    }
+
+    /// <summary>
     /// Whether clients bring their history along when they move to another relay. Off by default: turn it on
     /// only if the app's data may outlive the relay it was published on, and if its projections tolerate old
     /// events arriving late and more than once. See docs/protocol.md, "Copying history to a new relay".

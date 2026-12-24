@@ -38,6 +38,7 @@ public const val RELAY_ADOPT_PROBATION_MS: Long = 1_500
 public val NAMESPACE_ERROR_CODES: Set<String> = setOf(
     "APP_NOT_ALLOWED",
     "UNKNOWN_APP",
+    "APP_MISMATCH",
     "INVALID_APP",
     "APPS_NOT_SUPPORTED",
     "INVALID_CHANNEL",
@@ -128,7 +129,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
     private var probationFail: ((String) -> Unit)? = null
     private var registration: CompletableDeferred<Unit>? = null
     private var directory: RelayDirectory?
-    private val pendingPublishes: MutableMap<String, VestaEvent> = HashMap()
+    private val pendingPublishes: MutableMap<String, VestaEvent> = LinkedHashMap()
     private val lastSequences: MutableMap<String, Long> = HashMap()
     private val sequences: SequenceTranslator = SequenceTranslator()
     private var timelinesLoaded: Boolean = false
@@ -545,7 +546,13 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
 
     /** Registers an app namespace; the connecting client becomes its owner. */
     public fun registerApp(appId: String) {
-        sendRaw(RegisterAppMessage(appId))
+        val own: AppClaim? = appClaim()
+        sendRaw(RegisterAppMessage(appId, if (own?.id == appId) own.fingerprint else null))
+    }
+
+    private fun appClaim(): AppClaim? {
+        val config: VestaAppConfig = relayDirectory?.config ?: return null
+        return AppClaim(synchronized(lock) { remoteAppId } ?: config.appId, config.fingerprint)
     }
 
     /** Soft-deletes a channel; the connection's key must be on the relay's admin allow-list. */
@@ -713,6 +720,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
                         proofSupported = identity != null,
                         positions = if (registerFirst) emptyMap() else seen.positions,
                         client = "vesta-android/${BuildConfig.SDK_VERSION}",
+                        app = if (registerFirst) null else appClaim(),
                     ),
                 )
             }
@@ -910,18 +918,30 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
         }
         val store: ClientEventStore? = localStore
         val eventId: String? = message.eventId
-        if (message.code == VestaErrorCodes.CHANNEL_NOT_PRIVATE && eventId != null && store != null) {
-            // Not lost: wait in the outbox until the channel is private here.
-            val held: VestaEvent? = synchronized(lock) { pendingPublishes.remove(eventId) }
-            if (held != null && held.volatile != true) {
+        if (classification.isHeld && store != null) {
+            // Not lost: wait in the outbox until the channel is private here, or for a relay that hosts the app.
+            for (held: VestaEvent in takeRefused(message)) {
+                if (held.volatile == true) continue
                 store.enqueueOutbox(held)
-                heldChannels += held.channelId
+                if (message.code == VestaErrorCodes.CHANNEL_NOT_PRIVATE) heldChannels += held.channelId
             }
         }
         if (classification.isEventFatal && eventId != null && store != null) {
             synchronized(lock) { pendingPublishes.remove(eventId) }
             store.markOutboxRejected(eventId, message.code)
         }
+    }
+
+    /**
+     * The unconfirmed events an error is about. A relay that refuses the whole app names only the channel, or nothing.
+     * Taking one too many is harmless: relays ignore an event id they already have.
+     */
+    private fun takeRefused(message: ErrorMessage): List<VestaEvent> = synchronized(lock) {
+        val refused: List<VestaEvent> = pendingPublishes.values.filter {
+            if (message.eventId != null) it.id == message.eventId else message.channelId == null || it.channelId == message.channelId
+        }
+        refused.forEach { pendingPublishes.remove(it.id) }
+        refused
     }
 
     private suspend fun cacheEventOnAck(ack: AckMessage) {
@@ -1087,7 +1107,7 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             if (appId == null) throw VestaException("No app id to register")
             val pending: CompletableDeferred<Unit> = CompletableDeferred()
             synchronized(lock) { registration = pending }
-            sendRaw(RegisterAppMessage(appId))
+            registerApp(appId)
             pending.await()
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error

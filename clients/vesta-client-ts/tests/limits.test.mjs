@@ -38,8 +38,14 @@ test("classifyErrorCode: QUOTA_EXCEEDED is a fatal limit", () => {
     assert.equal(c.isEventFatal, true);
 });
 
-test("classifyErrorCode: UNKNOWN_APP, ACCESS_DENIED, APP_NOT_ALLOWED, MESSAGE_QUOTA_EXCEEDED are fatal limits", () => {
-    for (const code of ["UNKNOWN_APP", "ACCESS_DENIED", "APP_NOT_ALLOWED", "MESSAGE_QUOTA_EXCEEDED"]) {
+test("classifyErrorCode: a relay that does not host the app is a limit that keeps the event", () => {
+    for (const code of ["UNKNOWN_APP", "APP_NOT_ALLOWED", "APP_MISMATCH"]) {
+        assert.deepEqual(classifyErrorCode(code), { isLimit: true, isTransient: false, isEventFatal: false, isHeld: true });
+    }
+});
+
+test("classifyErrorCode: ACCESS_DENIED, MESSAGE_QUOTA_EXCEEDED are fatal limits", () => {
+    for (const code of ["ACCESS_DENIED", "MESSAGE_QUOTA_EXCEEDED"]) {
         const c = classifyErrorCode(code);
         assert.equal(c.isLimit, true, code);
         assert.equal(c.isTransient, false, code);
