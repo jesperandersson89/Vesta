@@ -1074,7 +1074,7 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             remapped = EventSigner.SignEvent(remapped, _identity);
         }
 
-        return new PublishMessage(remote, remapped);
+        return publish with { ChannelId = remote, Event = remapped };
     }
 
     private ProtocolMessage MapInbound(ProtocolMessage message)

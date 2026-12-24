@@ -108,6 +108,25 @@ public sealed class PrivateChannelMoveTests : IDisposable
         Assert.Empty(await second.EventsAsync(Channel));
     }
 
+    [Fact]
+    public async Task Publish_AfterAMoveToARenamedNamespace_IsHeldToo()
+    {
+        await using LoopbackRelay first = LoopbackRelay.Start();
+        await using LoopbackRelay second = LoopbackRelay.Start();
+        await using RelayClient admin = CreateClient("admin");
+        await admin.CreatePrivateAsync(first);
+        await admin.ConnectAsync(first);
+
+        RelayAdoptResult adopted = await admin.Connection.AdoptRelayAsync(new RelayOverride(second.Url, AppId: "renamed"));
+        Assert.True(adopted.Connected);
+        VestaEvent confidential = admin.Event("confidential");
+        await admin.Connection.PublishAsync(confidential);
+        await WaitUntilAsync(() => !admin.Errors.IsEmpty || admin.Acks.Contains(confidential.Id));
+
+        Assert.Equal([VestaErrorCodes.ChannelNotPrivate], admin.Errors);
+        Assert.Empty(await second.EventsAsync("renamed/log"));
+    }
+
     private RelayClient CreateClient(string name) => new(Path.Combine(_directory, name));
 
     private static async Task WaitUntilAsync(Func<bool> condition)

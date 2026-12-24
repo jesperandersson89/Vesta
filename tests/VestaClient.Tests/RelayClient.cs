@@ -34,7 +34,7 @@ internal sealed class RelayClient : IAsyncDisposable
 
         Store = new SqliteClientEventStore($"Data Source={path}.db");
         VestaAppConfig config = new("move", _identity.PublicKey, []) { HistoryCopy = mode, HistoryCopyFilter = filter };
-        Connection = new VestaConnection(_identity, config, Store, new RelayDirectory(config));
+        Connection = new VestaConnection(_identity, config, Store, new RelayDirectory(config, new FileRelayOverrideStore(path + ".relay")));
         Connection.OnAck += ack => Acks.Enqueue(ack.EventId);
         Connection.OnError += error => Errors.Enqueue(error.Code);
         Connection.OnEvent += message => Received.Enqueue(message.Event.EventType);
