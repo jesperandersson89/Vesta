@@ -137,14 +137,20 @@ public sealed class HistoryCopyTests : IDisposable
             await before.ConnectAsync(second);
             await WaitForAsync(second, "1", "2", "3");
             Assert.Empty(before.Errors);
+
+            // The relay has an event before the client has saved that it was copied.
+            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline && !(await CopiedThroughAsync(before)).Contains(3)) await Task.Delay(10);
         }
 
         await using LoopbackRelay third = LoopbackRelay.Start();
         await using RelayClient after = CreateClient("a");
         await after.ConnectAsync(third);
         await WaitForAsync(third, "1", "2", "3", "4", "5");
-        IReadOnlyDictionary<string, IReadOnlyList<TimelineSegment>> timelines = await after.Store.GetTimelinesAsync();
-        Assert.Contains(timelines[Channel], s => s.CopiedThrough == 3);
+        Assert.Contains(3L, await CopiedThroughAsync(after));
+
+        static async Task<IEnumerable<long>> CopiedThroughAsync(RelayClient client) =>
+            (await client.Store.GetTimelinesAsync())[Channel].Select(segment => segment.CopiedThrough);
     }
 
     [Fact]
