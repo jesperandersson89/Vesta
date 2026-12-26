@@ -58,6 +58,19 @@ public sealed class VestaConnectionApiTests : IDisposable
     }
 
     [Fact]
+    public async Task PublishRelayManifestAsync_Twice_RaisesTheVersionAndMovesThisClientToo()
+    {
+        using SqliteClientEventStore store = SqliteClientEventStore.CreateInMemory();
+        await using VestaConnection connection = Connection(_owner, store);
+
+        await connection.PublishRelayManifestAsync([new Uri("wss://first.example/ws")]);
+        RelayManifest second = await connection.PublishRelayManifestAsync([new Uri("wss://second.example/ws")]);
+
+        Assert.Equal(2, second.Version);
+        Assert.Equal(new Uri("wss://second.example/ws"), connection.RelayDirectory!.ResolveCandidates()[0]);
+    }
+
+    [Fact]
     public async Task PublishRelayManifestAsync_AsNonOwner_Throws()
     {
         using VestaIdentity stranger = VestaIdentity.Generate();

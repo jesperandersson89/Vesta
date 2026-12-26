@@ -1264,6 +1264,9 @@ public sealed class VestaConnection : IAsyncDisposable, IRelayRecoveryHost
             Payload: JsonSerializer.SerializeToElement(signed, _jsonOptions));
 
         await PublishAsync(manifestEvent, cancellationToken);
+
+        // The relay does not send an event back to its publisher, and the next manifest needs a higher version.
+        ApplyManifestFromEvent(manifestEvent);
         return signed;
     }
 

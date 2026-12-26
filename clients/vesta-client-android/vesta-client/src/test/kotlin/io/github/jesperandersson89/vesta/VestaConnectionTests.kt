@@ -355,4 +355,23 @@ class VestaConnectionTests {
         assertEquals("refused", result.failureReason)
         assertNull(directory.activeOverride)
     }
+
+    @Test
+    fun publishRelayManifest_twice_raisesTheVersionAndMovesThisClientToo() = runBlocking {
+        val connection = VestaConnection(
+            VestaConnectionOptions(
+                channels = listOf("app/chat"),
+                appConfig = VestaAppConfig("app", identity.publicKeyB64, listOf("wss://one.example/ws")),
+                identity = identity,
+                socketFactory = factory,
+                localStore = InMemoryClientEventStore(),
+            ),
+        ).also { connections += it }
+
+        connection.publishRelayManifest(listOf("wss://first.example/ws"))
+        val second: RelayManifest = connection.publishRelayManifest(listOf("wss://second.example/ws"))
+
+        assertEquals(2, second.version)
+        assertEquals("wss://second.example/ws", connection.relays[0])
+    }
 }
