@@ -59,6 +59,30 @@ jobs:
       - name: Test and assemble
         run: sh ./gradlew :vesta-client:testDebugUnitTest :vesta-client:assembleRelease :vesta-client:lintRelease
 
+  swift:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+          - os: ubuntu-latest
+            container: swift:6.2
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Test
+        run: swift test
+
+      # Simulator names change with every Xcode, so take the first iPhone the runner has.
+      - name: Test on the iOS simulator
+        if: runner.os == 'macOS'
+        run: |
+          xcodebuild -version
+          DEVICE=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
+          xcodebuild test -scheme Vesta -destination "id=$DEVICE" -skipPackagePluginValidation
+
   image:
     needs: build
     runs-on: ubuntu-latest

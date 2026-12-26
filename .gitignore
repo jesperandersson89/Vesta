@@ -79,3 +79,10 @@ docker-compose.override.yml
 
 ## Editor
 .vscode/
+
+## Swift
+.build/
+.swiftpm/
+Package.resolved
+xcuserdata/
+DerivedData/
