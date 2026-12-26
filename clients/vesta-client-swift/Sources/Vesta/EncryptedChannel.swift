@@ -46,8 +46,8 @@ public struct DecryptFailure: Sendable {
 
 /// An end-to-end encrypted channel. The relay never sees a key.
 ///
-/// Get ``events`` right after opening: a stream does not repeat what was decrypted before it was asked for. Events whose key
-/// has not arrived yet are kept back and delivered when it does.
+/// The first stream you get from ``events`` starts at the beginning, also with what was decrypted before you asked for it. Later
+/// ones deliver what comes after. Events whose key has not arrived yet are kept back and delivered when it does.
 public actor EncryptedChannel {
     private struct Inbound: Sendable {
         let events: [SequencedEvent]
@@ -69,7 +69,7 @@ public actor EncryptedChannel {
     private var grantedEpochs: [String: Int] = [:]
     private let keyReady = Deferred<Void>()
 
-    private nonisolated let eventHub = Hub<DecryptedEvent>()
+    private nonisolated let eventHub = Hub<DecryptedEvent>(keepingUntilFirstStream: ())
     private nonisolated let failureHub = Hub<DecryptFailure>()
     private nonisolated let keyHub = Hub<Int>()
     private nonisolated let grantHub = Hub<ChannelKeyRequest>()
@@ -190,12 +190,13 @@ public actor EncryptedChannel {
     }
 
     fileprivate func open(creatingFirstKey: Bool) async throws {
-        if creatingFirstKey {
+        for key in try await store.keys(for: channelId) { add(key) }
+        // A channel that is created again on another relay keeps its keys. A new first key would replace the one that members
+        // have and that older events need.
+        if creatingFirstKey && !hasKeys {
             let key: ChannelKey = try .generate(epoch: 1)
             try await store.save(key, for: channelId)
             add(key)
-        } else {
-            for key in try await store.keys(for: channelId) { add(key) }
         }
         try await connection.subscribe(to: channelId, from: options.fromSequence)
         if !isAdmin && (options.alwaysRequestKeys || !hasKeys) {
@@ -290,15 +291,9 @@ extension VestaConnection {
     public func createEncryptedChannel(
         _ channelId: String, options: EncryptedChannelOptions = EncryptedChannelOptions(), timeout: Duration = .seconds(10)
     ) async throws -> EncryptedChannel {
-        // Another relay would store what is published in the clear.
-        guard supportsFeature(RelayFeatures.encryptedChannels) else {
-            throw VestaError.unsupported("The connected relay does not support encrypted channels.")
-        }
         var options: EncryptedChannelOptions = options
         options.isAdmin = true
-        try await request(
-            .createChannel(channelId: channelId, visibility: .private, members: options.members, encrypted: true), channelId: channelId,
-            timeout: timeout)
+        try await createChannel(channelId, members: options.members, encrypted: true, timeout: timeout)
         let channel = try EncryptedChannel(connection: self, channelId: channelId, options: options)
         try await channel.open(creatingFirstKey: true)
         return channel

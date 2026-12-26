@@ -211,6 +211,7 @@ struct HideScreen: View {
 struct ProfileScreen: View {
     @Environment(GeocacheModel.self) private var model
     @State private var showsPhrase = false
+    @State private var isRestoring = false
 
     var body: some View {
         @Bindable var model = model
@@ -227,6 +228,7 @@ struct ProfileScreen: View {
                     } else {
                         Button("Show recovery words") { showsPhrase = true }
                     }
+                    Button("Use other recovery words") { isRestoring = true }
                 } header: {
                     Text("Your identity")
                 } footer: {
@@ -236,6 +238,43 @@ struct ProfileScreen: View {
             }
             .navigationTitle("Me")
             .toolbar { ToolbarItem(placement: .topBarLeading) { ConnectionBadge() } }
+            .sheet(isPresented: $isRestoring) { RestoreScreen() }
+        }
+    }
+}
+
+struct RestoreScreen: View {
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var phrase = ""
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("24 words", text: $phrase, axis: .vertical)
+                        .lineLimit(4...)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("recovery-words")
+                } footer: {
+                    Text("This phone then acts as that person. Write down the words of the identity it has now first, or it is gone for good.")
+                }
+                if let problem { Section { Text(problem).foregroundStyle(.red) } }
+            }
+            .navigationTitle("Restore")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Restore", action: restore).disabled(phrase.isEmpty) }
+            }
+        }
+    }
+
+    private func restore() {
+        Task {
+            do { try await session.restoreIdentity(recoveryPhrase: phrase) } catch { problem = error.localizedDescription }
         }
     }
 }

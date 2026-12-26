@@ -64,6 +64,18 @@ struct RelayInteropTests {
         await bobConnection.close()
     }
 
+    @Test func pings_areAnsweredAndKeepTheConnection() async throws {
+        let connection = try VestaConnection(
+            VestaConnectionOptions(
+                channels: [channel], identity: alice, relays: [#require(relayURL)],
+                socketFactory: URLSessionSocketFactory(pingInterval: .milliseconds(250)), autoReconnect: false))
+        let drops = Collected(connection.disconnected)
+        try await connection.connect(timeout: .seconds(15))
+        try await Task.sleep(for: .seconds(2))
+        #expect(connection.isConnected && drops.all.isEmpty)
+        await connection.close()
+    }
+
     @Test func unreachableRelay_failsWithAReason() async throws {
         let connection = try VestaConnection(
             VestaConnectionOptions(channels: [], identity: alice, relays: ["ws://127.0.0.1:9/ws"], autoReconnect: false))

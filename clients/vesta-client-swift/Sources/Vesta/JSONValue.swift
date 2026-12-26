@@ -91,11 +91,9 @@ extension JSONValue: Codable {
         }
     }
 
-    public static func parse(_ json: String) throws -> JSONValue { try parse(Data(json.utf8)) }
+    public static func parse(_ json: String) throws -> JSONValue { try JSONParser.parse(json.utf8) }
 
-    public static func parse(_ json: Data) throws -> JSONValue {
-        try JSONDecoder().decode(JSONValue.self, from: json)
-    }
+    public static func parse(_ json: Data) throws -> JSONValue { try JSONParser.parse(json) }
 }
 
 extension JSONValue {
@@ -106,6 +104,22 @@ extension JSONValue {
     var intValue: Int? {
         guard case .number(let value) = self else { return nil }
         return Int(exactly: value)
+    }
+
+    /// A position in a channel. Relays are not trusted to send sane ones: huge numbers would overflow later on.
+    var sequenceValue: Int64? {
+        guard let value = int64Value, (0...(1 << 53)).contains(value) else { return nil }
+        return value
+    }
+
+    /// False when it holds a number that JSON cannot express, which cannot be stored or signed either.
+    var isRepresentable: Bool {
+        switch self {
+        case .number(let value): value.isFinite
+        case .array(let elements): elements.allSatisfy(\.isRepresentable)
+        case .object(let members): members.values.allSatisfy(\.isRepresentable)
+        case .null, .bool, .string: true
+        }
     }
 
     /// The elements when this is an array of strings only.

@@ -45,6 +45,9 @@ public actor VestaConnection {
     private var current: Attempt?
     private var nextAttemptId = 0
     private var reconnectTask: Task<Void, Never>?
+    private var handshakeTimer: Task<Void, Never>?
+    /// Callers waiting to hear whether a connection attempt worked.
+    private var outcomes: [Deferred<Bool>] = []
     private var reconnectAttempt = 0
     private var isClosed = false
 
@@ -73,6 +76,7 @@ public actor VestaConnection {
     private var probation: Deferred<String>?
     private var registration: Deferred<Void>?
 
+    /// Sent on this connection and not confirmed yet. With a local store they are in the outbox as well.
     private var unconfirmed: [VestaEvent] = []
     private var lastSequences: [String: Int64]
     var sequences = SequenceTranslator()
@@ -125,6 +129,7 @@ public actor VestaConnection {
         inboundContinuation.finish()
         inboundLoop?.cancel()
         reconnectTask?.cancel()
+        handshakeTimer?.cancel()
         copyTask?.cancel()
         current?.socket?.close(reason: "Client disconnecting")
         finishStreams()
@@ -222,18 +227,32 @@ public actor VestaConnection {
         } catch {
             continuation.yield(Inbound(attemptId: id, event: .closed(reason: describe(error))))
         }
+        let timeout: Duration = options.handshakeTimeout
+        handshakeTimer?.cancel()
+        handshakeTimer = Task { [weak self] in
+            guard (try? await Task.sleep(for: timeout)) != nil else { return }
+            await self?.giveUpHandshake(attemptId: id)
+        }
+    }
+
+    /// Something that is not a relay can hold a socket open forever without a word.
+    private func giveUpHandshake(attemptId: Int) {
+        guard let attempt = current, attempt.id == attemptId, !attemptWelcomed else { return }
+        attempt.socket?.close(reason: "No answer")
+        handleClosed(attempt, reason: "The relay did not answer in time")
     }
 
     /// Connects again right now, trying each relay once. True as soon as one accepts.
     @discardableResult
     public func reconnect() async -> Bool {
-        if isClosed { return false }
         if isConnected { return true }
         return await restartAndWait(maxFailures: autoReconnect ? relays.count : 1)
     }
 
     /// Closes the connection until ``connect()`` is called again.
     public func disconnect() {
+        // Also between two attempts, when there is no socket to close.
+        for outcome in outcomes { outcome.complete(false) }
         guard dropCurrent(reason: "Client disconnecting") else { return }
         announceDisconnect("Client disconnecting")
     }
@@ -255,6 +274,8 @@ public actor VestaConnection {
     private func dropCurrent(reason: String) -> Bool {
         reconnectTask?.cancel()
         reconnectTask = nil
+        handshakeTimer?.cancel()
+        unconfirmed = []
         stopHistoryCopy()
         let dropped: Attempt? = current
         current = nil
@@ -270,7 +291,9 @@ public actor VestaConnection {
     }
 
     private func restartAndWait(maxFailures: Int) async -> Bool {
+        if isClosed { return false }
         let outcome = Deferred<Bool>()
+        outcomes.append(outcome)
         let failures = Locked(0)
         let removeConnected = connectedHub.add { _ in outcome.complete(true) }
         let removeFailed = attemptFailedHub.add { _ in
@@ -280,14 +303,10 @@ public actor VestaConnection {
             }
             if count >= maxFailures { outcome.complete(false) }
         }
-        let removeDisconnected = disconnectedHub.add { reason in
-            // disconnect() and close() end the attempt without a failure to count.
-            if reason == "Client disconnecting" { outcome.complete(false) }
-        }
         defer {
             removeConnected()
             removeFailed()
-            removeDisconnected()
+            outcomes.removeAll { $0 === outcome }
         }
         restart()
         return (try? await outcome.value()) ?? false
@@ -304,21 +323,23 @@ public actor VestaConnection {
 
     // MARK: Publishing
 
-    /// Publishes an event. When offline it is queued in the local store and sent on the next connect; without a local store
-    /// this throws ``VestaError/notConnected``.
+    /// Publishes an event. With a local store it is saved first, and sent again on the next connect until a relay confirms it.
+    ///
+    /// Without a local store this throws ``VestaError/notConnected`` when offline, and an event that was on its way when the
+    /// connection broke is lost: only ``acks`` tells whether it arrived.
     public func publish(_ event: VestaEvent) async throws {
-        if isConnected {
-            do {
-                if localStore != nil { unconfirmed.append(event) }
-                try send(publishMessage(event))
-                return
-            } catch {
-                forgetUnconfirmed(event.id)
-                guard error as? VestaError == .notConnected else { throw error }
-            }
-        }
-        guard let localStore else { throw VestaError.notConnected }
+        // In the outbox it could never be sent, and would block what comes after it.
+        guard event.json.isRepresentable else { throw VestaError.invalidArgument("The event holds a number that JSON cannot express.") }
+        guard let localStore else { return try send(publishMessage(event), whenConnected: true) }
+        // A volatile event is only for who is there now and is never confirmed, so it is saved only when offline.
+        if event.volatile == true, (try? send(publishMessage(event), whenConnected: true)) != nil { return }
+
+        // Saved before it is sent: a socket can take an event and die before the relay has it.
         try await localStore.enqueue(event)
+        guard event.volatile != true, isConnected, !isUnconfirmed(event.id) else { return }
+        unconfirmed.append(event)
+        // If the connection just broke, the event waits in the outbox.
+        do { try send(publishMessage(event)) } catch { forgetUnconfirmed(event.id) }
     }
 
     /// Creates, signs and publishes an event by this connection's identity.
@@ -347,16 +368,25 @@ public actor VestaConnection {
         .publish(channelId: event.channelId, event: event, isPrivate: sequences.isPrivate(event.channelId))
     }
 
+    private func isUnconfirmed(_ eventId: String) -> Bool { unconfirmed.contains { $0.id == eventId } }
+
     private func forgetUnconfirmed(_ eventId: String) {
         if let index = unconfirmed.firstIndex(where: { $0.id == eventId }) { unconfirmed.remove(at: index) }
     }
 
     // MARK: Channels
 
-    /// Subscribes to another channel. With `fromSequence` the relay also sends its history from there.
+    /// Subscribes to another channel. With `fromSequence` the relay also sends its history from there. Without it only new
+    /// events come, until a reconnect: the relay then sends the history, because nobody knows what was missed.
     public func subscribe(to channelId: String, from fromSequence: Int64? = nil) throws {
-        if !channels.contains(channelId) { channels.append(channelId) }
+        follow(channelId, after: (fromSequence ?? 1) - 1)
         try send(.subscribe(channelId: channelId, fromSequence: fromSequence))
+    }
+
+    /// Makes the channel part of the next connect, with a position so the relay catches it up.
+    private func follow(_ channelId: String, after sequence: Int64) {
+        if !channels.contains(channelId) { channels.append(channelId) }
+        if lastSequences[channelId] == nil { lastSequences[channelId] = max(0, sequence) }
     }
 
     public func unsubscribe(from channelId: String) throws {
@@ -380,34 +410,43 @@ public actor VestaConnection {
         var next: Int64 = fromSequence
         // The relay may cap a page below pageSize without saying so, so only an empty page means the end.
         while through.map({ next <= $0 }) ?? true {
-            let page: [SequencedEvent] = try await fetchPage(channelId, from: next, through: through, limit: pageSize, timeout: pageTimeout)
-            guard let last = page.last else { break }
-            all += page
-            next = last.sequence + 1
+            let page: EventsBatchMessage = try await fetchPage(channelId, from: next, through: through, limit: pageSize, timeout: pageTimeout)
+            guard let last = page.lastSequence, last >= next else { break }
+            all += page.events
+            next = last + 1
         }
         return all
     }
 
-    private func fetchPage(_ channelId: String, from: Int64, through: Int64?, limit: Int, timeout: Duration) async throws -> [SequencedEvent] {
-        let result = Deferred<[SequencedEvent]>()
-        let removeBatch = batchHub.add { if $0.channelId == channelId { result.complete($0.events) } }
+    private func fetchPage(_ channelId: String, from: Int64, through: Int64?, limit: Int, timeout: Duration) async throws -> EventsBatchMessage {
+        let result = Deferred<EventsBatchMessage>()
+        let removeBatch = batchHub.add { if $0.channelId == channelId { result.complete($0) } }
         let removeError = errorHub.add { if $0.channelId == channelId { result.fail(VestaError.relay($0)) } }
         defer {
             removeBatch()
             removeError()
         }
         try fetch(channelId, from: from, through: through, limit: limit)
-        guard let page = try await result.value(within: timeout) else { throw VestaError.timeout("Timed out fetching '\(channelId)'.") }
+        guard let page: EventsBatchMessage = try await result.value(within: timeout) else { throw VestaError.timeout("Timed out fetching '\(channelId)'.") }
         return page
     }
 
     /// Creates a channel and waits for the relay to confirm it. The caller becomes its admin and is subscribed.
+    ///
+    /// - Parameter encrypted: makes the relay refuse events that are not encrypted. Only for private channels. Use it to create
+    ///   an encrypted channel again after a move; ``createEncryptedChannel(_:options:timeout:)`` is the way to make a new one.
     public func createChannel(
-        _ channelId: String, visibility: ChannelVisibility = .private, members: [String] = [], timeout: Duration = .seconds(10)
+        _ channelId: String, visibility: ChannelVisibility = .private, members: [String] = [], encrypted: Bool = false,
+        timeout: Duration = .seconds(10)
     ) async throws {
+        // Another relay would store what is published in the clear.
+        if encrypted && !supportsFeature(RelayFeatures.encryptedChannels) {
+            throw VestaError.unsupported("The connected relay does not support encrypted channels.")
+        }
         try await request(
-            .createChannel(channelId: channelId, visibility: visibility, members: members, encrypted: false), channelId: channelId,
+            .createChannel(channelId: channelId, visibility: visibility, members: members, encrypted: encrypted), channelId: channelId,
             timeout: timeout)
+        follow(channelId, after: 0)
     }
 
     /// Gives a client access to a private or broadcast channel. Only for channel admins.
@@ -477,6 +516,7 @@ public actor VestaConnection {
     /// connection goes back to where it was and the result says why.
     public func adoptRelay(_ choice: RelayOverride) async throws -> RelayAdoptResult {
         let directory: RelayDirectory = try requireDirectory()
+        if isClosed { throw VestaError.invalidState("The connection is closed.") }
         let failure = Deferred<String>()
         probation = failure
         namespaceConfirmed = false
@@ -597,7 +637,13 @@ public actor VestaConnection {
     func saveTimelines() async throws {
         guard let localStore else { return }
         try await timelineMutex.withLock {
-            for (channelId, segments) in sequences.takeChanges() { try await localStore.saveTimeline(segments, for: channelId) }
+            let changes: [String: [TimelineSegment]] = sequences.takeChanges()
+            do {
+                for (channelId, segments) in changes { try await localStore.saveTimeline(segments, for: channelId) }
+            } catch {
+                sequences.restoreChanges(changes.keys)
+                throw error
+            }
         }
     }
 
@@ -621,6 +667,8 @@ public actor VestaConnection {
         }
         do {
             try await saveTimelines()
+            // Saving takes time, in which the app can have moved on to another connection.
+            guard current?.id == attempt.id else { return }
             if try await handleCopyReply(message) { return }
             try await handle(message)
         } catch {
@@ -638,17 +686,23 @@ public actor VestaConnection {
         case .welcome(let welcome):
             handleWelcome(welcome)
         case .event(let message):
-            try await localStore?.storeEvents([SequencedEvent(event: message.event, sequence: message.sequence, receivedAt: message.receivedAt)])
+            // A volatile event has no place in the history.
+            if message.event.volatile != true {
+                try await localStore?.storeEvents([
+                    SequencedEvent(event: message.event, sequence: message.sequence, receivedAt: message.receivedAt)
+                ])
+            }
             advanceSequence(message.channelId, to: message.sequence)
             applyManifest(from: message.event, on: message.channelId)
             eventHub.emit(message)
-        case .eventsBatch(let batch):
-            if let last = batch.events.last {
-                try await localStore?.storeEvents(batch.events)
-                advanceSequence(batch.channelId, to: last.sequence)
-            }
+        case .eventsBatch(let batch, let unreadable):
+            if !batch.events.isEmpty { try await localStore?.storeEvents(batch.events) }
+            if let last = batch.lastSequence { advanceSequence(batch.channelId, to: last) }
+            if unreadable > 0 { reportUnreadable(unreadable, on: batch.channelId) }
             for item in batch.events { applyManifest(from: item.event, on: batch.channelId) }
             batchHub.emit(batch)
+        case .unreadableEvent(let channelId):
+            reportUnreadable(1, on: channelId)
         case .ack(let ack):
             if ack.isControl {
                 if let registration { registration.complete(()) } else { ackHub.emit(ack) }
@@ -668,6 +722,11 @@ public actor VestaConnection {
         }
     }
 
+    private func reportUnreadable(_ count: Int, on channelId: String) {
+        errorHub.emit(
+            ErrorMessage(code: "UNREADABLE_EVENT", message: "Left out \(count) event(s) that this client cannot read.", channelId: channelId))
+    }
+
     private func handleWelcome(_ welcome: WelcomeMessage) {
         let isReconnect: Bool = hasBeenWelcomed
         namespaceConfirmed = !registerOnConnect && welcome.channels.contains { channels.contains($0) }
@@ -676,6 +735,7 @@ public actor VestaConnection {
         if !registerOnConnect { channels = welcome.channels }
         reconnectAttempt = 0
         attemptWelcomed = true
+        handshakeTimer?.cancel()
         hasBeenWelcomed = true
         consecutiveFailures = 0
         exhaustionRaised = false
@@ -775,6 +835,9 @@ public actor VestaConnection {
     private func handleClosed(_ attempt: Attempt, reason: String) {
         guard current?.id == attempt.id else { return }
         current = nil
+        handshakeTimer?.cancel()
+        // With a local store they are still in the outbox, and go out on the next connect.
+        unconfirmed = []
         stopHistoryCopy()
         registration?.fail(CancellationError())
         stateHub.emit(.disconnected)
@@ -822,6 +885,7 @@ public actor VestaConnection {
         guard let localStore, let entries = try? await localStore.pendingOutbox() else { return }
         for entry in entries {
             let event: VestaEvent = entry.event
+            if isUnconfirmed(event.id) { continue }
             if sequences.isPrivate(event.channelId) && !sequences.mayBePrivateHere(event.channelId) {
                 // One error per channel and connection, so the app learns that the channel must be created again.
                 if heldChannels.insert(event.channelId).inserted {
@@ -834,7 +898,7 @@ public actor VestaConnection {
                 continue
             }
             do {
-                if event.volatile != true && !unconfirmed.contains(where: { $0.id == event.id }) { unconfirmed.append(event) }
+                if event.volatile != true { unconfirmed.append(event) }
                 try send(publishMessage(event))
                 // A volatile event is never stored or confirmed, so there is nothing to wait for.
                 if event.volatile == true { try await localStore.markConfirmed(event.id) } else { try await localStore.markSent(event.id) }
@@ -931,10 +995,11 @@ public actor VestaConnection {
             message.channelId = map(message.channelId)
             message.event.channelId = map(message.event.channelId)
             return .event(message)
-        case .eventsBatch(var batch):
+        case .unreadableEvent(let channelId): return .unreadableEvent(channelId: map(channelId))
+        case .eventsBatch(var batch, let unreadable):
             batch.channelId = map(batch.channelId)
             for index in batch.events.indices { batch.events[index].event.channelId = map(batch.events[index].event.channelId) }
-            return .eventsBatch(batch)
+            return .eventsBatch(batch, unreadable: unreadable)
         case .ack(var ack):
             ack.channelId = map(ack.channelId)
             return .ack(ack)
@@ -964,9 +1029,10 @@ public actor VestaConnection {
         case .event(var message):
             message.sequence = sequences.toLocal(message.channelId, message.sequence)
             return .event(message)
-        case .eventsBatch(var batch):
+        case .eventsBatch(var batch, let unreadable):
+            batch.lastSequence = batch.lastSequence.map { sequences.toLocal(batch.channelId, $0) }
             for index in batch.events.indices { batch.events[index].sequence = sequences.toLocal(batch.channelId, batch.events[index].sequence) }
-            return .eventsBatch(batch)
+            return .eventsBatch(batch, unreadable: unreadable)
         case .ack(var ack):
             ack.sequence = sequences.toLocal(ack.channelId, ack.sequence)
             return .ack(ack)
@@ -974,8 +1040,8 @@ public actor VestaConnection {
         }
     }
 
-    func send(_ message: ClientMessage) throws {
-        guard let current, current.isOpen, let socket = current.socket else { throw VestaError.notConnected }
-        socket.send(try toRemoteNamespace(toRelaySequences(message)).encoded())
+    func send(_ message: ClientMessage, whenConnected: Bool = false) throws {
+        guard let current, current.isOpen, let socket = current.socket, !whenConnected || isConnected else { throw VestaError.notConnected }
+        guard socket.send(try toRemoteNamespace(toRelaySequences(message)).encoded()) else { throw VestaError.notConnected }
     }
 }

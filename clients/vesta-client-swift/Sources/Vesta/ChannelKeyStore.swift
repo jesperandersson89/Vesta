@@ -29,7 +29,13 @@ public actor InMemoryChannelKeyStore: ChannelKeyStore {
 
 /// Keeps channel keys in `channel-keys.json`, encrypted with a key you supply. On Apple platforms, take that key from
 /// ``Keychain/symmetricKey(named:)``.
+///
+/// The file is left out of device backups, because the Keychain key stays behind and nothing else opens it. On a new phone a
+/// member gets its keys again from the channel, as long as it has the same identity. An admin's keys are only here.
 public actor FileChannelKeyStore: ChannelKeyStore {
+    // Two stores can be open on the same file, and saving a key rewrites all of it.
+    private static let writeLock = NSLock()
+
     private let file: URL
     private let encryptionKey: SymmetricKey
 
@@ -64,6 +70,8 @@ public actor FileChannelKeyStore: ChannelKeyStore {
     }
 
     private func set(_ value: String?, at name: String, in section: String, of channelId: String) throws {
+        Self.writeLock.lock()
+        defer { Self.writeLock.unlock() }
         var root: [String: JSONValue] = try read()
         var channel: [String: JSONValue] = root[channelId]?.objectValue ?? [:]
         var values: [String: JSONValue] = channel[section]?.objectValue ?? [:]
@@ -75,6 +83,13 @@ public actor FileChannelKeyStore: ChannelKeyStore {
         let sealed: Data = try AESGCM.seal(Data(try JCS.canonicalize(.object(root)).utf8), key: encryptionKey, nonce: nonce)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try (nonce + sealed).write(to: file, options: .atomic)
+        #if canImport(Darwin)
+            // Every write makes a new file, so this has to be set every time.
+            var target: URL = file
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try target.setResourceValues(values)
+        #endif
     }
 
     // Throws on a file it cannot open: treating it as empty would overwrite keys that exist nowhere else.

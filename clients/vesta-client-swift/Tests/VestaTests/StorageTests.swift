@@ -105,6 +105,24 @@ struct FileStoreTests {
         #expect(try Data(contentsOf: file) == before)
     }
 
+    @Test func channelKeys_savedFromTwoStoresAtOnce_areAllKept() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let encryptionKey = SymmetricKey(size: .bits256)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for name in ["a/b", "c/d"] {
+                group.addTask {
+                    let store = FileChannelKeyStore(directory: directory, encryptionKey: encryptionKey)
+                    for epoch in 0..<50 { try await store.save(.generate(epoch: epoch), for: name) }
+                }
+            }
+            try await group.waitForAll()
+        }
+        let store = FileChannelKeyStore(directory: directory, encryptionKey: encryptionKey)
+        #expect(try await store.keys(for: "a/b").count == 50)
+        #expect(try await store.keys(for: "c/d").count == 50)
+    }
+
     @Test func relayState_survivesRestartAndIgnoresCorruptFiles() throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -21,10 +21,7 @@
 
         /// The saved identity, or a new one that is saved first.
         public func identity(named name: String = "identity") throws -> VestaIdentity {
-            if let saved = try loadIdentity(named: name) { return saved }
-            let created = VestaIdentity.generate()
-            try save(created, named: name)
-            return created
+            try VestaIdentity(privateKey: loadOrAdd(name) { VestaIdentity.generate().privateKey })
         }
 
         public func loadIdentity(named name: String = "identity") throws -> VestaIdentity? {
@@ -36,10 +33,7 @@
 
         /// A random key that is made on first use, for example for ``FileChannelKeyStore``.
         public func symmetricKey(named name: String) throws -> SymmetricKey {
-            if let saved = try load(name) { return SymmetricKey(data: saved) }
-            let created: Data = randomBytes(32)
-            try save(created, name)
-            return SymmetricKey(data: created)
+            SymmetricKey(data: try loadOrAdd(name) { randomBytes(32) })
         }
 
         public func delete(_ name: String) throws {
@@ -63,12 +57,26 @@
             return data
         }
 
-        private func save(_ data: Data, _ name: String) throws {
+        private func loadOrAdd(_ name: String, _ create: () -> Data) throws -> Data {
+            if let saved = try load(name) { return saved }
+            let created: Data = create()
+            let status: OSStatus = add(created, name)
+            // Someone else was first. Replacing theirs would take away what they are using already.
+            if status == errSecDuplicateItem, let saved = try load(name) { return saved }
+            guard status == errSecSuccess else { throw KeychainError(status: status) }
+            return created
+        }
+
+        private func add(_ data: Data, _ name: String) -> OSStatus {
             var item: [CFString: Any] = query(name)
             item[kSecValueData] = data
             // Readable while the app reconnects in the background after the first unlock.
             item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            var status: OSStatus = SecItemAdd(item as CFDictionary, nil)
+            return SecItemAdd(item as CFDictionary, nil)
+        }
+
+        private func save(_ data: Data, _ name: String) throws {
+            var status: OSStatus = add(data, name)
             if status == errSecDuplicateItem {
                 status = SecItemUpdate(query(name) as CFDictionary, [kSecValueData: data] as CFDictionary)
             }

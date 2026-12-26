@@ -2,7 +2,7 @@
 
 A geocaching app in SwiftUI. Hide a container somewhere, and others find it on the map and sign its log.
 
-It shows what the [Swift client](../../clients/vesta-client-swift/README.md) is good for: there is no signal in the forest, so hiding a cache and logging a find work without one and are sent later. There is no account, only a key in the Keychain and 24 words to restore it.
+It shows what the [Swift client](../../clients/vesta-client-swift/README.md) is good for: there is no signal in the forest, so hiding a cache and logging a find work without one and are sent later. There is no account, only a key in the Keychain and 24 words that bring it back on another phone.
 
 ## Run it
 
@@ -24,7 +24,7 @@ xcodebuild -scheme Geocache VESTA_RELAY_URL=wss://relay.example.com/ws
 
 A find has to show that someone held the container, without giving the code away to everyone else.
 
-1. Hiding a cache makes a random code of 12 characters, which you write on a note in the container. The app turns the code into an Ed25519 key pair and publishes only the public key with the cache.
+1. Hiding a cache makes a random code of 12 characters, which you write on a note in the container. The app turns the code into an Ed25519 key pair and publishes only the public key with the cache. A random salt, published too, makes sure that guessing a code only helps against one cache at a time.
 2. Whoever finds the container types the code. Their app makes the same key pair and signs "this person found this cache" with it.
 3. Every phone checks that signature against the cache's public key, and ignores a find without a valid one.
 
@@ -36,7 +36,7 @@ All caches are on the public channel `geocache/world`. The relay only stores eve
 
 | Type | Payload | Counts when |
 | --- | --- | --- |
-| `geocache.hide` | `name`, `hint`, `lat`, `lon`, `findKey` | always; the event id becomes the cache's id |
+| `geocache.hide` | `name`, `hint`, `lat`, `lon`, `salt`, `findKey` | always; the event id becomes the cache's id |
 | `geocache.find` | `cacheId`, `finder`, `note`, `proof` | the proof is valid; one per person |
 | `geocache.archive` | `cacheId` | sent by whoever hid the cache |
 

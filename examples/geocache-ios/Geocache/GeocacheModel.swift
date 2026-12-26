@@ -21,6 +21,7 @@ final class GeocacheModel {
     }
 
     private static let channel = "geocache/world"
+    private static let keychain = Keychain(service: Bundle.main.bundleIdentifier ?? "geocache")
 
     private(set) var book = CacheBook.State()
     private(set) var connectionState = ConnectionState.disconnected
@@ -35,12 +36,13 @@ final class GeocacheModel {
     private var reducer = CacheBook()
     private let store: SQLiteClientEventStore
     private let connection: VestaConnection
-    private var hasStarted = false
+    private var following: Task<Void, Never>?
+    private var hasConnected = false
 
     init(relay: String = GeocacheModel.relay) throws {
         let support: URL = .applicationSupportDirectory.appending(path: "vesta")
         // A new identity is another person to everyone else, so it lives in the Keychain and not in a file.
-        identity = try Keychain(service: Bundle.main.bundleIdentifier ?? "geocache").identity()
+        identity = try Self.keychain.identity()
         store = try SQLiteClientEventStore(url: support.appending(path: "events.db"))
         nickname = UserDefaults.standard.string(forKey: "nickname") ?? ""
         connection = try VestaConnection(
@@ -52,6 +54,12 @@ final class GeocacheModel {
         Bundle.main.object(forInfoDictionaryKey: "VestaRelayURL") as? String ?? "ws://localhost:5150/ws"
     }
 
+    /// Makes this phone act as the person with these recovery words from the next model on. The identity it had is gone unless
+    /// its words were written down.
+    static func restoreIdentity(recoveryPhrase: String) throws {
+        try keychain.save(VestaIdentity(recoveryPhrase: recoveryPhrase))
+    }
+
     var caches: [Geocache] { book.caches.values.sorted { ($0.name, $0.id) < ($1.name, $1.id) } }
 
     func finds(of cache: Geocache) -> [Find] { book.finds[cache.id] ?? [] }
@@ -60,15 +68,23 @@ final class GeocacheModel {
 
     func hasFound(_ cache: Geocache) -> Bool { finds(of: cache).contains { $0.finderId == identity.clientId } }
 
-    /// Shows what the phone already knows, then connects and follows the channel until the task is cancelled.
-    func run() async {
-        guard !hasStarted else { return }
-        hasStarted = true
-        await loadStored()
+    /// Shows what the phone already knows, then connects and follows the channel until ``stop()``. The model does this itself and
+    /// not a view, because iOS can close any window while the app goes on.
+    func start() {
+        if following == nil { following = Task { await follow() } }
+    }
 
+    func stop() async {
+        await connection.close()
+        await following?.value
+    }
+
+    private func follow() async {
         // Streams only deliver what happens after they were made, so make them before connecting.
         let (events, batches, states, limits) = (connection.events, connection.eventBatches, connection.states, connection.limits)
+        await loadStored()
         await connection.connect()
+        hasConnected = true
         await withTaskGroup(of: Void.self) { group in
             group.addTask { for await message in events { await self.apply { $0.apply(message) } } }
             group.addTask { for await batch in batches { await self.apply { $0.apply(batch.events) } } }
@@ -79,22 +95,23 @@ final class GeocacheModel {
 
     /// iOS cuts the connection of an app in the background, and waiting for the next automatic try would feel broken.
     func resume() async {
-        if hasStarted && connection.state == .disconnected { await connection.reconnect() }
+        if hasConnected && connection.state == .disconnected { await connection.reconnect() }
     }
 
     func hide(name: String, hint: String, at place: CLLocationCoordinate2D) async throws -> FindCode {
         let code = FindCode.random()
+        let salt: Data = FindCode.newSalt()
         let cache = Geocache(
             id: "", ownerId: identity.clientId, name: name, hint: hint, latitude: place.latitude, longitude: place.longitude,
-            findKey: code.publicKey)
+            salt: salt, findKey: try code.publicKey(salt: salt))
         try await publish(EventType.hide, cache.payload)
         return code
     }
 
     func logFind(of cache: Geocache, typedCode: String, note: String) async throws {
         guard let code = FindCode(typedCode) else { throw Problem.notACode }
-        guard code.publicKey == cache.findKey else { throw Problem.wrongCode }
-        let proof: Data = try code.proof(cacheId: cache.id, finderId: identity.clientId)
+        guard try code.publicKey(salt: cache.salt) == cache.findKey else { throw Problem.wrongCode }
+        let proof: Data = try code.proof(for: cache, finderId: identity.clientId)
         try await publish(
             EventType.find,
             [

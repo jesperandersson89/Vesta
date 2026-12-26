@@ -61,6 +61,9 @@ struct SequenceTranslator {
         return Dictionary(uniqueKeysWithValues: changed.map { ($0, segments($0)) })
     }
 
+    /// Gives back what ``takeChanges()`` returned, because it could not be saved.
+    mutating func restoreChanges(_ channelIds: some Sequence<String>) { changed.formUnion(channelIds) }
+
     /// Records local positions known from elsewhere (event store, app).
     mutating func observe(_ localPositions: [String: Int64]) {
         for (channelId, local) in localPositions {

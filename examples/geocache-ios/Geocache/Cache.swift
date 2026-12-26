@@ -17,23 +17,26 @@ struct Geocache: Identifiable, Equatable, Sendable {
     let hint: String
     let latitude: Double
     let longitude: Double
+    /// Random and public. It makes the same code give another key for another cache.
+    let salt: Data
     /// Finds are signed with the key from the code in the container; this is its public half.
     let findKey: Data
 
     var payload: JSONValue {
         [
             "name": .string(name), "hint": .string(hint), "lat": .number(latitude), "lon": .number(longitude),
-            "findKey": .string(Base64Url.encode(findKey)),
+            "salt": .string(Base64Url.encode(salt)), "findKey": .string(Base64Url.encode(findKey)),
         ]
     }
 
-    init(id: String, ownerId: String, name: String, hint: String, latitude: Double, longitude: Double, findKey: Data) {
+    init(id: String, ownerId: String, name: String, hint: String, latitude: Double, longitude: Double, salt: Data, findKey: Data) {
         self.id = id
         self.ownerId = ownerId
         self.name = name
         self.hint = hint
         self.latitude = latitude
         self.longitude = longitude
+        self.salt = salt
         self.findKey = findKey
     }
 
@@ -41,11 +44,12 @@ struct Geocache: Identifiable, Equatable, Sendable {
         guard event.eventType == EventType.hide, let name = event.payload["name"]?.stringValue,
             let latitude = event.payload["lat"]?.doubleValue, let longitude = event.payload["lon"]?.doubleValue,
             (-90...90).contains(latitude), (-180...180).contains(longitude),
+            let salt = event.payload["salt"]?.stringValue.flatMap(Base64Url.decode), salt.count == 16,
             let findKey = event.payload["findKey"]?.stringValue.flatMap(Base64Url.decode), findKey.count == 32
         else { return nil }
         self.init(
             id: event.id, ownerId: event.clientId, name: name, hint: event.payload["hint"]?.stringValue ?? "", latitude: latitude,
-            longitude: longitude, findKey: findKey)
+            longitude: longitude, salt: salt, findKey: findKey)
     }
 }
 
@@ -80,13 +84,11 @@ struct Find: Identifiable, Equatable, Sendable {
 struct FindCode: Equatable, Sendable {
     // Without letters and digits that look alike on a wet piece of paper.
     private static let alphabet = Array("23456789ABCDEFGHJKMNPQRSTVWXYZ")
-    // 12 characters is about 59 bits: too many to guess from the public key.
+    // 12 characters is about 59 bits: too many to guess from the public key. The salt makes every cache a guess of its own.
     private static let length = 12
 
     /// In groups of four, for writing down.
     let text: String
-
-    private let key: Curve25519.Signing.PrivateKey
 
     static func random() -> FindCode {
         var random = SystemRandomNumberGenerator()
@@ -97,21 +99,25 @@ struct FindCode: Equatable, Sendable {
     init?(_ typed: String) {
         let characters: [Character] = typed.uppercased().filter { !$0.isWhitespace && $0 != "-" }
         guard characters.count == Self.length, characters.allSatisfy(Self.alphabet.contains) else { return nil }
-        let seed = SHA256.hash(data: Data("vesta-geocache-v1\n\(String(characters))".utf8))
-        guard let key = try? Curve25519.Signing.PrivateKey(rawRepresentation: Data(seed)) else { return nil }
-        self.key = key
         text = stride(from: 0, to: Self.length, by: 4).map { String(characters[$0..<$0 + 4]) }.joined(separator: "-")
     }
 
-    var publicKey: Data { key.publicKey.rawRepresentation }
+    static func newSalt() -> Data { SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) } }
 
-    func proof(cacheId: String, finderId: String) throws -> Data { try key.signature(for: Self.statement(cacheId, finderId)) }
+    func publicKey(salt: Data) throws -> Data { try key(salt).publicKey.rawRepresentation }
+
+    func proof(for cache: Geocache, finderId: String) throws -> Data {
+        try key(cache.salt).signature(for: Self.statement(cache.id, finderId))
+    }
+
+    private func key(_ salt: Data) throws -> Curve25519.Signing.PrivateKey {
+        let seed = SHA256.hash(data: Data("vesta-geocache-v1\n".utf8) + salt + Data(text.utf8))
+        return try Curve25519.Signing.PrivateKey(rawRepresentation: Data(seed))
+    }
 
     static func isValid(_ find: Find, for cache: Geocache) -> Bool {
         Signing.verify(signature: find.proof, message: statement(cache.id, find.finderId), publicKey: cache.findKey)
     }
-
-    static func == (left: FindCode, right: FindCode) -> Bool { left.text == right.text }
 
     private static func statement(_ cacheId: String, _ finderId: String) -> Data {
         Data("vesta-geocache-find-v1\n\(cacheId)\n\(finderId)".utf8)

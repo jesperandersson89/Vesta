@@ -1,9 +1,9 @@
 import XCTest
 
-/// Hides a cache in the real app. Needs location access and, for the last step, a relay at the build's relay URL.
+/// Hides a cache in the real app, then becomes another person. Needs location access and, for the last step, a relay at the build's relay URL.
 final class GeocacheUITests: XCTestCase {
     @MainActor
-    func testHideCache_appearsInTheListAndReachesTheRelay() throws {
+    func testHideCacheAndRestoreAnotherIdentity() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
@@ -38,6 +38,21 @@ final class GeocacheUITests: XCTestCase {
         app.tabBars.buttons["Me"].tap()
         XCTAssertTrue(app.buttons["Show recovery words"].waitForExistence(timeout: 10))
         capture("me")
+
+        // As someone else, the cache from before is still there, but it is not mine any more.
+        app.buttons["Use other recovery words"].tap()
+        let words = app.descendants(matching: .any)["recovery-words"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+        words.tap()
+        words.typeText(String(repeating: "abandon ", count: 23) + "art")
+        capture("restore")
+        app.buttons["Restore"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Caches"].waitForExistence(timeout: 20))
+        app.tabBars.buttons["Caches"].tap()
+        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 20))
+        app.staticTexts[name].tap()
+        XCTAssertTrue(app.buttons["Log my find"].waitForExistence(timeout: 10))
+        capture("other")
     }
 
     @MainActor

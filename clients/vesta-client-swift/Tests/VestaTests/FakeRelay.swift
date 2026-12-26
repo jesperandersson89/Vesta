@@ -13,6 +13,10 @@ final class FakeRelay: Sendable {
         /// Nil accepts every app, as an open relay does.
         var hostedApps: Set<String>?
         var isDown = false
+        /// Accepts connections but never says a word, like a server that is not a relay.
+        var isSilent = false
+        /// Takes events without storing or confirming them, like a connection that is dying.
+        var losesEvents = false
         var protocolVersion = 1
         var refuse: @Sendable (VestaEvent) -> String? = { _ in nil }
         var received: [JSONValue] = []
@@ -29,7 +33,11 @@ final class FakeRelay: Sendable {
         let relay: FakeRelay
         let id: Int
 
-        func send(_ text: String) { relay.queue.async { relay.handle(text, from: id) } }
+        func send(_ text: String) -> Bool {
+            guard relay.state.withLock({ $0.sockets[id] != nil }) else { return false }
+            relay.queue.async { relay.handle(text, from: id) }
+            return true
+        }
         func close(reason: String) { relay.state.withLock { _ = $0.sockets.removeValue(forKey: id) } }
     }
 
@@ -50,6 +58,11 @@ final class FakeRelay: Sendable {
                 SequencedEvent(event: event, sequence: sequence, receivedAt: "2026-01-01T00:00:00Z"))
             return sequence
         }
+    }
+
+    /// Sends a raw frame to everyone.
+    func broadcast(_ text: String) {
+        for client in state.withLock({ Array($0.sockets.values) }) { queue.async { client.onEvent(.message(text)) } }
     }
 
     func dropConnections() {
@@ -96,7 +109,11 @@ final class FakeRelay: Sendable {
     private func handle(_ text: String, from id: Int) {
         // The real relay refuses a frame that does not start with its type.
         guard text.hasPrefix(#"{"type":"#), let message = try? JSONValue.parse(text), let type = message["type"]?.stringValue else { return }
-        state.withLock { $0.received.append(message) }
+        let isIgnored: Bool = state.withLock { state in
+            state.received.append(message)
+            return state.isSilent || (state.losesEvents && type == "PUBLISH")
+        }
+        if isIgnored { return }
         let channel: String = message["channelId"]?.stringValue ?? ""
         func controlAck(isPrivate: Bool? = nil) {
             reply(
@@ -130,7 +147,8 @@ final class FakeRelay: Sendable {
                 ])
             for channel in channels {
                 let position: Int64? = message["positions"]?[snapshot.epoch]?[channel]?.int64Value
-                let seen: Int64 = position ?? message["lastSequences"]?[channel]?.int64Value ?? 0
+                // Like the real relay: no position, no catch-up.
+                guard let seen: Int64 = position ?? message["lastSequences"]?[channel]?.int64Value else { continue }
                 sendLog(id, channel, after: seen > Int64((snapshot.logs[channel] ?? []).count) ? 0 : seen)
             }
         case "SUBSCRIBE":

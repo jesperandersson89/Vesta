@@ -137,6 +137,8 @@ public struct EventMessage: Sendable, Equatable {
 public struct EventsBatchMessage: Sendable, Equatable {
     public var channelId: String
     public var events: [SequencedEvent]
+    /// Where the page ends. It can be past the last of `events`, because unreadable ones are left out. Nil for an empty page.
+    public var lastSequence: Int64?
 }
 
 /// A publish was stored, or a control request succeeded.
@@ -172,7 +174,9 @@ enum ServerMessage: Sendable, Equatable {
     case challenge(nonce: String)
     case welcome(WelcomeMessage)
     case event(EventMessage)
-    case eventsBatch(EventsBatchMessage)
+    case eventsBatch(EventsBatchMessage, unreadable: Int)
+    /// An event with a payload this client cannot represent.
+    case unreadableEvent(channelId: String)
     case ack(AckMessage)
     case error(ErrorMessage)
 
@@ -192,24 +196,27 @@ enum ServerMessage: Sendable, Equatable {
                     protocolVersion: root["protocolVersion"]?.intValue ?? 0,
                     features: root["features"]?.stringArray ?? [],
                     epoch: root.string("epoch") ?? "",
-                    latestSequences: root["latestSequences"]?.objectValue?.compactMapValues(\.int64Value) ?? [:],
+                    latestSequences: root["latestSequences"]?.objectValue?.compactMapValues(\.sequenceValue) ?? [:],
                     privateChannels: root["privateChannels"]?.stringArray ?? []))
         case "EVENT":
-            guard let channelId = root.string("channelId"), let event = root["event"].flatMap(VestaEvent.init(json:)),
-                let sequence = root["sequence"]?.int64Value
-            else { return nil }
+            guard let channelId = root.string("channelId"), let sequence = root["sequence"]?.sequenceValue else { return nil }
+            guard let event = root["event"].flatMap(VestaEvent.init(json:)) else {
+                self = .unreadableEvent(channelId: channelId)
+                return
+            }
             self = .event(
                 EventMessage(channelId: channelId, event: event, sequence: sequence, receivedAt: root.string("receivedAt") ?? ""))
         case "EVENTS_BATCH":
             guard let channelId = root.string("channelId"), let items = root["events"]?.arrayValue else { return nil }
             let events: [SequencedEvent] = items.compactMap(SequencedEvent.init(json:))
-            guard events.count == items.count else { return nil }
-            self = .eventsBatch(EventsBatchMessage(channelId: channelId, events: events))
+            let lastSequence: Int64? = items.compactMap { $0["sequence"]?.sequenceValue }.max()
+            self = .eventsBatch(
+                EventsBatchMessage(channelId: channelId, events: events, lastSequence: lastSequence), unreadable: items.count - events.count)
         case "ACK":
             guard let eventId = root.string("eventId") else { return nil }
             self = .ack(
                 AckMessage(
-                    channelId: root.string("channelId") ?? "", eventId: eventId, sequence: root["sequence"]?.int64Value ?? 0,
+                    channelId: root.string("channelId") ?? "", eventId: eventId, sequence: root["sequence"]?.sequenceValue ?? 0,
                     isPrivate: root["private"]?.boolValue))
         case "ERROR":
             guard let code = root.string("code") else { return nil }
@@ -241,7 +248,7 @@ extension VestaEvent {
     public init?(json: JSONValue) {
         guard let root = json.objectValue, let id = root.string("id"), let channelId = root.string("channelId"),
             let timestamp = root.string("timestamp"), let clientId = root.string("clientId"),
-            let eventType = root.string("eventType")
+            let eventType = root.string("eventType"), json.isRepresentable
         else { return nil }
         self.init(
             id: id, channelId: channelId, timestamp: timestamp, clientId: clientId, eventType: eventType,
@@ -255,7 +262,7 @@ extension SequencedEvent {
     public var json: JSONValue { ["event": event.json, "sequence": .int(sequence), "receivedAt": .string(receivedAt)] }
 
     public init?(json: JSONValue) {
-        guard let event = json["event"].flatMap(VestaEvent.init(json:)), let sequence = json["sequence"]?.int64Value else { return nil }
+        guard let event = json["event"].flatMap(VestaEvent.init(json:)), let sequence = json["sequence"]?.sequenceValue else { return nil }
         self.init(event: event, sequence: sequence, receivedAt: json["receivedAt"]?.stringValue ?? "")
     }
 }

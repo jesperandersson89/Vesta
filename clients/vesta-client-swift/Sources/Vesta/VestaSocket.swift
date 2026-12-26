@@ -13,8 +13,8 @@ public enum VestaSocketEvent: Sendable, Equatable {
 
 /// A text WebSocket as the connection needs it.
 public protocol VestaSocket: Sendable {
-    /// Queues `text`, in order.
-    func send(_ text: String)
+    /// Queues `text`, in order. False when the socket is gone and the text was not taken.
+    func send(_ text: String) -> Bool
     func close(reason: String)
 }
 
@@ -27,20 +27,24 @@ public protocol VestaSocketFactory: Sendable {
 /// The default transport, built on `URLSessionWebSocketTask`.
 public struct URLSessionSocketFactory: VestaSocketFactory {
     private let configuration: URLSessionConfiguration
+    private let pingInterval: Duration
 
-    public init(configuration: URLSessionConfiguration = .default) { self.configuration = configuration }
+    /// - Parameter pingInterval: how often to check that the relay still answers. A connection with no answer by the next ping
+    ///   is closed. Pings also keep mobile networks from dropping an idle connection.
+    public init(configuration: URLSessionConfiguration = .default, pingInterval: Duration = .seconds(30)) {
+        self.configuration = configuration
+        self.pingInterval = pingInterval
+    }
 
     public func open(url: String, onEvent: @escaping @Sendable (VestaSocketEvent) -> Void) throws -> any VestaSocket {
         guard let address = URL(string: url), ["ws", "wss"].contains(address.scheme?.lowercased()) else {
             throw VestaError.invalidArgument("'\(url)' is not a WebSocket URL.")
         }
-        return URLSessionSocket(url: address, configuration: configuration, onEvent: onEvent)
+        return URLSessionSocket(url: address, configuration: configuration, pingInterval: pingInterval, onEvent: onEvent)
     }
 }
 
 private final class URLSessionSocket: NSObject, VestaSocket, URLSessionWebSocketDelegate {
-    // Keeps mobile NAT mappings alive and reveals dead connections.
-    private static let pingInterval: Duration = .seconds(30)
     // The default of 1 MiB is smaller than a full page of history can be.
     private static let maximumMessageSize = 64 * 1024 * 1024
 
@@ -48,13 +52,18 @@ private final class URLSessionSocket: NSObject, VestaSocket, URLSessionWebSocket
         var session: URLSession?
         var task: URLSessionWebSocketTask?
         var pinger: Task<Void, Never>?
+        var isAwaitingPong = false
         var closed = false
     }
 
     private let state = Locked(State())
+    private let pingInterval: Duration
     private let onEvent: @Sendable (VestaSocketEvent) -> Void
 
-    init(url: URL, configuration: URLSessionConfiguration, onEvent: @escaping @Sendable (VestaSocketEvent) -> Void) {
+    init(
+        url: URL, configuration: URLSessionConfiguration, pingInterval: Duration, onEvent: @escaping @Sendable (VestaSocketEvent) -> Void
+    ) {
+        self.pingInterval = pingInterval
         self.onEvent = onEvent
         super.init()
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
@@ -72,10 +81,12 @@ private final class URLSessionSocket: NSObject, VestaSocket, URLSessionWebSocket
         task.resume()
     }
 
-    func send(_ text: String) {
-        state.withLock { $0.task }?.send(.string(text)) { [weak self] error in
+    func send(_ text: String) -> Bool {
+        guard let task = state.withLock({ $0.task }) else { return false }
+        task.send(.string(text)) { [weak self] error in
             if let error { self?.end(describe(error)) }
         }
+        return true
     }
 
     func close(reason: String) {
@@ -124,16 +135,32 @@ private final class URLSessionSocket: NSObject, VestaSocket, URLSessionWebSocket
     }
 
     private func ping() {
+        #if !canImport(FoundationNetworking)
+            let isUnanswered: Bool = state.withLock { state in
+                defer { state.isAwaitingPong = true }
+                return state.isAwaitingPong
+            }
+            // Without this, a connection that silently died would look fine until TCP gives up, which takes minutes. Foundation
+            // on Linux never reports a pong, so there it has to wait for that.
+            if isUnanswered { return end("The relay stopped answering") }
+        #endif
         state.withLock { $0.task }?.sendPing { [weak self] error in
-            if let error { self?.end(describe(error)) }
+            if let error { self?.end(describe(error)) } else { self?.state.withLock { $0.isAwaitingPong = false } }
         }
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-        let pinger = Task { [weak self] in
-            while (try? await Task.sleep(for: Self.pingInterval)) != nil { self?.ping() }
+        let pinger = Task { [weak self, pingInterval] in
+            while (try? await Task.sleep(for: pingInterval)) != nil {
+                guard let self else { return }
+                ping()
+            }
         }
-        state.withLock { $0.pinger = pinger }
+        let isClosed: Bool = state.withLock { state in
+            if !state.closed { state.pinger = pinger }
+            return state.closed
+        }
+        if isClosed { return pinger.cancel() }
         onEvent(.opened)
         receive()
     }

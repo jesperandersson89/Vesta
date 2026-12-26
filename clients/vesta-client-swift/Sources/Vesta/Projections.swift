@@ -77,6 +77,8 @@ private func decodeJSON<Value: Decodable>(_ json: JSONValue?) throws -> Value {
 }
 
 /// Every event that `project` gives a value for, in order, each event once.
+///
+/// Snapshots of this and the other reducers are JSON, so integers beyond 2^53 in your values lose precision. Keep those as text.
 public struct AppendOnlyLog<Item: Codable & Sendable>: EventReducer {
     public private(set) var state: [Item] = []
     public var lastSequence: Int64 = 0

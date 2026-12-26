@@ -28,6 +28,8 @@ final class Hub<Value: Sendable>: Sendable {
         var listeners: [Listener] = []
         var latest: Value?
         var finished = false
+        /// What was emitted before anyone listened. Nil once someone has, or when the hub does not keep it.
+        var backlog: [Value]?
     }
 
     private let state: Locked<State>
@@ -42,6 +44,12 @@ final class Hub<Value: Sendable>: Sendable {
     init(initial: Value) {
         state = Locked(State(latest: initial))
         replaysLatest = true
+    }
+
+    /// A hub that keeps what is emitted before the first stream is made, and gives it to that stream.
+    init(keepingUntilFirstStream: Void) {
+        state = Locked(State(backlog: []))
+        replaysLatest = false
     }
 
     var latest: Value? { state.withLock { $0.latest } }
@@ -59,6 +67,7 @@ final class Hub<Value: Sendable>: Sendable {
     func emit(_ value: Value) {
         let listeners: [Listener] = state.withLock { state in
             if replaysLatest { state.latest = value }
+            state.backlog?.append(value)
             return state.listeners
         }
         for listener in listeners { listener.receive(value) }
@@ -69,6 +78,8 @@ final class Hub<Value: Sendable>: Sendable {
         let (stream, continuation) = AsyncStream<Value>.makeStream()
         let id: Int? = state.withLock { state in
             if replaysLatest, let latest = state.latest { continuation.yield(latest) }
+            for value in state.backlog ?? [] { continuation.yield(value) }
+            state.backlog = nil
             if state.finished { return nil }
             state.nextId += 1
             state.listeners.append(

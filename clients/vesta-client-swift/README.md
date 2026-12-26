@@ -55,7 +55,7 @@ for await message in events {
 
 ## Identity
 
-An identity is a 32-byte Ed25519 seed, and losing it means losing the account. `Keychain` keeps it on this device only. Offer a backup as well; the formats are shared with the other SDKs ([docs/identity.md](../../docs/identity.md)):
+An identity is a 32-byte Ed25519 seed, and losing it means losing the account. `Keychain` keeps it on this device only: it is not in backups and does not move to a new phone. Offer a backup as well; the formats are shared with the other SDKs ([docs/identity.md](../../docs/identity.md)):
 
 ```swift
 let words = identity.recoveryPhrase                                  // 24 words
@@ -73,7 +73,7 @@ Everything with a password takes about a second and 64 MiB, on purpose. It does 
 
 ## Offline
 
-With a `localStore`, events published without a connection are queued and sent on the next connect. Relays ignore an event id they already have, so nothing is stored twice. Events that a relay refuses for good, for example with `QUOTA_EXCEEDED`, are set aside (`rejectedOutbox()`) and reported on `limits`. Without a store, `publish` throws `VestaError.notConnected`.
+With a `localStore`, every event is saved before it is sent and sent again on the next connect until a relay has confirmed it, so it survives a lost connection and a closed app. Relays ignore an event id they already have, so nothing is stored twice. Events that a relay refuses for good, for example with `QUOTA_EXCEEDED`, are set aside (`rejectedOutbox()`) and reported on `limits`. Without a store, `publish` throws `VestaError.notConnected` when offline, and an event that was on its way when the connection broke is lost.
 
 A connection asks for a channel's history from the beginning unless you say what the app has already. An app that reads its history from the store does that with:
 
@@ -115,6 +115,8 @@ let secret = try await connection.openEncryptedChannel(
 let notes = secret.events
 try await secret.waitForKey()
 ```
+
+An admin's keys exist only in its key store. Losing them means that nobody new can be let in, so keep more than one admin for a channel that matters. After a move to another relay, create the channel again with the same key store and it keeps its keys.
 
 ## When a relay disappears
 

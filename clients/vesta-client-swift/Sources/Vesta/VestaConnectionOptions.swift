@@ -16,6 +16,8 @@ public struct VestaConnectionOptions: Sendable {
     public var localStore: (any ClientEventStore)?
     public var socketFactory: any VestaSocketFactory
     public var autoReconnect: Bool
+    /// How long a relay may take to accept a connection before it counts as failed and the next one is tried.
+    public var handshakeTimeout: Duration
     /// Full failed passes over the relay list before ``VestaConnection/relaysExhausted`` reports an outage.
     public var relayExhaustionPasses: Int
     public var initialReconnectDelay: Duration
@@ -33,6 +35,7 @@ public struct VestaConnectionOptions: Sendable {
         localStore: (any ClientEventStore)? = nil,
         socketFactory: any VestaSocketFactory = URLSessionSocketFactory(),
         autoReconnect: Bool = true,
+        handshakeTimeout: Duration = .seconds(15),
         relayExhaustionPasses: Int = 3,
         initialReconnectDelay: Duration = .seconds(1),
         maxReconnectDelay: Duration = .seconds(30),
@@ -46,6 +49,7 @@ public struct VestaConnectionOptions: Sendable {
         self.localStore = localStore
         self.socketFactory = socketFactory
         self.autoReconnect = autoReconnect
+        self.handshakeTimeout = handshakeTimeout
         self.relayExhaustionPasses = relayExhaustionPasses
         self.initialReconnectDelay = initialReconnectDelay
         self.maxReconnectDelay = maxReconnectDelay

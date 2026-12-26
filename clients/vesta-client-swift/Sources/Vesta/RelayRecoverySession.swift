@@ -269,12 +269,12 @@ public final class RelayRecoverySession: Sendable {
     }
 
     private func set(_ next: (RelayRecoverySnapshot) -> RelayRecoverySnapshot) {
-        let updated: RelayRecoverySnapshot = current.withLock { snapshot in
+        current.withLock { snapshot in
             snapshot = next(snapshot)
             snapshot.backgroundRetrying = snapshot.phase != .healthy && snapshot.phase != .adopting && host.autoReconnect
-            return snapshot
+            // Inside the lock, so a view never ends up with an older snapshot.
+            hub.emit(snapshot)
         }
-        hub.emit(updated)
     }
 }
 
