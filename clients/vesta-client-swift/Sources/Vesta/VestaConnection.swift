@@ -759,6 +759,12 @@ public actor VestaConnection {
         manifestHub.emit(manifest)
     }
 
+    /// Tells the connection what the app has seen already, so the next connect only asks for what came after. Give it
+    /// ``ClientEventStore/channelPositions()`` when the app has read its history from the local store.
+    public func updateSequences(_ positions: [String: Int64]) {
+        for (channelId, sequence) in positions { advanceSequence(channelId, to: sequence) }
+    }
+
     // Never backwards: volatile events have no sequence, and a fetch reads old ones again.
     func advanceSequence(_ channelId: String, to sequence: Int64) {
         lastSequences[channelId] = max(lastSequences[channelId] ?? 0, sequence)

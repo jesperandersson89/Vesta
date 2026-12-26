@@ -13,12 +13,16 @@ public protocol EventReducer: Sendable {
 
     mutating func reduce(_ event: VestaEvent)
 
-    /// The state as JSON, in the layout the other SDKs use.
+    /// The state as JSON. Only needed for ``snapshot()`` and ``restore(_:)``, which throw without it.
     func encodeState() throws -> JSONValue
     mutating func decodeState(_ json: JSONValue) throws
 }
 
 extension EventReducer {
+    public func encodeState() throws -> JSONValue { throw VestaError.unsupported("\(Self.self) has no snapshots.") }
+
+    public mutating func decodeState(_ json: JSONValue) throws { throw VestaError.unsupported("\(Self.self) has no snapshots.") }
+
     public mutating func apply(_ item: SequencedEvent) {
         reduce(item.event)
         lastSequence = max(lastSequence, item.sequence)
