@@ -1,6 +1,7 @@
 import Foundation
 
-/// An immutable, client-authored event. Create one with ``createEvent(channelId:identity:eventType:payload:replace:parentId:metadata:volatile:)``.
+/// A client-authored event. `signature`, `volatile`, `replace` and `metadata` are transport fields and not signed.
+/// Create one with ``createEvent(channelId:identity:eventType:payload:replace:parentId:metadata:volatile:)``.
 public struct VestaEvent: Sendable, Hashable {
     public var id: String
     public var channelId: String
@@ -11,8 +12,11 @@ public struct VestaEvent: Sendable, Hashable {
     public var payload: JSONValue
     public var parentId: String?
     public var signature: String?
+    /// Relay to current subscribers only, never store.
     public var volatile: Bool?
+    /// Replace the previous event of the same channel, client and type.
     public var replace: Bool
+    /// Hints for the relay, e.g. `["ttlSeconds": 30]`.
     public var metadata: [String: JSONValue]?
 
     public init(
@@ -39,5 +43,27 @@ public struct VestaEvent: Sendable, Hashable {
         self.volatile = volatile
         self.replace = replace
         self.metadata = metadata
+    }
+}
+
+extension VestaEvent {
+    var expires: Bool {
+        guard let ttl = metadata?["ttlSeconds"] else { return false }
+        return ttl != .null
+    }
+
+    var isProtocolEvent: Bool { eventType.hasPrefix("vesta.") }
+}
+
+/// A ``VestaEvent`` with the position the relay gave it in its channel.
+public struct SequencedEvent: Sendable, Hashable {
+    public var event: VestaEvent
+    public var sequence: Int64
+    public var receivedAt: String
+
+    public init(event: VestaEvent, sequence: Int64, receivedAt: String) {
+        self.event = event
+        self.sequence = sequence
+        self.receivedAt = receivedAt
     }
 }

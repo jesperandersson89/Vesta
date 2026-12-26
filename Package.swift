@@ -14,8 +14,25 @@ let package = Package(
     targets: [
         .target(
             name: "Vesta",
-            dependencies: [.product(name: "Crypto", package: "swift-crypto")],
+            dependencies: [
+                "CArgon2",
+                .product(name: "Crypto", package: "swift-crypto"),
+                .target(name: "CSQLite", condition: .when(platforms: [.linux])),
+            ],
             path: "clients/vesta-client-swift/Sources/Vesta"
+        ),
+        // The Argon2 reference implementation; CryptoKit has no Argon2.
+        .target(
+            name: "CArgon2",
+            path: "clients/vesta-client-swift/Sources/CArgon2",
+            exclude: ["LICENSE"],
+            cSettings: [.define("ARGON2_NO_THREADS")]
+        ),
+        // Apple platforms ship SQLite as a module of their own.
+        .systemLibrary(
+            name: "CSQLite",
+            path: "clients/vesta-client-swift/Sources/CSQLite",
+            providers: [.apt(["libsqlite3-dev"])]
         ),
         .testTarget(
             name: "VestaTests",

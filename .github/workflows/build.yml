@@ -60,28 +60,53 @@ jobs:
         run: sh ./gradlew :vesta-client:testDebugUnitTest :vesta-client:assembleRelease :vesta-client:lintRelease
 
   swift:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-          - os: ubuntu-latest
-            container: swift:6.2
-    runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
 
-      - name: Test
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.x'
+
+      - name: Start a relay
+        run: |
+          dotnet build src/VestaServer/VestaServer.csproj --configuration Release
+          nohup dotnet run --project src/VestaServer --configuration Release --no-build --no-launch-profile > relay.log 2>&1 &
+          curl --retry 30 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:5150/health
+        env:
+          ASPNETCORE_URLS: http://127.0.0.1:5150
+          UseInMemoryStore: 'true'
+          Protocol__RequireSignedEvents: 'true'
+          Protocol__RequireHelloProof: 'true'
+
+      - name: Test on macOS, also against the relay
         run: swift test
+        env:
+          VESTA_RELAY_URL: ws://127.0.0.1:5150/ws
 
       # Simulator names change with every Xcode, so take the first iPhone the runner has.
       - name: Test on the iOS simulator
-        if: runner.os == 'macOS'
         run: |
           xcodebuild -version
           DEVICE=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
-          xcodebuild test -scheme Vesta -destination "id=$DEVICE" -skipPackagePluginValidation
+          xcodebuild test -quiet -scheme Vesta -destination "id=$DEVICE"
+
+      - name: Relay log
+        if: failure()
+        run: tail -50 relay.log
+
+  swift-linux:
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install SQLite
+        run: apt-get update -qq && apt-get install -y -qq libsqlite3-dev
+
+      - name: Test
+        run: swift test
 
   image:
     needs: build

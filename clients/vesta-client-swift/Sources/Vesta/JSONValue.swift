@@ -66,12 +66,12 @@ extension JSONValue: Codable {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() {
             self = .null
-        } else if let value = try? container.decode(Bool.self) {
-            self = .bool(value)
-        } else if let value = try? container.decode(Double.self) {
-            self = .number(value)
         } else if let value = try? container.decode(String.self) {
             self = .string(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
         } else if let value = try? container.decode([JSONValue].self) {
             self = .array(value)
         } else {
@@ -91,7 +91,31 @@ extension JSONValue: Codable {
         }
     }
 
-    public static func parse(_ json: String) throws -> JSONValue {
-        try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+    public static func parse(_ json: String) throws -> JSONValue { try parse(Data(json.utf8)) }
+
+    public static func parse(_ json: Data) throws -> JSONValue {
+        try JSONDecoder().decode(JSONValue.self, from: json)
     }
+}
+
+extension JSONValue {
+    static func int(_ value: Int) -> JSONValue { .number(Double(value)) }
+    static func int(_ value: Int64) -> JSONValue { .number(Double(value)) }
+    static func strings(_ values: [String]) -> JSONValue { .array(values.map(JSONValue.string)) }
+
+    var intValue: Int? {
+        guard case .number(let value) = self else { return nil }
+        return Int(exactly: value)
+    }
+
+    /// The elements when this is an array of strings only.
+    var stringArray: [String]? {
+        guard case .array(let elements) = self else { return nil }
+        let strings: [String] = elements.compactMap(\.stringValue)
+        return strings.count == elements.count ? strings : nil
+    }
+}
+
+extension [String: JSONValue] {
+    func string(_ key: String) -> String? { self[key]?.stringValue }
 }
