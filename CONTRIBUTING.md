@@ -9,7 +9,7 @@ Thanks for looking. This file covers how to build and test each part of the repo
 | `src/VestaCore`     | Shared types: protocol messages, signing, identity, projections, relay manifests |
 | `src/VestaServer`   | The relay: ASP.NET Core host, PostgreSQL storage, admin API                      |
 | `src/VestaClient`   | C# client library (SQLite cache and outbox)                                      |
-| `clients/`          | TypeScript, Python and Kotlin/Android client libraries                           |
+| `clients/`          | TypeScript, Python, Kotlin/Android and Swift client libraries                    |
 | `examples/`         | Demo apps that consume the *published* client packages                           |
 | `tests/`            | xUnit projects for Core, Server and Client                                       |
 
@@ -31,6 +31,7 @@ The server suite takes a few minutes. `build.yml` lists the test projects explic
 | TypeScript client  | `npm test` and `npm run build` in `clients/vesta-client-ts`                           |
 | Python client      | `python -m unittest discover -s tests` from `clients/vesta-client-py`                 |
 | Android client     | `./gradlew :vesta-client:testDebugUnitTest` from `clients/vesta-client-android`       |
+| Swift client       | `swift test` (`Package.swift` is at the root)                                         |
 | Examples           | Build each one you touched; the README in each folder says how                        |
 
 The Python tests need the `cryptography` package, and they must run from `clients/vesta-client-py`, otherwise the package is not importable. The Android build needs JDK 17 and an Android SDK (`ANDROID_HOME`, or a git-ignored `local.properties` with `sdk.dir`).
@@ -65,7 +66,7 @@ Rules that follow from the design:
 
 ### Keeping the SDKs in step
 
-The C#, TypeScript, Python and Kotlin clients are peers. Behaviour that clients can observe (outbox and dead-letter handling, limit classification, snapshots, relay resolution, wire fields) is implemented in all of them, with shared test vectors where bytes must match. If a change really is C#-only for now, say so in the pull request.
+The C#, TypeScript, Python, Kotlin and Swift clients are peers. Behaviour that clients can observe (outbox and dead-letter handling, limit classification, snapshots, relay resolution, wire fields) is implemented in all of them, with shared test vectors where bytes must match. If a change really is C#-only for now, say so in the pull request.
 
 A new wire-level field must round-trip in every client and be left out of the signing input where applicable. When you change `VestaCore` or `VestaClient`, check each example that uses the changed surface still builds.
 
@@ -95,13 +96,14 @@ The relay needs PostgreSQL `LISTEN`/`NOTIFY`, so it cannot run on a database wit
 
 ## Releasing
 
-The four SDK packages share one version, committed in five places that must agree:
+The five SDKs share one version, committed in six places that must agree:
 
 - `Directory.Build.props` (`VersionPrefix`)
 - `clients/vesta-client-ts/package.json`
 - `clients/vesta-client-ts/src/version.ts` (sent to the relay in `HELLO`)
 - `clients/vesta-client-py/vesta_client/__init__.py` (`pyproject.toml` reads it)
 - `clients/vesta-client-android/gradle.properties` (`VERSION_NAME`)
+- `clients/vesta-client-swift/Sources/Vesta/Version.swift`
 
 Also update the `implementation("...:vesta-client:X.Y.Z")` snippets in the READMEs. Then:
 
@@ -112,6 +114,8 @@ git push origin vX.Y.Z
 ```
 
 `release.yml` runs the full test suite, then publishes `VestaProtocol.Core` and `VestaProtocol.Client` to NuGet, `vesta-client` to npm and PyPI (all three through OIDC trusted publishing from the `release` environment) and the Android library to Maven Central, and finally creates the GitHub release with the AAR attached. The workflow is idempotent and can be re-run. If `verify` fails before anything is published (the end-to-end tests occasionally flake on a loaded runner), re-run the failed jobs.
+
+The Swift package needs no publishing step: Swift Package Manager reads the `vX.Y.Z` tag and `Package.swift` at the root. The tag is public as soon as it is pushed, before `verify` has passed, so make sure `main` is green first. Never move a tag, because clients remember its commit.
 
 Maven Central has no trusted publishing, so the `release` environment needs `MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD` (a user token from central.sonatype.com for the `io.github.jesperandersson89` namespace), plus `MAVEN_SIGNING_KEY` and `MAVEN_SIGNING_KEY_PASSWORD` (an armored GPG private key whose public half is on a keyserver). The job skips a version that is already on Central. Central validates and releases asynchronously, so a green job does not yet mean the artifact exists: check the deployment status on central.sonatype.com. `./gradlew :vesta-client:publishToMavenLocal` needs no credentials and is a good dry run.
 
@@ -125,6 +129,8 @@ After a release is live, bump the packages the examples pin by hand. Do not do i
 - Cross-language crypto tests pin vectors produced by an independent implementation (Python's `cryptography`, or `@noble/*`). Argon2 memory sizes, for instance, are in KiB in NSec, and only independent vectors caught that.
 - Tests that observe catch-up events must subscribe before the handshake, not after: the relay sends catch-up straight after `WELCOME`.
 - `PATCH /admin/apps/{id}/quotas` replaces all quotas; fields a client does not know about are reset.
+- The relay needs `type` to be the first field of a message. A client that sorts its JSON keys has to write it first by hand.
+- Foundation on Linux sends `Connection: keep-alive` with a WebSocket upgrade, which servers refuse. `VestaSocket.swift` sets the header itself.
 - Kotlin block comments nest, so a doc comment containing `/*` (for example `/federation/*`) swallows the rest of the file.
 - Raising OkHttp past 5.3.x forces every consuming app to raise its `compileSdk`. Check `aar-metadata.properties` before bumping AndroidX or OkHttp.
 - TypeScript 5.7 and later types `Uint8Array` as `Uint8Array<ArrayBufferLike>`; cast with `as BufferSource` when passing it to WebCrypto.

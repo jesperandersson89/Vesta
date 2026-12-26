@@ -174,3 +174,59 @@ jobs:
 
       - name: Build and test
         run: sh ./gradlew :app:assembleDebug :app:testDebugUnitTest
+
+  ios:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: examples/geocache-ios
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.x'
+
+      # The UI test hides a cache on a real relay.
+      - name: Start a relay
+        working-directory: .
+        run: |
+          dotnet build src/VestaServer/VestaServer.csproj --configuration Release
+          nohup dotnet run --project src/VestaServer --configuration Release --no-build --no-launch-profile > relay.log 2>&1 &
+          curl --retry 30 --retry-delay 1 --retry-connrefused -fsS http://localhost:5150/health
+        env:
+          ASPNETCORE_URLS: http://localhost:5150
+          UseInMemoryStore: 'true'
+          Protocol__RequireSignedEvents: 'true'
+
+      # A git tag is the published Swift package, so there is no registry to wait for.
+      - name: Override SDK version
+        if: ${{ env.SDK_VERSION != '' }}
+        run: |
+          SDK_VERSION="${SDK_VERSION#v}"
+          if [ "$SDK_VERSION" = "latest" ]; then
+            SDK_VERSION=$(git ls-remote --tags --sort=-v:refname origin 'v*' | sed -n '1s:.*refs/tags/v::p')
+          fi
+          perl -0pi -e "s/requirement = \{.*?\};/requirement = { kind = exactVersion; version = $SDK_VERSION; };/s" Geocache.xcodeproj/project.pbxproj
+
+      - name: Build and test
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl location "$DEVICE" set 59.3293,18.0686
+          xcodebuild build-for-testing -quiet -scheme Geocache -destination "id=$DEVICE" -derivedDataPath build
+          xcrun simctl install "$DEVICE" build/Build/Products/Debug-iphonesimulator/Geocache.app
+          xcrun simctl privacy "$DEVICE" grant location io.github.jesperandersson89.geocache
+          xcodebuild test-without-building -scheme Geocache -destination "id=$DEVICE" -derivedDataPath build -resultBundlePath build/result.xcresult
+
+      - name: Export screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path build/result.xcresult --output-path build/screenshots
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: geocache-screenshots
+          path: examples/geocache-ios/build/screenshots

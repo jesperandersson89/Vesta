@@ -71,8 +71,17 @@ jobs:
         working-directory: clients/vesta-client-android
         run: sh ./gradlew :vesta-client:testDebugUnitTest
 
+  # The tag is the published Swift package, so a failure here comes too late to stop that one. It still stops the others.
+  swift:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Test Swift client
+        run: swift test
+
   nuget:
-    needs: verify
+    needs: [verify, swift]
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -121,7 +130,7 @@ jobs:
           if-no-files-found: error
 
   npm:
-    needs: verify
+    needs: [verify, swift]
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -166,7 +175,7 @@ jobs:
           if-no-files-found: error
 
   pypi:
-    needs: verify
+    needs: [verify, swift]
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -199,7 +208,7 @@ jobs:
           if-no-files-found: error
 
   maven:
-    needs: verify
+    needs: [verify, swift]
     runs-on: ubuntu-latest
     environment: release
     permissions:
