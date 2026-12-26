@@ -158,6 +158,24 @@ test("publishRelayManifest as owner queues a verifiable manifest event with the 
     conn.dispose();
 });
 
+test("publishRelayManifest twice raises the version and moves this client too", () => {
+    const owner = VestaIdentity.generate();
+    const conn = new VestaConnection({
+        appConfig: appConfig(owner),
+        identity: owner,
+        channels: ["zero-plumbing/room"],
+        localStore: new InMemoryClientEventStore(),
+        createSocket: () => new FakeSocket(),
+    });
+
+    conn.publishRelayManifest(["wss://first.example/ws"]);
+    const second = conn.publishRelayManifest(["wss://second.example/ws"]);
+
+    assert.equal(second.version, 2);
+    assert.equal(conn.relays[0], "wss://second.example/ws");
+    conn.dispose();
+});
+
 test("publishRelayManifest as a non-owner throws", () => {
     const owner = VestaIdentity.generate();
     const stranger = VestaIdentity.generate();

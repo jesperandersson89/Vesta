@@ -682,7 +682,10 @@ public class VestaConnection(options: VestaConnectionOptions) : RelayRecoveryHos
             ),
             owner,
         )
-        publish(createEvent(manifestChannelFor(appId), owner, RELAY_MANIFEST_EVENT_TYPE, manifest.toJson()))
+        val event: VestaEvent = createEvent(manifestChannelFor(appId), owner, RELAY_MANIFEST_EVENT_TYPE, manifest.toJson())
+        publish(event)
+        // The relay does not send an event back to its publisher, and the next manifest needs a higher version.
+        maybeApplyManifestEvent(event.channelId, event)
         return manifest
     }
 

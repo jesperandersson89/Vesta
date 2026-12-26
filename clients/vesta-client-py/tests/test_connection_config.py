@@ -140,6 +140,16 @@ class PublishRelayManifestTests(_TempHome):
         self.assertEqual(pending[0].event.channel_id, manifest_channel_for(APP_ID))
         self.assertEqual(pending[0].event.event_type, "vesta.relay-manifest")
 
+    async def test_publishing_twice_raises_the_version_and_moves_this_client_too(self) -> None:
+        owner = VestaIdentity.generate()
+        conn, _ = self._connection(owner, owner)
+
+        await conn.publish_relay_manifest(["wss://first.example/ws"])
+        second = await conn.publish_relay_manifest(["wss://second.example/ws"])
+
+        self.assertEqual(second.version, 2)
+        self.assertEqual(conn.relays[0], "wss://second.example/ws")
+
     async def test_non_owner_cannot_publish(self) -> None:
         owner = VestaIdentity.generate()
         stranger = VestaIdentity.generate()
