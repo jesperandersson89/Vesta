@@ -18,7 +18,7 @@ It is not meant for fast-tick real-time games. A relay that stores JSON events o
 
 1. Data belongs to the client. The relay stores and forwards signed events and does not look inside payloads. Business rules run in clients.
 2. The relay is not an authority. It assigns a sequence number per channel and enforces the operator's policy (access control, quotas). Nothing else.
-3. The protocol is the product. The C#, TypeScript, Python and Kotlin clients are peers; the wire format is the contract between them.
+3. The protocol is the product. The C#, TypeScript, Python, Kotlin and Swift clients are peers; the wire format is the contract between them.
 4. Offline first: clients keep a local cache and an outbox, and catch up by sequence number after reconnecting.
 5. Conflict resolution is the app's decision. The SDK offers last-writer-wins and append-only building blocks; it does not pick a policy for you.
 6. Relays are interchangeable, as described above.
