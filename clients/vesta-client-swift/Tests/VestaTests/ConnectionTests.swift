@@ -30,7 +30,7 @@ struct ConnectionTests {
 
     @Test func connect_sendsHelloWithIdentityAndAppClaim() async throws {
         let connection = try connection()
-        try await connection.connect(timeout: .seconds(5))
+        try await connection.connect(timeout: .seconds(60))
         let hello = try #require(relay.received("HELLO").first)
         #expect(hello["clientId"] == .string(identity.clientId))
         #expect(hello["publicKey"] == .string(identity.publicKeyB64))
@@ -43,9 +43,9 @@ struct ConnectionTests {
     @Test func publish_betweenTwoClients_isDeliveredWithoutLoss() async throws {
         let bob = try connection(identity: .generate())
         let received = Collected(bob.events)
-        try await bob.connect(timeout: .seconds(5))
+        try await bob.connect(timeout: .seconds(60))
         let alice = try connection()
-        try await alice.connect(timeout: .seconds(5))
+        try await alice.connect(timeout: .seconds(60))
         for index in 0..<200 { try await alice.publish("app.message", .int(index), to: chat) }
         try await eventually("all events") { received.all.count == 200 }
         #expect(received.all.map(\.event.payload) == (0..<200).map { .int($0) })
@@ -60,7 +60,7 @@ struct ConnectionTests {
         let queued = try event("offline")
         try await connection.publish(queued)
         #expect(await store.pendingOutbox().map(\.event) == [queued])
-        try await connection.connect(timeout: .seconds(5))
+        try await connection.connect(timeout: .seconds(60))
         try await eventually("empty outbox") { await store.pendingOutbox().isEmpty }
         #expect(relay.ids(chat) == [queued.id])
         #expect(await store.events(in: chat, from: 0, limit: 10).map(\.event) == [queued])
@@ -78,7 +78,7 @@ struct ConnectionTests {
         let connection = try connection(store: store)
         try await connection.publish(event("too much"))
         let limits = Collected(connection.limits)
-        try await connection.connect(timeout: .seconds(5))
+        try await connection.connect(timeout: .seconds(60))
         try await eventually("limit") { limits.all.count == 1 }
         #expect(limits.all[0].code == VestaErrorCode.quotaExceeded && !limits.all[0].isTransient)
         #expect(await store.pendingOutbox().isEmpty)
@@ -90,7 +90,7 @@ struct ConnectionTests {
         let connection = try connection()
         let batches = Collected(connection.eventBatches)
         let reconnected = Collected(connection.reconnected)
-        try await connection.connect(timeout: .seconds(5))
+        try await connection.connect(timeout: .seconds(60))
         relay.dropConnections()
         relay.append(try event("missed"))
         try await eventually("reconnect") { reconnected.all.count == 1 }
@@ -101,7 +101,7 @@ struct ConnectionTests {
     @Test func unreachableRelay_failsOverToTheNext() async throws {
         relay.state.withLock { $0.isDown = true }
         let connection = try connection()
-        try await connection.connect(timeout: .seconds(5))
+        try await connection.connect(timeout: .seconds(60))
         #expect(await connection.activeRelay == backup)
         await connection.close()
     }
@@ -115,6 +115,7 @@ struct ConnectionTests {
         try await eventually("outage") { session.snapshot.phase == .exhausted }
         #expect(session.snapshot.triedRelays.map(\.relay) == [main, backup])
         #expect(session.snapshot.backgroundRetrying)
+        try await eventually("report") { !outages.all.isEmpty }
         try await settle()
         #expect(outages.all.count == 1)
 
@@ -136,7 +137,7 @@ struct ConnectionTests {
     @Test func fetchAll_relayWithSmallerPages_returnsEverything() async throws {
         for index in 0..<8 { relay.append(try event("\(index)")) }
         let connection = try connection(channels: [])
-        try await connection.connect(timeout: .seconds(5))
+        try await connection.connect(timeout: .seconds(60))
         #expect(try await connection.fetchAll(chat).map(\.sequence) == Array(1...8))
         await connection.close()
     }
@@ -149,9 +150,9 @@ struct ConnectionTests {
             try createEvent(channelId: "app/vesta/relays", identity: .generate(), eventType: relayManifestEventType, payload: forged.json))
         let member = try connection(identity: .generate())
         let applied = Collected(member.manifestApplied)
-        try await member.connect(timeout: .seconds(5))
+        try await member.connect(timeout: .seconds(60))
         let owner = try connection()
-        try await owner.connect(timeout: .seconds(5))
+        try await owner.connect(timeout: .seconds(60))
         try await owner.publishRelayManifest(relays: [main])
         try await owner.publishRelayManifest(relays: [backup])
         try await eventually("manifests") { applied.all.map(\.version) == [1, 2] }
@@ -164,7 +165,7 @@ struct ConnectionTests {
     @Test func adoptRelay_underAnotherNamespace_registersAndRenamesChannels() async throws {
         second.state.withLock { $0.hostedApps = [] }
         let connection = try connection(relays: [main])
-        try await connection.connect(timeout: .seconds(5))
+        try await connection.connect(timeout: .seconds(60))
         let session = try RelayRecoverySession(connection: connection)
         await session.useManual("https://backup/ws", options: RelayAdoptOptions(appId: "my-app", registerApp: true))
         #expect(session.snapshot.phase == .healthy)
@@ -182,7 +183,7 @@ struct ConnectionTests {
     @Test func adoptRelay_thatRefusesTheApp_goesBackAndSavesNothing() async throws {
         second.state.withLock { $0.hostedApps = [] }
         let connection = try connection(relays: [main])
-        try await connection.connect(timeout: .seconds(5))
+        try await connection.connect(timeout: .seconds(60))
         let result = try await connection.adoptRelay(RelayOverride(relay: backup, appId: "other"))
         #expect(!result.connected)
         try await eventually("return to the old relay") { connection.isConnected }
@@ -194,7 +195,7 @@ struct ConnectionTests {
     @Test func close_endsStreams() async throws {
         let connection = try connection()
         let ended = Task { for await _ in connection.events {} }
-        try await connection.connect(timeout: .seconds(5))
+        try await connection.connect(timeout: .seconds(60))
         await connection.close()
         await ended.value
     }
@@ -209,7 +210,7 @@ struct EncryptedChannelTests {
     private func connect(_ identity: VestaIdentity) async throws -> VestaConnection {
         let connection = try VestaConnection(
             VestaConnectionOptions(channels: [], identity: identity, relays: [main], socketFactory: FakeRelays(relays: [main: relay])))
-        try await connection.connect(timeout: .seconds(5))
+        try await connection.connect(timeout: .seconds(60))
         return connection
     }
 

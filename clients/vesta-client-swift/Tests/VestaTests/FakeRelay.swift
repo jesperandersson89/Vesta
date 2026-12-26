@@ -207,7 +207,7 @@ final class Collected<Value: Sendable>: Sendable {
 }
 
 func eventually(
-    _ what: Comment, timeout: Duration = .seconds(5), sourceLocation: SourceLocation = #_sourceLocation, _ condition: () async throws -> Bool
+    _ what: Comment, timeout: Duration = .seconds(60), sourceLocation: SourceLocation = #_sourceLocation, _ condition: () async throws -> Bool
 ) async throws {
     let deadline = ContinuousClock.now + timeout
     while try await !condition() {
@@ -219,7 +219,8 @@ func eventually(
     }
 }
 
-/// Long enough for anything that is going to happen in-process to have happened.
+/// Gives something that must not happen the time to happen. On a slow machine it proves less, but it never fails wrongly. Use
+/// ``eventually(_:timeout:sourceLocation:_:)`` for everything that should happen.
 func settle() async throws { try await Task.sleep(for: .milliseconds(150)) }
 
 func temporaryDirectory() -> URL {

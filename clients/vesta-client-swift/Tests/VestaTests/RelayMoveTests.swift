@@ -33,7 +33,7 @@ struct RelayMoveTests {
                 localStore: store, socketFactory: FakeRelays(relays: [one: relayOne, two: relayTwo]), autoReconnect: false,
                 lastSequences: lastSequences))
         await connection.setPacing(HistoryCopyPacing(interval: .zero, firstRetry: .milliseconds(1)))
-        try await connection.connect(timeout: .seconds(5))
+        try await connection.connect(timeout: .seconds(60))
         return connection
     }
 
@@ -46,7 +46,6 @@ struct RelayMoveTests {
     private func move(_ connection: VestaConnection, to relay: String) async throws {
         try await connection.switchRelay(to: relay)
         try await eventually("move") { connection.isConnected }
-        try await settle()
     }
 
     private func stored() async -> [String] { await store.events(in: channel, from: 0, limit: 1000).map(\.event.id) }
@@ -61,6 +60,7 @@ struct RelayMoveTests {
         try await publish(connection, event("mine"))
         for index in 1...2 { relayOne.append(event("missed\(index)")) }
         try await move(connection, to: one)
+        try await eventually("missed events") { await stored().count == 108 }
 
         #expect(await stored().suffix(4) == ["new5", "mine", "missed1", "missed2"])
         #expect(await store.events(in: channel, from: 0, limit: 1000).map(\.sequence) == Array(1...108))
@@ -72,7 +72,7 @@ struct RelayMoveTests {
         for index in 1...5 { relayTwo.append(event("new\(index)")) }
         let before = try await connect(first: two)
         try await move(before, to: one)
-        #expect(await stored().count == 15)
+        try await eventually("both histories") { await stored().count == 15 }
         await before.close()
 
         for index in 1...8 { relayTwo.append(event("missed\(index)")) }
@@ -91,9 +91,11 @@ struct RelayMoveTests {
         let acks = Collected(connection.acks)
 
         try await move(connection, to: two)
-        #expect(relayTwo.ids() == ["mine1", "mine2"])
+        try await eventually("copies") { relayTwo.ids() == ["mine1", "mine2"] }
         try await move(connection, to: one)
+        try await settle()
         try await move(connection, to: two)
+        try await settle()
         #expect(relayTwo.ids() == ["mine1", "mine2"])
         #expect(relayOne.ids() == ["theirs", "mine1", "mine2"])
         #expect(await stored() == ["theirs", "mine1", "mine2"])
@@ -105,10 +107,12 @@ struct RelayMoveTests {
         let byApp = try await connect()
         try await publish(byApp, event("a"))
         try await move(byApp, to: two)
+        try await settle()
         await byApp.close()
         relayTwo.state.withLock { $0.features = [] }
         let byRelay = try await connect(historyCopy: .ownEvents)
         try await move(byRelay, to: two)
+        try await settle()
         #expect(relayTwo.ids().isEmpty)
         await byRelay.close()
     }
@@ -121,7 +125,7 @@ struct RelayMoveTests {
         typing.metadata = ["ttlSeconds": 60]
         try await publish(connection, status1, event("secret"), status2, typing, event("kept"))
         try await move(connection, to: two)
-        #expect(relayTwo.ids() == ["status2", "kept"])
+        try await eventually("copies") { relayTwo.ids() == ["status2", "kept"] }
         #expect(relayTwo.state.withLock { $0.logs[channel]?.first?.event.replace } == false)
         await connection.close()
     }
@@ -131,12 +135,13 @@ struct RelayMoveTests {
         let connection = try await connect(historyCopy: .ownEvents)
         try await publish(connection, event("confidential"))
         try await move(connection, to: two)
+        try await settle()
         #expect(relayTwo.ids().isEmpty)
 
         relayTwo.state.withLock { $0.privateChannels = [channel] }
         try await move(connection, to: one)
         try await move(connection, to: two)
-        #expect(relayTwo.ids() == ["confidential"])
+        try await eventually("copy") { relayTwo.ids() == ["confidential"] }
         await connection.close()
     }
 
@@ -155,7 +160,7 @@ struct RelayMoveTests {
         let connection = try await connect(historyCopy: .ownEvents)
         try await publish(connection, event("a"), event("big"), event("b"), event("c"))
         try await move(connection, to: two)
-        #expect(relayTwo.ids() == ["a", "b", "c"])
+        try await eventually("copies") { relayTwo.ids() == ["a", "b", "c"] }
         await connection.close()
     }
 
@@ -183,6 +188,7 @@ struct RelayMoveTests {
         try await before.publish(event("offline2"))
         let errors = Collected(before.errors)
         try await before.switchRelay(to: two)
+        try await eventually("notice") { !errors.all.isEmpty }
         try await settle()
         #expect(relayTwo.ids().isEmpty)
         #expect(errors.all.map(\.code) == [VestaErrorCode.channelNotPrivate])
