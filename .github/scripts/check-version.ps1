@@ -1,11 +1,10 @@
 <#
 .SYNOPSIS
-  Verifies the three published Vesta SDKs (VestaProtocol.Core/VestaProtocol.Client, vesta-client-ts,
-  vesta-client-py) all declare the same version, and optionally match a release tag.
+  Verifies the published Vesta SDKs (.NET, TypeScript, Python, Android and Swift) all declare the same version, and optionally match a release tag.
 .DESCRIPTION
-  The three SDKs are released together under one version, committed in each
+  The SDKs are released together under one version, committed in each
   ecosystem's manifest (Directory.Build.props VersionPrefix, package.json version,
-  vesta_client/__init__.py __version__). This script is the single source of truth
+  vesta_client/__init__.py __version__, gradle.properties VERSION_NAME, Version.swift). This script is the single source of truth
   for "do the manifests agree". Run it before tagging a release and as the first
   step of the release workflow so a drifted manifest fails fast instead of
   publishing mismatched packages.
@@ -56,15 +55,23 @@ if (-not $androidMatch) {
 }
 $androidVersion = $androidMatch.Matches[0].Groups[1].Value
 
+$swiftPath = Join-Path $repoRoot 'clients/vesta-client-swift/Sources/Vesta/Version.swift'
+$swiftMatch = Select-String -Path $swiftPath -Pattern 'vestaSDKVersion: String = "([^"]+)"' | Select-Object -First 1
+if (-not $swiftMatch) {
+    throw "Could not find vestaSDKVersion in $swiftPath"
+}
+$swiftVersion = $swiftMatch.Matches[0].Groups[1].Value
+
 Write-Host "Directory.Build.props (NuGet): $dotnetVersion"
 Write-Host "vesta-client-ts (npm):         $tsVersion"
 Write-Host "vesta-client-ts (HELLO):       $tsSourceVersion"
 Write-Host "vesta-client-py (PyPI):        $pyVersion"
 Write-Host "vesta-client-android (Maven):  $androidVersion"
+Write-Host "vesta-client-swift (SwiftPM):  $swiftVersion"
 
-$versions = @(@($dotnetVersion, $tsVersion, $tsSourceVersion, $pyVersion, $androidVersion) | Select-Object -Unique)
+$versions = @(@($dotnetVersion, $tsVersion, $tsSourceVersion, $pyVersion, $androidVersion, $swiftVersion) | Select-Object -Unique)
 if ($versions.Count -ne 1) {
-    throw "Version mismatch across manifests: NuGet=$dotnetVersion npm=$tsVersion version.ts=$tsSourceVersion PyPI=$pyVersion Maven=$androidVersion"
+    throw "Version mismatch across manifests: NuGet=$dotnetVersion npm=$tsVersion version.ts=$tsSourceVersion PyPI=$pyVersion Maven=$androidVersion Swift=$swiftVersion"
 }
 
 if ($Tag) {

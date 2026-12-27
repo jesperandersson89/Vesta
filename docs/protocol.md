@@ -52,7 +52,7 @@ The number is raised only for changes an older relay cannot ignore, and a relay 
 - A relay capability that clients must know about before they use it gets a name in [`WELCOME.features`](#relay-features).
 - A message with an unknown `type` never ends the connection. The relay answers `UNKNOWN_MESSAGE`, the SDKs skip it.
 
-`HELLO.client` names the software, such as `vesta-dotnet/1.2.3` (also `vesta-ts`, `vesta-py`, `vesta-android`). It is optional, at most 64 characters from `A-Z a-z 0-9 . _ + / -`, and ignored when malformed. The relay logs it and counts connections per name in [`GET /admin/metrics`](server-configuration.md#admin-http-api); it never changes behaviour, and it proves nothing about the client.
+`HELLO.client` names the software, such as `vesta-dotnet/1.2.3` (also `vesta-ts`, `vesta-py`, `vesta-android`, `vesta-swift`). It is optional, at most 64 characters from `A-Z a-z 0-9 . _ + / -`, and ignored when malformed. The relay logs it and counts connections per name in [`GET /admin/metrics`](server-configuration.md#admin-http-api); it never changes behaviour, and it proves nothing about the client.
 
 ### Which app a client is
 
@@ -108,7 +108,7 @@ connection.OnError += async error =>
 };
 ```
 
-To make a formerly private channel public on purpose, call `AllowPublicChannelAsync` (C#), `allowPublicChannel` (TypeScript, Kotlin) or `allow_public_channel` (Python).
+To make a formerly private channel public on purpose, call `AllowPublicChannelAsync` (C#), `allowPublicChannel` (TypeScript, Kotlin, Swift) or `allow_public_channel` (Python).
 
 What this does not cover:
 
@@ -129,7 +129,7 @@ VestaAppConfig config = new("myapp", ownerKey, relays)
 };
 ```
 
-TypeScript: `historyCopy: "ownEvents"`, `historyCopyFilter`. Python: `history_copy="own_events"`, `history_copy_filter`. Kotlin: `historyCopy = HistoryCopy.OWN_EVENTS`, `historyCopyFilter`. It needs a local store.
+TypeScript: `historyCopy: "ownEvents"`, `historyCopyFilter`. Python: `history_copy="own_events"`, `history_copy_filter`. Kotlin: `historyCopy = HistoryCopy.OWN_EVENTS`, `historyCopyFilter`. Swift: `historyCopy: .ownEvents`, `historyCopyFilter`. It needs a local store.
 
 After connecting, the client re-publishes the events this device published itself that the relay does not have yet, one at a time (about five per second, so live events keep most of the rate limit). Progress is saved, so an interrupted copy continues on the next connect. Covered are the channels passed at connect; ids and signatures stay the same, and the app sees no ACKs or errors for copied events.
 

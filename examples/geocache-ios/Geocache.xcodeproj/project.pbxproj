@@ -1,0 +1,441 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		6E0C00000000000000000006 /* Vesta in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = 6E0C00000000000000000005 /* Vesta */;
+		};
+		6E0C00000000000000000007 /* Geocache-Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = "Geocache-Info.plist";
+			sourceTree = "<group>";
+		};
+		6E0C00000000000000000002 /* Main */ = {
+			isa = PBXGroup;
+			children = (
+				6E0C00000000000000000101 /* Geocache */,
+				6E0C00000000000000000201 /* GeocacheTests */,
+				6E0C00000000000000000301 /* GeocacheUITests */,
+				6E0C00000000000000000007 /* Geocache-Info.plist */,
+				6E0C00000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		6E0C00000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6E0C00000000000000000102 /* Geocache.app */,
+				6E0C00000000000000000202 /* GeocacheTests.xctest */,
+				6E0C00000000000000000302 /* GeocacheUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		6E0C00000000000000000101 /* Geocache */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Geocache;
+			sourceTree = "<group>";
+		};
+		6E0C00000000000000000102 /* Geocache.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = Geocache.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		6E0C00000000000000000103 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6E0C00000000000000000104 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6E0C00000000000000000006 /* Vesta in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6E0C00000000000000000105 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6E0C00000000000000000100 /* Geocache */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6E0C00000000000000000108 /* Configurations for Geocache */;
+			buildPhases = (
+				6E0C00000000000000000103 /* Sources */,
+				6E0C00000000000000000104 /* Frameworks */,
+				6E0C00000000000000000105 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				6E0C00000000000000000101 /* Geocache */,
+			);
+			name = Geocache;
+			packageProductDependencies = (
+				6E0C00000000000000000005 /* Vesta */,
+			);
+			productName = Geocache;
+			productReference = 6E0C00000000000000000102 /* Geocache.app */;
+			productType = "com.apple.product-type.application";
+		};
+		6E0C00000000000000000109 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Geocache-Info.plist";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Shows how far away caches are, and where you hide your own.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jesperandersson89.geocache;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VESTA_RELAY_URL = "ws://localhost:5150/ws";
+			};
+			name = Debug;
+		};
+		6E0C0000000000000000010A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Geocache-Info.plist";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Shows how far away caches are, and where you hide your own.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jesperandersson89.geocache;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VESTA_RELAY_URL = "ws://localhost:5150/ws";
+			};
+			name = Release;
+		};
+		6E0C00000000000000000108 /* Configurations for Geocache */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6E0C00000000000000000109 /* Debug */,
+				6E0C0000000000000000010A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6E0C00000000000000000201 /* GeocacheTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = GeocacheTests;
+			sourceTree = "<group>";
+		};
+		6E0C00000000000000000202 /* GeocacheTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = GeocacheTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		6E0C00000000000000000203 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6E0C00000000000000000204 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6E0C00000000000000000205 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6E0C00000000000000000206 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6E0C00000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6E0C00000000000000000100;
+			remoteInfo = Geocache;
+		};
+		6E0C00000000000000000207 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6E0C00000000000000000100 /* Geocache */;
+			targetProxy = 6E0C00000000000000000206 /* PBXContainerItemProxy */;
+		};
+		6E0C00000000000000000200 /* GeocacheTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6E0C00000000000000000208 /* Configurations for GeocacheTests */;
+			buildPhases = (
+				6E0C00000000000000000203 /* Sources */,
+				6E0C00000000000000000204 /* Frameworks */,
+				6E0C00000000000000000205 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				6E0C00000000000000000207 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				6E0C00000000000000000201 /* GeocacheTests */,
+			);
+			name = GeocacheTests;
+			packageProductDependencies = (
+			);
+			productName = GeocacheTests;
+			productReference = 6E0C00000000000000000202 /* GeocacheTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		6E0C00000000000000000209 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jesperandersson89.geocache.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Geocache.app/Geocache";
+			};
+			name = Debug;
+		};
+		6E0C0000000000000000020A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jesperandersson89.geocache.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Geocache.app/Geocache";
+			};
+			name = Release;
+		};
+		6E0C00000000000000000208 /* Configurations for GeocacheTests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6E0C00000000000000000209 /* Debug */,
+				6E0C0000000000000000020A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6E0C00000000000000000301 /* GeocacheUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = GeocacheUITests;
+			sourceTree = "<group>";
+		};
+		6E0C00000000000000000302 /* GeocacheUITests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = GeocacheUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		6E0C00000000000000000303 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6E0C00000000000000000304 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6E0C00000000000000000305 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6E0C00000000000000000306 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6E0C00000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6E0C00000000000000000100;
+			remoteInfo = Geocache;
+		};
+		6E0C00000000000000000307 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6E0C00000000000000000100 /* Geocache */;
+			targetProxy = 6E0C00000000000000000306 /* PBXContainerItemProxy */;
+		};
+		6E0C00000000000000000300 /* GeocacheUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6E0C00000000000000000308 /* Configurations for GeocacheUITests */;
+			buildPhases = (
+				6E0C00000000000000000303 /* Sources */,
+				6E0C00000000000000000304 /* Frameworks */,
+				6E0C00000000000000000305 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				6E0C00000000000000000307 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				6E0C00000000000000000301 /* GeocacheUITests */,
+			);
+			name = GeocacheUITests;
+			packageProductDependencies = (
+			);
+			productName = GeocacheUITests;
+			productReference = 6E0C00000000000000000302 /* GeocacheUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		6E0C00000000000000000309 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jesperandersson89.geocache.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Geocache;
+			};
+			name = Debug;
+		};
+		6E0C0000000000000000030A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jesperandersson89.geocache.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Geocache;
+			};
+			name = Release;
+		};
+		6E0C00000000000000000308 /* Configurations for GeocacheUITests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6E0C00000000000000000309 /* Debug */,
+				6E0C0000000000000000030A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6E0C00000000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		6E0C00000000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		6E0C00000000000000000012 /* Configurations for project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6E0C00000000000000000010 /* Debug */,
+				6E0C00000000000000000011 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6E0C00000000000000000004 /* Vesta */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/jesperandersson89/Vesta";
+			requirement = {
+				branch = "swift-client";
+				kind = branch;
+			};
+		};
+		6E0C00000000000000000005 /* Vesta */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6E0C00000000000000000004 /* Vesta */;
+			productName = Vesta;
+		};
+		6E0C00000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					6E0C00000000000000000200 = { TestTargetID = 6E0C00000000000000000100; };
+					6E0C00000000000000000300 = { TestTargetID = 6E0C00000000000000000100; };
+				};
+			};
+			buildConfigurationList = 6E0C00000000000000000012 /* Configurations for project */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 6E0C00000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				6E0C00000000000000000004 /* Vesta */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 6E0C00000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6E0C00000000000000000100 /* Geocache */,
+				6E0C00000000000000000200 /* GeocacheTests */,
+				6E0C00000000000000000300 /* GeocacheUITests */,
+			);
+		};
+	};
+	rootObject = 6E0C00000000000000000001 /* Project object */;
+}

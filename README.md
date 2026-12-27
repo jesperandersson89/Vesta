@@ -93,7 +93,8 @@ examples/
 ├── clipboard-ts/       # TypeScript shared clipboard (Node.js)
 ├── chess-web/          # TypeScript browser chess (turn-based multiplayer)
 ├── todo-android/       # Android (Compose): login, shared lists, invite other people
-└── timecapsule-android/ # Android (Compose): letters nobody can open before their date (Shamir k-of-n)
+├── timecapsule-android/ # Android (Compose): letters nobody can open before their date (Shamir k-of-n)
+└── geocache-ios/       # iOS (SwiftUI): geocaching with proof that you found the container
 
 tests/
 ├── VestaCore.Tests/
@@ -118,6 +119,9 @@ dependencies {
     implementation("io.github.jesperandersson89:vesta-client:0.7.0")
 }
 ```
+
+For iOS and macOS (Swift), add `https://github.com/jesperandersson89/Vesta` as a package dependency in Xcode
+([clients/vesta-client-swift](clients/vesta-client-swift/README.md)).
 
 `VestaProtocol.Client` depends on `VestaProtocol.Core` (protocol types); npm and PyPI ship a single
 `vesta-client` package per language; the Android AAR is `vesta-client` on Maven Central
