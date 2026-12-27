@@ -61,6 +61,9 @@ public class RealtimeQuotaTests(WebApplicationFactory<Program> baseFactory) : IC
     await SendAsync(first, new SubscribeMessage("rtconn/world"));
     using WebSocket second = await HelloAsync("rt-conn-2");
     await SendAsync(second, new SubscribeMessage("rtconn/world"));
+    // SUBSCRIBE has no reply, so publish to know that the second connection has joined.
+    await SendAsync(second, new PublishMessage("rtconn/lobby", CreateEvent("rtconn/lobby", "rt-conn-2")));
+    Assert.IsType<AckMessage>(await ReceiveAsync(second));
     // Same connection joining another channel of the same app is not a new connection.
     await SendAsync(first, new SubscribeMessage("rtconn/chat"));
     await SendAsync(first, new PublishMessage("rtconn/chat", CreateEvent("rtconn/chat", "rt-conn-1")));
