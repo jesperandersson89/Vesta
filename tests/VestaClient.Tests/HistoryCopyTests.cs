@@ -42,6 +42,9 @@ public sealed class HistoryCopyTests : IDisposable
         Assert.Equal(["a1", "a2", "b1"], await a.StoredAsync());
         Assert.Equal(["a1", "a2", "b1"], await b.StoredAsync());
 
+        // The second relay stores b1 before it sends it to a, which already has it from the first relay.
+        await a.WaitForReceivedAsync("b1", "b1");
+
         // Everything is on both relays now, so coming back brings nothing in either direction.
         a.Received.Clear();
         await a.ConnectAsync(first);

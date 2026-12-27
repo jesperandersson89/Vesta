@@ -89,6 +89,13 @@ internal sealed class RelayClient : IAsyncDisposable
         Assert.Equal(types, await StoredAsync());
     }
 
+    public async Task WaitForReceivedAsync(params string[] types)
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+        while (Received.Count < types.Length && DateTime.UtcNow < deadline) await Task.Delay(10);
+        Assert.Equal(types, Received);
+    }
+
     public async ValueTask DisposeAsync()
     {
         await Connection.DisposeAsync();
