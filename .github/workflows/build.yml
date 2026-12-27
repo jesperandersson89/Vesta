@@ -86,11 +86,14 @@ jobs:
           VESTA_RELAY_URL: ws://127.0.0.1:5150/ws
 
       # Simulator names change with every Xcode, so take the first iPhone the runner has.
+      # A simulator that is still booting is slow enough for tests to time out, so wait for it.
       - name: Test on the iOS simulator
         run: |
           xcodebuild -version
           DEVICE=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
-          xcodebuild test -quiet -scheme Vesta -destination "id=$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild test -scheme Vesta -destination "id=$DEVICE" > simulator.log 2>&1 || { grep -E "error:|recorded an issue|failed after|↳" simulator.log; tail -50 simulator.log; exit 1; }
+          grep "Test run with" simulator.log
 
       - name: Relay log
         if: failure()
