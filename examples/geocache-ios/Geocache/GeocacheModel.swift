@@ -43,7 +43,8 @@ final class GeocacheModel {
         let support: URL = .applicationSupportDirectory.appending(path: "vesta")
         // A new identity is another person to everyone else, so it lives in the Keychain and not in a file.
         identity = try Self.keychain.identity()
-        store = try SQLiteClientEventStore(url: support.appending(path: "events.db"))
+        // A file per identity: a relay refuses events from another one, so what waits to be sent has to wait for its own.
+        store = try SQLiteClientEventStore(url: support.appending(path: "\(identity.clientId).db"))
         nickname = UserDefaults.standard.string(forKey: "nickname") ?? ""
         connection = try VestaConnection(
             VestaConnectionOptions(channels: [Self.channel], identity: identity, relays: [relay], localStore: store))

@@ -55,6 +55,15 @@ struct ClientEventStoreTests {
         #expect(try await store.rejectedOutbox().map(\.rejectionCode) == ["QUOTA_EXCEEDED"])
     }
 
+    @Test func outbox_unreadableEvent_doesNotHideTheOthers() async throws {
+        let store = try SQLiteClientEventStore(path: ":memory:")
+        let deep = VestaEvent(
+            id: "deep", channelId: "a/b", timestamp: "2026-01-01T00:00:00Z", clientId: "me", eventType: "t", payload: nested(200))
+        try await store.enqueue(deep)
+        try await store.enqueue(item("fine", 0).event)
+        #expect(try await store.pendingOutbox().map(\.event.id) == ["fine"])
+    }
+
     @Test(arguments: Kind.allCases)
     func timelines_roundTrip(kind: Kind) async throws {
         let store = try make(kind)

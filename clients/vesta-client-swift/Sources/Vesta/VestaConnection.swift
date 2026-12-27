@@ -323,6 +323,9 @@ public actor VestaConnection {
 
     // MARK: Publishing
 
+    // A relay reads messages of at most 64 levels, and an event in a batch starts at the fourth.
+    private static let maxEventDepth = 61
+
     /// Publishes an event. With a local store it is saved first, and sent again on the next connect until a relay confirms it.
     ///
     /// Without a local store this throws ``VestaError/notConnected`` when offline, and an event that was on its way when the
@@ -330,6 +333,9 @@ public actor VestaConnection {
     public func publish(_ event: VestaEvent) async throws {
         // In the outbox it could never be sent, and would block what comes after it.
         guard event.json.isRepresentable else { throw VestaError.invalidArgument("The event holds a number that JSON cannot express.") }
+        guard event.json.isNested(atMost: Self.maxEventDepth) else {
+            throw VestaError.invalidArgument("The event's payload is nested too deeply.")
+        }
         guard let localStore else { return try send(publishMessage(event), whenConnected: true) }
         // A volatile event is only for who is there now and is never confirmed, so it is saved only when offline.
         if event.volatile == true, (try? send(publishMessage(event), whenConnected: true)) != nil { return }

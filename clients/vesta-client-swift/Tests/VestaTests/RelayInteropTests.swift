@@ -36,6 +36,15 @@ struct RelayInteropTests {
         await bobConnection.close()
     }
 
+    @Test func publish_deepestAllowedPayload_isDeliveredAndFetchable() async throws {
+        let connection = try await connect(alice, [channel])
+        let acks = Collected(connection.acks)
+        let event = try await connection.publish("interop.message", nested(60), to: channel)
+        try await eventually("ack") { acks.all.count == 1 }
+        #expect(try await connection.fetchAll(channel).map(\.event.payload) == [event.payload])
+        await connection.close()
+    }
+
     @Test func offlineOutbox_isDeliveredAfterReconnecting() async throws {
         let store = try SQLiteClientEventStore(path: ":memory:")
         let connection = try await connect(alice, [channel], store: store)

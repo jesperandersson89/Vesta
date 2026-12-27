@@ -122,6 +122,15 @@ extension JSONValue {
         }
     }
 
+    /// Whether arrays and objects lie at most `levels` deep in each other.
+    func isNested(atMost levels: Int) -> Bool {
+        switch self {
+        case .array(let elements): levels > 0 && elements.allSatisfy { $0.isNested(atMost: levels - 1) }
+        case .object(let members): levels > 0 && members.values.allSatisfy { $0.isNested(atMost: levels - 1) }
+        case .null, .bool, .string, .number: true
+        }
+    }
+
     /// The elements when this is an array of strings only.
     var stringArray: [String]? {
         guard case .array(let elements) = self else { return nil }

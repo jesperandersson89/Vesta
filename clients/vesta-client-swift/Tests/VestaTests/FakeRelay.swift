@@ -244,3 +244,8 @@ func settle() async throws { try await Task.sleep(for: .milliseconds(150)) }
 func temporaryDirectory() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent("vesta-tests-\(UUID().uuidString)")
 }
+
+/// Arrays inside each other, `levels` deep.
+func nested(_ levels: Int) -> JSONValue {
+    (0..<levels).reduce(JSONValue.null) { value, _ in .array([value]) }
+}

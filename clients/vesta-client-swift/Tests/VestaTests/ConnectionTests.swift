@@ -67,6 +67,15 @@ struct ConnectionTests {
         await connection.close()
     }
 
+    @Test func publish_nestedDeeperThanRelaysRead_throwsAndIsNotQueued() async throws {
+        let store = InMemoryClientEventStore()
+        let connection = try connection(store: store)
+        // The event itself is the first of the 61 levels.
+        try await connection.publish("app.message", nested(60), to: chat)
+        await #expect(throws: VestaError.self) { try await connection.publish("app.message", nested(61), to: chat) }
+        #expect(await store.pendingOutbox().map(\.event.payload) == [nested(60)])
+    }
+
     @Test func publish_offlineWithoutStore_throws() async throws {
         let connection = try connection()
         await #expect(throws: VestaError.notConnected) { try await connection.publish(event("lost")) }

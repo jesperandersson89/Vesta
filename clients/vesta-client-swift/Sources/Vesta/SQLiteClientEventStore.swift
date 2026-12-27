@@ -137,14 +137,16 @@ public actor SQLiteClientEventStore: ClientEventStore {
     public func rejectedOutbox() throws -> [OutboxEntry] { try outbox("status = ?") }
 
     private func outbox(_ condition: String) throws -> [OutboxEntry] {
-        try database.query(
+        // An event that cannot be read is left out, or it would keep all the others from being sent.
+        let rows: [OutboxEntry?] = try database.query(
             "SELECT event_json, created_at, status, rejection_code FROM outbox WHERE \(condition) ORDER BY seq",
             .text(OutboxStatus.rejected.rawValue)
         ) { row in
-            OutboxEntry(
-                event: try Self.event(row.text(0)), createdAt: row.text(1), status: OutboxStatus(rawValue: row.text(2)) ?? .pending,
-                rejectionCode: row.optionalText(3))
+            guard let event = try? Self.event(row.text(0)) else { return nil }
+            return OutboxEntry(
+                event: event, createdAt: row.text(1), status: OutboxStatus(rawValue: row.text(2)) ?? .pending, rejectionCode: row.optionalText(3))
         }
+        return rows.compactMap { $0 }
     }
 
     public func markSent(_ eventId: String) throws {
