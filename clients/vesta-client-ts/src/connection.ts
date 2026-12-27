@@ -718,7 +718,10 @@ export class VestaConnection {
             },
             identity,
         );
-        this.publish(createEvent(manifestChannelFor(appId), identity, RELAY_MANIFEST_EVENT_TYPE, manifest));
+        const event: VestaEvent = createEvent(manifestChannelFor(appId), identity, RELAY_MANIFEST_EVENT_TYPE, manifest);
+        this.publish(event);
+        // The relay does not send an event back to its publisher, and the next manifest needs a higher version.
+        this.maybeApplyManifestEvent(event.channelId, event);
         return manifest;
     }
 

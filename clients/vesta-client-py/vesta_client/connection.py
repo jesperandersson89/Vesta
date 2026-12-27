@@ -507,15 +507,16 @@ class VestaConnection:
             ),
             identity,
         )
-        await self.publish(
-            create_event(
-                manifest_channel_for(directory.config.app_id),
-                identity.client_id,
-                RELAY_MANIFEST_EVENT_TYPE,
-                manifest.to_dict(),
-                identity=identity,
-            )
+        event = create_event(
+            manifest_channel_for(directory.config.app_id),
+            identity.client_id,
+            RELAY_MANIFEST_EVENT_TYPE,
+            manifest.to_dict(),
+            identity=identity,
         )
+        await self.publish(event)
+        # The relay does not send an event back to its publisher, and the next manifest needs a higher version.
+        self._maybe_apply_manifest_event(event.channel_id, event)
         return manifest
 
     # Connection lifecycle
