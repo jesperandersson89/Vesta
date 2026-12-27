@@ -86,9 +86,9 @@ public actor FileChannelKeyStore: ChannelKeyStore {
         #if canImport(Darwin)
             // Every write makes a new file, so this has to be set every time.
             var target: URL = file
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try target.setResourceValues(values)
+            var attributes = URLResourceValues()
+            attributes.isExcludedFromBackup = true
+            try target.setResourceValues(attributes)
         #endif
     }
 
