@@ -17,7 +17,50 @@ permissions:
   contents: read
 
 jobs:
+  # Each job runs only when something it builds or tests has changed.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      dotnet: ${{ steps.diff.outputs.dotnet }}
+      android: ${{ steps.diff.outputs.android }}
+      swift: ${{ steps.diff.outputs.swift }}
+      swift-linux: ${{ steps.diff.outputs.swift-linux }}
+      image: ${{ steps.diff.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Find affected jobs
+        id: diff
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A manual run, or a push whose previous head is gone, runs everything.
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only --no-renames "$BASE...HEAD")
+          else
+            files=.github/workflows/build.yml
+          fi
+          echo "$files"
+
+          relay='src/VestaCore/|src/VestaServer/|Directory\.Build\.props$|\.editorconfig$|\.dockerignore$'
+          package='Package\.swift$|Package\.resolved$|clients/vesta-client-swift/'
+          affects() {
+            if grep -qE "^(\.github/workflows/build\.yml$|$2)" <<< "$files"; then echo "$1=true"; else echo "$1=false"; fi
+          }
+          {
+            affects dotnet "$relay|src/|tests/|examples/AccountServer/|Vesta\.sln$"
+            affects android 'clients/vesta-client-android/'
+            affects swift "$relay|$package"
+            affects swift-linux "$package"
+            affects image "$relay"
+          } | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -39,6 +82,8 @@ jobs:
           dotnet test tests/AccountServer.Tests/AccountServer.Tests.csproj --configuration Release
 
   android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -60,6 +105,8 @@ jobs:
         run: sh ./gradlew :vesta-client:testDebugUnitTest :vesta-client:assembleRelease :vesta-client:lintRelease
 
   swift:
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
@@ -100,6 +147,8 @@ jobs:
         run: tail -50 relay.log
 
   swift-linux:
+    needs: changes
+    if: needs.changes.outputs.swift-linux == 'true'
     runs-on: ubuntu-latest
     container: swift:6.2
     steps:
@@ -112,7 +161,8 @@ jobs:
         run: swift test
 
   image:
-    needs: build
+    needs: [changes, build]
+    if: needs.changes.outputs.image == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

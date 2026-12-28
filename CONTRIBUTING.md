@@ -24,7 +24,7 @@ dotnet build Vesta.sln
 dotnet test Vesta.sln
 ```
 
-The server suite takes a few minutes. `build.yml` lists the test projects explicitly, so a new test project has to be added there.
+The server suite takes a few minutes. `build.yml` lists the test projects explicitly, so a new test project has to be added there. Each of its jobs runs only when files it depends on have changed; a new dependency outside those paths has to be added to its `changes` job. Run the workflow by hand to run every job.
 
 | Part               | Command                                                                              |
 | ------------------ | ------------------------------------------------------------------------------------ |
@@ -88,7 +88,7 @@ The events table is not managed by EF; the relay creates and queries it with Npg
 
 ## The relay image
 
-The relay is published as `ghcr.io/jesperandersson89/vesta-server` by `release-server.yml` when a `server-vX.Y.Z` tag is pushed. It gets the tag `:X.Y.Z`, plus `:latest` for releases that are not prereleases. Pushes to `main` publish `:sha-<short>` only.
+The relay is published as `ghcr.io/jesperandersson89/vesta-server` by `release-server.yml` when a `server-vX.Y.Z` tag is pushed. It gets the tag `:X.Y.Z`, plus `:latest` for releases that are not prereleases. Pushes to `main` that change the relay publish `:sha-<short>` only.
 
 The image listens on port 8080 as a non-root user and needs `ConnectionStrings__Vesta` (or `UseInMemoryStore=true` for development). Health endpoints are `/health` and `/health/ready`. Changing any of this affects everyone who runs the image, so keep the Dockerfile, `docker-compose.yml` and [docs/operating-a-relay.md](docs/operating-a-relay.md) in step. The compose file is for local development only.
 
