@@ -1,5 +1,5 @@
 /// The SDK version, announced to relays in `HELLO`. Released together with the other Vesta SDKs.
-public let vestaSDKVersion: String = "0.7.0"
+public let vestaSDKVersion: String = "0.8.0"
 
 /// The wire protocol version. A relay serves every client that is not newer than itself.
 public enum ProtocolVersion {

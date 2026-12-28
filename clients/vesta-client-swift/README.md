@@ -19,7 +19,7 @@ targets: [
 ]
 ```
 
-There is no registry in between: Swift Package Manager reads the release tags of this repository. The first release with the Swift client is the one after 0.7.0.
+There is no registry in between: Swift Package Manager reads the release tags of this repository. The first release with the Swift client is 0.8.0.
 
 iOS refuses `ws://` to public hosts, so a relay for a real app must be `wss://`. For a relay on your own machine, set `NSAllowsLocalNetworking` under `NSAppTransportSecurity` in the app's `Info.plist` and connect to `ws://localhost:5150/ws`.
 
