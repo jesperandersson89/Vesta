@@ -37,7 +37,7 @@ docker pull ghcr.io/<owner>/vesta-server:<version>
 | --- | --- |
 | `X.Y.Z` | Immutable release, published from a `server-vX.Y.Z` git tag |
 | `latest` | Newest stable release (never a pre-release). **Pin an explicit version in production.** |
-| `sha-<short>` | A commit on `main`; for testing, not for production |
+| `sha-<short>` | A commit on `main` that changed the relay; for testing, not for production |
 
 The image version is independent of the SDK package version (`vX.Y.Z` tags publish NuGet/npm/PyPI; `server-vX.Y.Z` tags publish the image). The image listens on port **8080** as a non-root user, is stateless, and keeps all data in PostgreSQL. It does not terminate TLS.
 
