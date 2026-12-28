@@ -395,8 +395,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/jesperandersson89/Vesta";
 			requirement = {
-				branch = "swift-client";
-				kind = branch;
+				minimumVersion = 0.8.0;
+				kind = upToNextMinorVersion;
 			};
 		};
 		6E0C00000000000000000005 /* Vesta */ = {
